@@ -6,6 +6,7 @@
 [![Go Version](https://img.shields.io/badge/Go-1.22-blue)](https://golang.org)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 [![Architecture](https://img.shields.io/badge/Architecture-Modular%20Monolith-orange)](docs/)
+[![Swagger](https://img.shields.io/badge/Swagger-OpenAPI%202.0-brightgreen)](http://localhost:8080/swagger/index.html)
 
 ---
 
@@ -42,6 +43,7 @@ A production-ready, multi-tenant SaaS **Warehouse Management System (WMS)** and 
 | **Inventory Consistency** | Pessimistic locking (SELECT FOR UPDATE), optimistic versioning |
 | **Allocation Strategy** | FEFO / FIFO / LIFO configurable per SKU |
 | **Multi-tenancy** | Tenant-scoped repositories, JWT claims, context propagation |
+| **Strict Identity** | Strict `uuid.UUID` identities replacing generic strings globally |
 | **Event-Driven** | In-process event bus + transactional outbox pattern |
 | **CQRS** | Separate read model (balance projections) from write model |
 | **Schema-Driven Forms** | JSONB form engine — no hardcoded business forms |
@@ -85,14 +87,17 @@ delivery (HTTP) → usecase → service → repository → infrastructure
 - `delivery/` (handlers) handles **only** HTTP concerns
 - Repositories are **always** accessed via interfaces
 
-### Multi-Database Strategy
+### Schema-Isolated Database Strategy
 
-| Database | Purpose | Tables |
+| Database Schema | Purpose | Tables |
 |---|---|---|
-| `wms_core` | Inventory, OMS, WMS, Outbox, Workflow | `inv_*`, `oms_*`, `wms_*`, `outbox_*` |
-| `wms_iam` | Authentication & Authorization | `iam_*`, `role_*` |
-| `wms_platform` | Tenant & Warehouse Management | `platform_*` |
-| `wms_auditlog` | Immutable audit trail | `audit_*` |
+| `wms_core.inventory` | Inventory, stock balance, reservations | `inv_*` |
+| `wms_core.oms` | Order management | `oms_*` |
+| `wms_core.wms` | Warehouse management | `wms_*` |
+| `wms_core.integration` | Outbox and messaging | `outbox_*` |
+| `wms_iam.identity` | Core User identities | `users`, `user_profiles` |
+| `wms_iam.authentication` | Credentials and secure hashes | `credentials` |
+| `wms_iam.session` | Active tokens and sessions | `user_sessions` |
 
 ---
 
@@ -140,6 +145,7 @@ wms-backend/
 │   ├── forms/                         # Schema-driven dynamic form engine
 │   ├── task/                          # Warehouse task orchestration
 │   └── observability/health.go        # Prometheus metrics + health checks
+├── docs/                              # Auto-generated Swagger OpenAPI specifications
 ├── pkg/
 │   ├── errors/errors.go               # Centralized domain errors + HTTP mapping
 │   ├── response/response.go           # Standard JSON response envelope
@@ -227,6 +233,8 @@ make run-air
 ## API Reference
 
 ### Base URL: `http://localhost:8080/api/v1`
+
+> **Interactive API Docs:** Navigate to `http://localhost:8080/swagger/index.html` after starting the server to explore and test the endpoints via Swagger UI.
 
 ### Authentication (IAM)
 
@@ -522,6 +530,7 @@ make lint           # golangci-lint
 make fmt            # gofmt + goimports
 make tidy           # go mod tidy + verify
 make mock           # Generate mocks with mockery
+make swagger        # Generate swagger docs (swag init -g cmd/api/main.go -d .)
 ```
 
 ### Adding a New Domain Module
