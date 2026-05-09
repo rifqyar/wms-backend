@@ -3,160 +3,202 @@
 -- internal/inventory/migrations/000001_inventory_schema.up.sql
 -- Database: wms_core
 -- ============================================================
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE SCHEMA IF NOT EXISTS inventory;
 CREATE SCHEMA IF NOT EXISTS projection;
 
--- ---- inv_stocks (inventory.inventory_balance) -------------------------
--- NOTE: GORM model references this as inv_stocks (TableName).
-CREATE TABLE IF NOT EXISTS inv_stocks (
-    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id        UUID NOT NULL,
-    warehouse_id     UUID NOT NULL,
-    sku              VARCHAR(100) NOT NULL,
-    product_id       UUID NOT NULL,
-    location_id      UUID NOT NULL,
-    lot_number       VARCHAR(100),
-    serial_number    VARCHAR(100),
-    batch_number     VARCHAR(100),
-    tracking_type    VARCHAR(20) DEFAULT 'NONE',
-    status           VARCHAR(20) DEFAULT 'available',
-    strategy         VARCHAR(10) DEFAULT 'FEFO',
-    qty_on_hand      DECIMAL(18,6) DEFAULT 0,
-    qty_available    DECIMAL(18,6) DEFAULT 0,
-    qty_reserved     DECIMAL(18,6) DEFAULT 0,
-    qty_allocated    DECIMAL(18,6) DEFAULT 0,
-    qty_damaged      DECIMAL(18,6) DEFAULT 0,
-    uom              VARCHAR(20)  NOT NULL,
-    expiry_date      DATE,
-    manufacture_date DATE,
-    received_at      TIMESTAMPTZ DEFAULT NOW(),
-    supplier_id      UUID,
-    purchase_ref     VARCHAR(100),
-    unit_cost        DECIMAL(18,4) DEFAULT 0,
-    currency         VARCHAR(3) DEFAULT 'USD',
-    version          BIGINT DEFAULT 1,
-    created_by       UUID,
-    updated_by       UUID,
-    created_at       TIMESTAMPTZ DEFAULT NOW(),
-    updated_at       TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at       TIMESTAMPTZ
-);
-CREATE INDEX idx_inv_stocks_tenant    ON inv_stocks (tenant_id);
-CREATE INDEX idx_inv_stocks_warehouse ON inv_stocks (warehouse_id);
-CREATE INDEX idx_inv_stocks_sku       ON inv_stocks (sku);
-CREATE INDEX idx_inv_stocks_status    ON inv_stocks (status);
-CREATE INDEX idx_inv_stocks_lookup    ON inv_stocks (warehouse_id, sku, status);
--- Composite index for FEFO strategy (lock target rows efficiently)
-CREATE INDEX idx_inv_stocks_fefo      ON inv_stocks (warehouse_id, sku, expiry_date ASC NULLS LAST) WHERE status = 'available';
-CREATE UNIQUE INDEX uix_inv_serial    ON inv_stocks (serial_number) WHERE serial_number IS NOT NULL AND serial_number != '';
-
--- ---- inv_movements (append-only ledger) -------------------------------
-CREATE TABLE IF NOT EXISTS inv_movements (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id       UUID        NOT NULL,
-    warehouse_id    UUID        NOT NULL,
-    stock_id        UUID        NOT NULL,
-    sku             VARCHAR(100) NOT NULL,
-    product_id      UUID        NOT NULL,
-    location_id     UUID        NOT NULL,
-    lot_number      VARCHAR(100),
-    serial_number   VARCHAR(100),
-    movement_type   VARCHAR(30) NOT NULL,
-    direction       VARCHAR(5)  NOT NULL CHECK (direction IN ('in', 'out')),
-    quantity        DECIMAL(18,6) NOT NULL CHECK (quantity > 0),
-    uom             VARCHAR(20) NOT NULL,
-    balance_before  DECIMAL(18,6),
-    balance_after   DECIMAL(18,6),
-    reference_type  VARCHAR(50),
-    reference_id    UUID,
-    reason          VARCHAR(255),
-    correlation_id  VARCHAR(100),
-    created_by      UUID,
-    created_at      TIMESTAMPTZ DEFAULT NOW()
-    -- NO updated_at — append-only, immutable ledger
-);
-CREATE INDEX idx_inv_movements_tenant  ON inv_movements (tenant_id);
-CREATE INDEX idx_inv_movements_stock   ON inv_movements (stock_id);
-CREATE INDEX idx_inv_movements_sku     ON inv_movements (warehouse_id, sku);
-CREATE INDEX idx_inv_movements_ref     ON inv_movements (reference_type, reference_id);
-CREATE INDEX idx_inv_movements_created ON inv_movements (created_at DESC);
-
--- ---- inv_reservations ------------------------------------------------
-CREATE TABLE IF NOT EXISTS inv_reservations (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id       UUID        NOT NULL,
-    warehouse_id    UUID        NOT NULL,
-    stock_id        UUID        NOT NULL,
-    sku             VARCHAR(100) NOT NULL,
-    product_id      UUID        NOT NULL,
-    location_id     UUID,
-    lot_number      VARCHAR(100),
-    quantity        DECIMAL(18,6) NOT NULL,
-    uom             VARCHAR(20) NOT NULL,
-    status          VARCHAR(20) DEFAULT 'pending',
-    reference_type  VARCHAR(50),
-    reference_id    UUID,
-    expires_at      TIMESTAMPTZ,
-    confirmed_at    TIMESTAMPTZ,
-    allocated_at    TIMESTAMPTZ,
-    released_at     TIMESTAMPTZ,
-    created_by      UUID,
-    created_at      TIMESTAMPTZ DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ DEFAULT NOW()
-);
-CREATE INDEX idx_inv_res_tenant  ON inv_reservations (tenant_id);
-CREATE INDEX idx_inv_res_stock   ON inv_reservations (stock_id);
-CREATE INDEX idx_inv_res_ref     ON inv_reservations (reference_type, reference_id);
-CREATE INDEX idx_inv_res_status  ON inv_reservations (status);
-CREATE INDEX idx_inv_res_expiry  ON inv_reservations (expires_at) WHERE status IN ('pending', 'confirmed');
-
--- ---- inventory adjustments -------------------------------------------
-CREATE TABLE IF NOT EXISTS inventory_adjustments (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id     UUID         NOT NULL,
-    warehouse_id  UUID         NOT NULL,
-    stock_id      UUID         NOT NULL,
-    adjustment_type VARCHAR(30) NOT NULL,
-    quantity      DECIMAL(18,6) NOT NULL,
-    uom           VARCHAR(20)  NOT NULL,
-    reason        VARCHAR(255),
-    approved_by   UUID,
-    created_by    UUID,
-    created_at    TIMESTAMPTZ DEFAULT NOW()
+CREATE TABLE IF NOT EXISTS inv_inventory_balance (
+    tenant_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    bin_location_id UUID NOT NULL,
+    inventory_status SMALLINT NOT NULL DEFAULT 1,
+    batch_no VARCHAR(50),
+    serial_no VARCHAR(100),
+    owner_id UUID,
+    qty_on_hand NUMERIC(18,4) NOT NULL DEFAULT 0,
+    qty_allocated NUMERIC(18,4) NOT NULL DEFAULT 0,
+    qty_available NUMERIC(18,4) NOT NULL DEFAULT 0,
+    expiry_date DATE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (
+        tenant_id,
+        warehouse_id,
+        product_id,
+        bin_location_id,
+        inventory_status,
+        batch_no,
+        serial_no
+    )
 );
 
--- ---- cycle counts ---------------------------------------------------
-CREATE TABLE IF NOT EXISTS cycle_counts (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id     UUID         NOT NULL,
-    warehouse_id  UUID         NOT NULL,
-    location_id   UUID,
-    status        VARCHAR(20) DEFAULT 'pending',
-    counted_by    UUID,
-    counted_at    TIMESTAMPTZ,
-    approved_by   UUID,
-    approved_at   TIMESTAMPTZ,
-    discrepancy   JSONB,
-    created_at    TIMESTAMPTZ DEFAULT NOW()
+CREATE INDEX idx_inventory_balance_lookup
+ON inventory.inv_inventory_balance (
+    tenant_id,
+    warehouse_id,
+    product_id
 );
 
--- ---- CQRS Projections ------------------------------------------------
-CREATE TABLE IF NOT EXISTS inv_balance_projections (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id       UUID         NOT NULL,
-    warehouse_id    UUID         NOT NULL,
-    sku             VARCHAR(100) NOT NULL,
-    product_id      UUID         NOT NULL,
-    location_id     UUID,
-    lot_number      VARCHAR(100),
-    qty_on_hand     DECIMAL(18,6) DEFAULT 0,
-    qty_available   DECIMAL(18,6) DEFAULT 0,
-    qty_reserved    DECIMAL(18,6) DEFAULT 0,
-    qty_allocated   DECIMAL(18,6) DEFAULT 0,
-    uom             VARCHAR(20),
-    last_movement_id UUID,
-    projected_at    TIMESTAMPTZ DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ DEFAULT NOW(),
-    UNIQUE (tenant_id, warehouse_id, sku)
+CREATE TABLE IF NOT EXISTS inv_inventory_movements (
+    id UUID NOT NULL DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    movement_no VARCHAR(50) NOT NULL,
+    movement_type SMALLINT NOT NULL,
+    reference_type SMALLINT NOT NULL,
+    reference_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    source_bin_id UUID,
+    target_bin_id UUID,
+    inventory_status SMALLINT NOT NULL DEFAULT 1,
+    batch_no VARCHAR(50),
+    serial_no VARCHAR(100),
+    qty NUMERIC(18,4) NOT NULL,
+    uom VARCHAR(20) NOT NULL,
+    movement_date TIMESTAMPTZ NOT NULL,
+    created_by UUID,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY(id, created_at)
+)
+PARTITION BY RANGE(created_at);
+
+CREATE TABLE IF NOT EXISTS inv_inventory_movements_2026_05
+PARTITION OF inv_inventory_movements
+FOR VALUES FROM ('2026-05-01') TO ('2026-06-01');
+
+
+
+CREATE INDEX idx_inv_movements_tenant_product
+ON inv_inventory_balance(tenant_id, product_id);
+
+CREATE INDEX idx_inv_movements_wh_product
+ON inv_inventory_balance(tenant_id, warehouse_id, product_id);
+
+CREATE INDEX idx_inv_movements_batch
+ON inv_inventory_balance(batch_no);
+
+CREATE INDEX idx_inv_movements_serial
+ON inv_inventory_balance(serial_no);
+
+CREATE TABLE IF NOT EXISTS inventory.inv_inventory_statuses (
+    id SMALLINT PRIMARY KEY,
+    status_code VARCHAR(30) NOT NULL UNIQUE,
+    status_name VARCHAR(50) NOT NULL,
+    is_available BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory.inv_inventory_reservations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    source_document_type SMALLINT NOT NULL,
+    source_document_id UUID NOT NULL,
+    qty_reserved NUMERIC(18,4) NOT NULL,
+    batch_no VARCHAR(50) NOT NULL DEFAULT '',
+    serial_no VARCHAR(100) NOT NULL DEFAULT '',
+    expiry_date DATE,
+    created_by UUID,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory.inv_inventory_adjustments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    adjustment_no VARCHAR(50) NOT NULL,
+    adjustment_type SMALLINT NOT NULL,
+    adjustment_reason TEXT,
+    adjustment_status SMALLINT NOT NULL DEFAULT 0,
+    created_by UUID,
+    approved_by UUID,
+    approved_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, adjustment_no)
+);
+
+CREATE TABLE IF NOT EXISTS inventory.inv_inventory_adjustment_details (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    adjustment_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    bin_location_id UUID NOT NULL,
+    batch_no VARCHAR(50) DEFAULT '',
+    serial_no VARCHAR(100) DEFAULT '',
+    qty_before NUMERIC(18,4),
+    qty_after NUMERIC(18,4),
+    qty_adjustment NUMERIC(18,4),
+    remarks TEXT
+);
+
+CREATE TABLE IF NOT EXISTS inventory.inv_cycle_counts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    cycle_count_no VARCHAR(50) NOT NULL,
+    count_status SMALLINT NOT NULL DEFAULT 0,
+    scheduled_date DATE,
+    counted_by UUID,
+    approved_by UUID,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, cycle_count_no)
+);
+
+CREATE TABLE IF NOT EXISTS inventory.inv_cycle_count_details (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    cycle_count_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    bin_location_id UUID NOT NULL,
+    expected_qty NUMERIC(18,4),
+    counted_qty NUMERIC(18,4),
+    variance_qty NUMERIC(18,4)
+);
+
+CREATE TABLE IF NOT EXISTS projection.stock_summary (
+    tenant_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    qty_on_hand NUMERIC(18,4),
+    qty_allocated NUMERIC(18,4),
+    qty_available NUMERIC(18,4),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    PRIMARY KEY (
+        tenant_id,
+        warehouse_id,
+        product_id
+    )
+);
+
+CREATE TABLE IF NOT EXISTS projection.order_summary (
+    tenant_id UUID NOT NULL,
+    sales_order_id UUID NOT NULL,
+    total_items INT,
+    total_qty NUMERIC(18,4),
+    shipped_qty NUMERIC(18,4),
+    order_status SMALLINT,
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    PRIMARY KEY (
+        tenant_id,
+        sales_order_id
+    )
+);
+
+CREATE TABLE IF NOT EXISTS projection.inventory_availability (
+    tenant_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    qty_on_hand NUMERIC(18,4) DEFAULT 0,
+    qty_allocated NUMERIC(18,4) DEFAULT 0,
+    qty_available NUMERIC(18,4) DEFAULT 0,
+    qty_inbound NUMERIC(18,4) DEFAULT 0,
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    PRIMARY KEY (
+        tenant_id,
+        warehouse_id,
+        product_id
+    )
 );

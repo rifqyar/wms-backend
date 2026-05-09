@@ -6,100 +6,164 @@
 
 CREATE SCHEMA IF NOT EXISTS oms;
 
--- ---- oms_orders (sales_orders) ---------------------------------------
-CREATE TABLE IF NOT EXISTS oms_orders (
-    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id        UUID        NOT NULL,
-    warehouse_id     UUID,
-    order_number     VARCHAR(50) NOT NULL,
-    order_type       VARCHAR(20) NOT NULL,  -- 'sales', 'purchase', 'return'
-    status           VARCHAR(20) DEFAULT 'draft',
-    customer_id      UUID,
-    customer_name    VARCHAR(255),
-    supplier_id      UUID,
-    supplier_name    VARCHAR(255),
-    ship_to          JSONB,
-    bill_to          JSONB,
-    currency         VARCHAR(3) DEFAULT 'USD',
-    total_amount     DECIMAL(18,4) DEFAULT 0,
-    tax_amount       DECIMAL(18,4) DEFAULT 0,
-    notes            TEXT,
-    required_date    DATE,
-    confirmed_at     TIMESTAMPTZ,
-    shipped_at       TIMESTAMPTZ,
-    delivered_at     TIMESTAMPTZ,
-    cancelled_at     TIMESTAMPTZ,
-    external_ref     VARCHAR(100),
-    extension_data   JSONB,
-    version          BIGINT DEFAULT 1,
-    created_by       UUID,
-    updated_by       UUID,
-    created_at       TIMESTAMPTZ DEFAULT NOW(),
-    updated_at       TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at       TIMESTAMPTZ,
-    UNIQUE (tenant_id, order_number)
+CREATE TABLE IF NOT EXISTS oms_sales_orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    order_no VARCHAR(50) NOT NULL,
+    customer_id UUID NOT NULL,
+    order_status SMALLINT NOT NULL DEFAULT 0,
+    order_date TIMESTAMPTZ NOT NULL,
+    requested_ship_date TIMESTAMPTZ,
+    priority_level SMALLINT DEFAULT 1,
+    extension_data JSONB,
+    created_by UUID,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, order_no)
 );
-CREATE INDEX idx_oms_orders_tenant   ON oms_orders (tenant_id);
-CREATE INDEX idx_oms_orders_status   ON oms_orders (status);
-CREATE INDEX idx_oms_orders_customer ON oms_orders (customer_id);
+alter table oms_sales_orders add column delivery_address JSONB;
+alter table oms_sales_orders add column billing_address JSONB;
+alter table oms_sales_orders add column invoice_status SMALLINT DEFAULT 0;
+alter table oms_sales_orders add column payment_status SMALLINT DEFAULT 0;
+alter table oms_sales_orders add column sla_deadline TIMESTAMPTZ;
+alter table oms_sales_orders add column order_type SMALLINT;
 
--- ---- oms_order_lines (sales/purchase order details) ------------------
-CREATE TABLE IF NOT EXISTS oms_order_lines (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    order_id      UUID         NOT NULL,
-    tenant_id     UUID         NOT NULL,
-    line_number   INT          NOT NULL,
-    sku           VARCHAR(100) NOT NULL,
-    product_id    UUID         NOT NULL,
-    product_name  VARCHAR(255),
-    quantity      DECIMAL(18,6) NOT NULL,
-    qty_fulfilled DECIMAL(18,6) DEFAULT 0,
-    uom           VARCHAR(20)  NOT NULL,
-    unit_price    DECIMAL(18,4) NOT NULL,
-    tax_rate      DECIMAL(5,4) DEFAULT 0,
-    lot_number    VARCHAR(100),
-    notes         TEXT,
-    created_at    TIMESTAMPTZ DEFAULT NOW()
+CREATE TABLE IF NOT EXISTS oms_sales_order_details (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    sales_order_id UUID NOT NULL,
+    line_no INT NOT NULL,
+    product_id UUID NOT NULL,
+    ordered_qty NUMERIC(18,4) NOT NULL,
+    allocated_qty NUMERIC(18,4) DEFAULT 0,
+    shipped_qty NUMERIC(18,4) DEFAULT 0,
+    extension_data JSONB,
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX idx_oms_lines_order ON oms_order_lines (order_id);
+alter table oms_sales_order_details add column backorder_qty NUMERIC(18,4) DEFAULT 0;
+alter table oms_sales_order_details add column line_status smallint default 0;
+alter table oms_sales_order_details add column product_snapshot JSONB;
+ALTER TABLE oms.oms_sales_order_details
+ADD COLUMN unit_price NUMERIC(18,4) DEFAULT 0,
+ADD COLUMN tax_amount NUMERIC(18,4) DEFAULT 0,
+ADD COLUMN discount_amount NUMERIC(18,4) DEFAULT 0;
 
--- ---- allocations (order-inventory reservation links) ------------------
-CREATE TABLE IF NOT EXISTS oms_allocations (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id       UUID        NOT NULL,
-    order_id        UUID        NOT NULL,
-    order_line_id   UUID        NOT NULL,
-    reservation_id  UUID,
-    sku             VARCHAR(100) NOT NULL,
-    allocated_qty   DECIMAL(18,6) NOT NULL,
-    status          VARCHAR(20) DEFAULT 'pending',
-    created_at      TIMESTAMPTZ DEFAULT NOW(),
-    released_at     TIMESTAMPTZ
+CREATE TABLE IF NOT EXISTS oms.oms_purchase_orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    po_no VARCHAR(50) NOT NULL,
+    supplier_id UUID NOT NULL,
+    po_status SMALLINT NOT NULL DEFAULT 0,
+    order_date TIMESTAMPTZ NOT NULL,
+    expected_arrival_date TIMESTAMPTZ,
+    extension_data JSONB,
+    created_by UUID,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, po_no)
 );
-CREATE INDEX idx_oms_allocations_order ON oms_allocations (order_id);
+alter table oms_purchase_orders add column delivery_address JSONB;
+alter table oms_purchase_orders add column billing_address JSONB;
 
--- ---- return orders ---------------------------------------------------
-CREATE TABLE IF NOT EXISTS oms_return_orders (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id       UUID        NOT NULL,
-    return_number   VARCHAR(50) NOT NULL,
-    original_order_id UUID,
-    status          VARCHAR(20) DEFAULT 'draft',
-    reason          TEXT,
-    total_amount    DECIMAL(18,4) DEFAULT 0,
-    created_by      UUID,
-    created_at      TIMESTAMPTZ DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ DEFAULT NOW(),
-    UNIQUE (tenant_id, return_number)
+CREATE TABLE IF NOT EXISTS oms.oms_purchase_order_details (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    purchase_order_id UUID NOT NULL,
+    line_no INT NOT NULL,
+    product_id UUID NOT NULL,
+    ordered_qty NUMERIC(18,4) NOT NULL,
+    received_qty NUMERIC(18,4) DEFAULT 0,
+    extension_data JSONB
+);
+alter table oms_purchase_order_details add column line_status smallint default 0;
+
+CREATE TABLE IF NOT EXISTS oms.oms_allocations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    sales_order_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    allocated_qty NUMERIC(18,4) NOT NULL,
+    allocation_status SMALLINT NOT NULL DEFAULT 0,
+    allocated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS oms_return_order_details (
-    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+alter table oms_allocations add column allocation_strategy smallint;
+alter table oms_allocations add column allocation_priority INT;
+
+CREATE TABLE IF NOT EXISTS oms.oms_order_status_histories (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    sales_order_id UUID NOT NULL,
+    old_status SMALLINT,
+    new_status SMALLINT NOT NULL,
+    remarks TEXT,
+    changed_by UUID,
+    changed_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS oms.oms_shipments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    shipment_no VARCHAR(50) NOT NULL,
+    sales_order_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    shipment_status SMALLINT NOT NULL DEFAULT 0,
+    planned_ship_date TIMESTAMPTZ,
+    actual_ship_date TIMESTAMPTZ,
+    carrier_id UUID,
+    tracking_no VARCHAR(100),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, shipment_no)
+);
+
+CREATE TABLE IF NOT EXISTS oms.oms_shipment_details (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    shipment_id UUID NOT NULL,
+    sales_order_detail_id UUID NOT NULL,
+    shipped_qty NUMERIC(18,4) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oms.oms_order_holds (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    sales_order_id UUID NOT NULL,
+    hold_type SMALLINT NOT NULL,
+    hold_reason TEXT,
+    released_by UUID,
+    released_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS oms.oms_order_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    sales_order_id UUID NOT NULL,
+    event_type VARCHAR(100),
+    event_payload JSONB,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS oms.oms_return_orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    return_no VARCHAR(50) NOT NULL,
+    sales_order_id UUID,
+    customer_id UUID NOT NULL,
+    return_status SMALLINT DEFAULT 0,
+    return_reason TEXT,
+    created_by UUID,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, return_no)
+);
+
+CREATE TABLE IF NOT EXISTS oms.oms_return_order_details (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
     return_order_id UUID NOT NULL,
-    sku            VARCHAR(100) NOT NULL,
-    quantity       DECIMAL(18,6) NOT NULL,
-    uom            VARCHAR(20)  NOT NULL,
-    lot_number     VARCHAR(100),
-    reason         TEXT,
-    created_at     TIMESTAMPTZ DEFAULT NOW()
+    sales_order_detail_id UUID,
+    product_id UUID NOT NULL,
+    return_qty NUMERIC(18,4) NOT NULL,
+    received_qty NUMERIC(18,4) DEFAULT 0,
+    return_condition SMALLINT,
+    line_status SMALLINT DEFAULT 0
 );

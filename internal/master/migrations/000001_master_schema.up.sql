@@ -3,104 +3,166 @@
 -- internal/master/migrations/000001_master_schema.up.sql
 -- Database: wms_core
 -- ============================================================
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE SCHEMA IF NOT EXISTS master;
 
--- ---- master.products -------------------------------------------------
-CREATE TABLE IF NOT EXISTS "master.products" (
-    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id          UUID         NOT NULL,
-    sku                VARCHAR(100) NOT NULL,
-    name               VARCHAR(255) NOT NULL,
-    description        TEXT,
-    category_id        UUID,
-    primary_uom        VARCHAR(20)  NOT NULL,
-    base_weight        DECIMAL(12,4),
-    base_volume        DECIMAL(12,4),
-    is_active          BOOLEAN      DEFAULT TRUE,
-    -- JSONB for dynamic, industry-specific attributes
-    -- e.g. frozen food: {"storage_temp":"-18C","shelf_life_days":180}
-    -- e.g. steel: {"grade":"S235","thickness_mm":10,"surface":"hot_rolled"}
-    dynamic_attributes JSONB,
-    version            BIGINT DEFAULT 1,
-    created_by         UUID,
-    updated_by         UUID,
-    created_at         TIMESTAMPTZ DEFAULT NOW(),
-    updated_at         TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at         TIMESTAMPTZ,
-    UNIQUE (tenant_id, sku)
-);
-CREATE INDEX idx_master_products_tenant   ON "master.products" (tenant_id);
-CREATE INDEX idx_master_products_category ON "master.products" (category_id);
--- GIN index for fast JSONB attribute search
-CREATE INDEX idx_master_products_attrs ON "master.products" USING gin (dynamic_attributes);
-
--- ---- master.product_categories ---------------------------------------
-CREATE TABLE IF NOT EXISTS "master.product_categories" (
-    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id   UUID         NOT NULL,
-    parent_id   UUID,
-    name        VARCHAR(100) NOT NULL,
-    description TEXT,
-    is_active   BOOLEAN DEFAULT TRUE,
-    UNIQUE (tenant_id, name, parent_id)
+-- ---- master -------------------------------------------------
+CREATE TABLE IF NOT EXISTS ms_product_categories (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    category_code VARCHAR(50) NOT NULL,
+    category_name VARCHAR(100) NOT NULL,
+    industry_module_code VARCHAR(50),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, category_code)
 );
 
--- ---- master.category_attributes (JSONB schema per category) ----------
-CREATE TABLE IF NOT EXISTS "master.category_attributes" (
-    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id    UUID         NOT NULL,
-    category_id  UUID         NOT NULL,
-    -- JSONB schema definition for dynamic product attributes of this category
-    -- e.g.: [{"key":"storage_temp","type":"text","required":true}, ...]
-    attribute_schema JSONB    NOT NULL,
-    version      INT          DEFAULT 1,
-    updated_at   TIMESTAMPTZ  DEFAULT NOW()
+CREATE TABLE IF NOT EXISTS ms_category_attributes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    category_id UUID NOT NULL,
+    attribute_name VARCHAR(100) NOT NULL,
+    field_type SMALLINT NOT NULL,
+    is_required BOOLEAN DEFAULT FALSE,
+    validation_rules JSONB,
+    sort_order INT DEFAULT 0
 );
 
--- ---- master.customers -----------------------------------------------
-CREATE TABLE IF NOT EXISTS "master.customers" (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id     UUID         NOT NULL,
-    customer_code VARCHAR(100) NOT NULL,
-    name          VARCHAR(255) NOT NULL,
-    email         VARCHAR(255),
-    phone         VARCHAR(50),
-    billing_data  JSONB,   -- billing address etc
-    shipping_data JSONB,   -- shipping address etc
-    is_active     BOOLEAN DEFAULT TRUE,
-    version       BIGINT DEFAULT 1,
-    created_at    TIMESTAMPTZ DEFAULT NOW(),
-    updated_at    TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at    TIMESTAMPTZ,
-    UNIQUE (tenant_id, customer_code)
+CREATE TABLE IF NOT EXISTS ms_products (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    category_id UUID NOT NULL,
+    sku_code VARCHAR(50) NOT NULL,
+    sku_name VARCHAR(200) NOT NULL,
+    uom VARCHAR(20) NOT NULL,
+    tracking_type SMALLINT NOT NULL DEFAULT 0,
+    inventory_strategy SMALLINT NOT NULL DEFAULT 1,
+    product_attributes JSONB,
+    searchable_data TSVECTOR,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, sku_code)
 );
 
--- ---- master.suppliers -----------------------------------------------
-CREATE TABLE IF NOT EXISTS "master.suppliers" (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id     UUID         NOT NULL,
-    supplier_code VARCHAR(100) NOT NULL,
-    name          VARCHAR(255) NOT NULL,
-    contact_info  JSONB,
-    is_active     BOOLEAN DEFAULT TRUE,
-    version       BIGINT DEFAULT 1,
-    created_at    TIMESTAMPTZ DEFAULT NOW(),
-    updated_at    TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at    TIMESTAMPTZ,
-    UNIQUE (tenant_id, supplier_code)
+CREATE INDEX idx_ms_products_attributes
+ON ms_products
+USING GIN(product_attributes);
+
+CREATE INDEX idx_ms_products_search
+ON ms_products
+USING GIN(searchable_data);
+
+CREATE TABLE IF NOT EXISTS master.ms_customers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    customer_code VARCHAR(50) NOT NULL,
+    customer_name VARCHAR(100) NOT NULL,
+    address TEXT,
+    phone VARCHAR(30),
+    email VARCHAR(100),
+    customer_type SMALLINT DEFAULT 1,
+    extension_data JSONB,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, customer_code)
 );
 
--- ---- master.carriers -----------------------------------------------
-CREATE TABLE IF NOT EXISTS "master.carriers" (
-    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id    UUID         NOT NULL,
-    carrier_code VARCHAR(100) NOT NULL,
-    name         VARCHAR(255) NOT NULL,
-    service_data JSONB,
-    is_active    BOOLEAN DEFAULT TRUE,
-    version      BIGINT DEFAULT 1,
-    created_at   TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at   TIMESTAMPTZ,
-    UNIQUE (tenant_id, carrier_code)
+CREATE TABLE IF NOT EXISTS master.ms_suppliers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    supplier_code VARCHAR(50) NOT NULL,
+    supplier_name VARCHAR(100) NOT NULL,
+    address TEXT,
+    phone VARCHAR(30),
+    email VARCHAR(100),
+    extension_data JSONB,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, supplier_code)
+);
+
+CREATE TABLE IF NOT EXISTS master.ms_carriers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    carrier_code VARCHAR(50) NOT NULL,
+    carrier_name VARCHAR(100) NOT NULL,
+    vehicle_type VARCHAR(50),
+    extension_data JSONB,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(tenant_id, carrier_code)
+);
+
+-- --- public schema ---
+CREATE TABLE IF NOT EXISTS ms_field_types (
+    id SMALLINT PRIMARY KEY,
+    field_type_name VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS ms_status (
+    id SMALLINT PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS ms_status_transaction (
+    id SMALLINT PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS ms_order_type(
+    id SMALLINT PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS tx_transactions (
+    id UUID NOT NULL DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    warehouse_id UUID NOT NULL,
+    transaction_code VARCHAR(50) NOT NULL,
+    form_id UUID NOT NULL,
+    form_version_id UUID NOT NULL,
+    transaction_type SMALLINT NOT NULL,
+    transaction_status SMALLINT NOT NULL DEFAULT 0,
+    transaction_date TIMESTAMPTZ NOT NULL,
+    dynamic_data JSONB NOT NULL,
+    searchable_data TSVECTOR,
+    created_by UUID,
+    updated_by UUID,
+    deleted_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY(id, created_at),
+    UNIQUE(tenant_id, transaction_code, created_at)
+)
+PARTITION BY RANGE(created_at);
+
+CREATE INDEX idx_tx_transactions_tenant_status
+ON tx_transactions(tenant_id, transaction_status);
+CREATE INDEX idx_tx_transactions_tenant_wh
+ON tx_transactions(tenant_id, warehouse_id);
+CREATE INDEX idx_tx_transactions_form
+ON tx_transactions(tenant_id, form_id);
+CREATE INDEX idx_tx_transactions_dynamic
+ON tx_transactions
+USING GIN(dynamic_data);
+CREATE INDEX idx_tx_transactions_search
+ON tx_transactions
+USING GIN(searchable_data);
+
+ALTER TABLE tx_transactions ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY tenant_isolation_policy
+ON tx_transactions
+USING (tenant_id = current_setting('app.tenant_id')::UUID);
+
+CREATE TABLE IF NOT EXISTS modules_registry (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    module_code VARCHAR(50) NOT NULL UNIQUE,
+    module_name VARCHAR(100) NOT NULL,
+    module_type SMALLINT NOT NULL,
+    module_config JSONB,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );

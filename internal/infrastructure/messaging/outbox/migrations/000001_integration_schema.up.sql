@@ -9,53 +9,38 @@ CREATE SCHEMA IF NOT EXISTS event;
 CREATE SCHEMA IF NOT EXISTS observability;
 
 -- ---- integration.outbox ----------------------------------------------
-CREATE TABLE IF NOT EXISTS outbox_records (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id       UUID         NOT NULL,
-    aggregate_type  VARCHAR(100) NOT NULL,
-    aggregate_id    UUID         NOT NULL,
-    event_type      VARCHAR(150) NOT NULL,
-    payload         JSONB        NOT NULL,
-    correlation_id  VARCHAR(100),
-    causation_id    VARCHAR(100),
-    status          VARCHAR(20)  DEFAULT 'pending',
-    retry_count     INT          DEFAULT 0,
-    max_retries     INT          DEFAULT 5,
-    last_error      TEXT,
-    published_at    TIMESTAMPTZ,
-    created_at      TIMESTAMPTZ  DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ  DEFAULT NOW()
-);
-CREATE INDEX idx_outbox_status  ON outbox_records (status, retry_count);
-CREATE INDEX idx_outbox_tenant  ON outbox_records (tenant_id);
-CREATE INDEX idx_outbox_created ON outbox_records (created_at);
-
--- ---- integration.inbox (idempotent consumer tracking) ----------------
-CREATE TABLE IF NOT EXISTS integration_inbox (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    event_id        VARCHAR(150) NOT NULL UNIQUE, -- idempotency key
-    event_type      VARCHAR(150) NOT NULL,
-    source          VARCHAR(100),
-    payload         JSONB        NOT NULL,
-    processed_at    TIMESTAMPTZ,
-    status          VARCHAR(20)  DEFAULT 'pending',
-    created_at      TIMESTAMPTZ  DEFAULT NOW()
+CREATE TABLE IF NOT EXISTS integration_outbox (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    aggregate_type VARCHAR(50) NOT NULL,
+    aggregate_id UUID NOT NULL,
+    event_type VARCHAR(100) NOT NULL,
+    event_payload JSONB NOT NULL,
+    publish_status SMALLINT DEFAULT 0,
+    retry_count INT DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- ---- integration.webhooks -------------------------------------------
-CREATE TABLE IF NOT EXISTS integration_webhooks (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id     UUID         NOT NULL,
-    name          VARCHAR(100) NOT NULL,
-    url           TEXT         NOT NULL,
-    secret        VARCHAR(255),
-    event_types   JSONB,   -- ["order.created", "stock.reserved"]
-    is_active     BOOLEAN DEFAULT TRUE,
-    created_at    TIMESTAMPTZ DEFAULT NOW()
+CREATE TABLE IF NOT EXISTS integration.integration_inbox (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    source_system VARCHAR(100),
+    message_type VARCHAR(100),
+    payload JSONB NOT NULL,
+    process_status SMALLINT DEFAULT 0,
+    received_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS integration.integration_webhook_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    webhook_url TEXT NOT NULL,
+    request_payload JSONB,
+    response_payload JSONB,
+    response_status INT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- ---- event.event_store (event sourcing ready) -----------------------
-CREATE TABLE IF NOT EXISTS event_store (
+CREATE TABLE IF NOT EXISTS IF NOT EXISTS event_store (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id       UUID         NOT NULL,
     aggregate_type  VARCHAR(100) NOT NULL,
@@ -70,65 +55,136 @@ CREATE INDEX idx_event_store_aggregate ON event_store (aggregate_type, aggregate
 CREATE UNIQUE INDEX uix_event_store_version ON event_store (aggregate_id, event_version);
 
 -- ---- event.event_snapshots (for replay optimization) ----------------
-CREATE TABLE IF NOT EXISTS event_snapshots (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id       UUID         NOT NULL,
-    aggregate_type  VARCHAR(100) NOT NULL,
-    aggregate_id    UUID         NOT NULL,
-    snapshot_data   JSONB        NOT NULL,
-    at_version      BIGINT       NOT NULL,
-    created_at      TIMESTAMPTZ  DEFAULT NOW()
+CREATE TABLE IF NOT EXISTS event.event_store (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID,
+    event_id UUID NOT NULL DEFAULT gen_random_uuid(),
+    event_type VARCHAR(150) NOT NULL,
+    aggregate_type VARCHAR(100) NOT NULL,
+    aggregate_id UUID NOT NULL,
+    aggregate_version BIGINT DEFAULT 1,
+    correlation_id UUID,
+    causation_id UUID,
+    event_payload JSONB NOT NULL,
+    metadata JSONB,
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID,
+    UNIQUE(event_id)
 );
 
--- ---- event.event_consumers (consumer offsets) -----------------------
-CREATE TABLE IF NOT EXISTS event_consumers (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    consumer_group  VARCHAR(100) NOT NULL,
-    event_type      VARCHAR(150) NOT NULL,
-    last_event_id   UUID,
-    last_offset     BIGINT DEFAULT 0,
-    updated_at      TIMESTAMPTZ  DEFAULT NOW(),
-    UNIQUE (consumer_group, event_type)
+CREATE INDEX idx_event_store_aggregate
+ON event.event_store (
+    aggregate_type,
+    aggregate_id
 );
 
--- ---- event.event_failures (dead letter) ----------------------------
-CREATE TABLE IF NOT EXISTS event_failures (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    event_id        UUID         NOT NULL,
-    event_type      VARCHAR(150) NOT NULL,
-    consumer_group  VARCHAR(100),
-    error_message   TEXT,
-    payload         JSONB,
-    retry_count     INT DEFAULT 0,
-    failed_at       TIMESTAMPTZ DEFAULT NOW()
+CREATE INDEX idx_event_store_event_type
+ON event.event_store(event_type);
+
+CREATE INDEX idx_event_store_occurred_at
+ON event.event_store(occurred_at);
+
+CREATE TABLE IF NOT EXISTS event.outbox_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID,
+    event_type VARCHAR(150) NOT NULL,
+    aggregate_type VARCHAR(100),
+    aggregate_id UUID,
+    payload JSONB NOT NULL,
+    publish_status SMALLINT NOT NULL DEFAULT 0,
+    retry_count INT DEFAULT 0,
+    next_retry_at TIMESTAMPTZ,
+    published_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_outbox_pending
+ON event.outbox_events (
+    publish_status,
+    next_retry_at
+);
+
+CREATE TABLE IF NOT EXISTS event.event_subscriptions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    subscriber_name VARCHAR(100) NOT NULL,
+    event_type VARCHAR(150) NOT NULL,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(subscriber_name, event_type)
+);
+
+CREATE TABLE IF NOT EXISTS event.event_consumers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    consumer_name VARCHAR(100) NOT NULL,
+    event_id UUID NOT NULL,
+    consume_status SMALLINT DEFAULT 0,
+    consumed_at TIMESTAMPTZ,
+    retry_count INT DEFAULT 0,
+    error_message TEXT
+);
+
+CREATE TABLE IF NOT EXISTS event.event_delivery_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL,
+    target_service VARCHAR(100),
+    delivery_status SMALLINT DEFAULT 0,
+    response_payload JSONB,
+    delivered_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS event.event_failures (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL,
+    consumer_name VARCHAR(100),
+    failure_reason TEXT,
+    payload JSONB,
+    failed_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS event.event_retries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL,
+    retry_no INT DEFAULT 0,
+    next_retry_at TIMESTAMPTZ,
+    retry_status SMALLINT DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS event.event_snapshots (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    aggregate_type VARCHAR(100) NOT NULL,
+    aggregate_id UUID NOT NULL,
+    aggregate_version BIGINT NOT NULL,
+    snapshot_data JSONB NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(
+        aggregate_type,
+        aggregate_id,
+        aggregate_version
+    )
 );
 
 -- ---- observability.dead_letter_queue --------------------------------
-CREATE TABLE IF NOT EXISTS dead_letter_queue (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    source_table    VARCHAR(100) NOT NULL,
-    source_id       UUID         NOT NULL,
-    payload         JSONB        NOT NULL,
-    error_message   TEXT,
-    created_at      TIMESTAMPTZ  DEFAULT NOW()
+CREATE TABLE IF NOT EXISTS obs_dead_letter_queue (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    source_system VARCHAR(50),
+    payload JSONB,
+    error_message TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- ---- observability.worker_heartbeat ---------------------------------
-CREATE TABLE IF NOT EXISTS worker_heartbeat (
-    worker_id   VARCHAR(100) PRIMARY KEY,
-    worker_type VARCHAR(100) NOT NULL,
-    last_beat   TIMESTAMPTZ  DEFAULT NOW(),
-    status      VARCHAR(20)  DEFAULT 'running',
-    metadata    JSONB
+CREATE TABLE IF NOT EXISTS obs_worker_heartbeat (
+    worker_name VARCHAR(100) PRIMARY KEY,
+    last_heartbeat TIMESTAMPTZ NOT NULL,
+    worker_status SMALLINT NOT NULL
 );
 
--- ---- observability.scheduler_history --------------------------------
-CREATE TABLE IF NOT EXISTS scheduler_history (
-    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    job_name    VARCHAR(100) NOT NULL,
-    status      VARCHAR(20)  NOT NULL,
-    started_at  TIMESTAMPTZ,
-    finished_at TIMESTAMPTZ,
-    error       TEXT,
-    metadata    JSONB
+CREATE TABLE IF NOT EXISTS observability.obs_scheduler_history (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    scheduler_name VARCHAR(100),
+    execution_status SMALLINT,
+    execution_log TEXT,
+    started_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ
 );

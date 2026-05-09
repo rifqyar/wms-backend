@@ -1,7 +1,7 @@
 -- ============================================================
 -- Platform Module — Shared Schema Migration
 -- internal/platform/migrations/000001_platform_schema.up.sql
--- Database: wms_core
+-- Database: wms_platform
 -- ============================================================
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
