@@ -1,0 +1,140 @@
+// Package observability provides health check and Prometheus metrics endpoints.
+package observability
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/rifqyar/wms-backend/internal/infrastructure/database"
+)
+
+// ---- Prometheus Metrics ------------------------------------------------
+
+var (
+	// HTTPRequestsTotal counts all HTTP requests by method, path, and status.
+	HTTPRequestsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "wms",
+			Name:      "http_requests_total",
+			Help:      "Total number of HTTP requests",
+		},
+		[]string{"method", "path", "status"},
+	)
+
+	// HTTPRequestDuration tracks request latency histograms.
+	HTTPRequestDuration = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: "wms",
+			Name:      "http_request_duration_seconds",
+			Help:      "HTTP request duration in seconds",
+			Buckets:   prometheus.DefBuckets,
+		},
+		[]string{"method", "path"},
+	)
+
+	// InventoryReservationsTotal counts stock reservation operations.
+	InventoryReservationsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "wms",
+			Name:      "inventory_reservations_total",
+			Help:      "Total inventory reservation attempts",
+		},
+		[]string{"status", "sku"},
+	)
+
+	// OutboxPendingGauge tracks pending outbox records.
+	OutboxPendingGauge = promauto.NewGauge(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "outbox_pending_records",
+			Help:      "Number of pending outbox records",
+		},
+	)
+
+	// ActiveSessionsGauge tracks active JWT sessions.
+	ActiveSessionsGauge = promauto.NewGauge(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "active_sessions_total",
+			Help:      "Number of active user sessions",
+		},
+	)
+)
+
+// ---- Health Checks -----------------------------------------------------
+
+// HealthStatus holds the result of a component health check.
+type HealthStatus struct {
+	Status    string            `json:"status"` // "ok" or "degraded"
+	Timestamp time.Time         `json:"timestamp"`
+	Checks    map[string]string `json:"checks"`
+}
+
+// HealthChecker aggregates all component health checks.
+type HealthChecker struct {
+	dbManager *database.Manager
+}
+
+// NewHealthChecker creates a new HealthChecker.
+func NewHealthChecker(dbManager *database.Manager) *HealthChecker {
+	return &HealthChecker{dbManager: dbManager}
+}
+
+// Check performs all health checks and returns the aggregated status.
+func (h *HealthChecker) Check(ctx context.Context) HealthStatus {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	checks := make(map[string]string)
+	overallOK := true
+
+	// Check all database connections.
+	dbResults := h.dbManager.Ping(ctx)
+	for key, err := range dbResults {
+		if err != nil {
+			checks["db_"+string(key)] = "unhealthy: " + err.Error()
+			overallOK = false
+		} else {
+			checks["db_"+string(key)] = "ok"
+		}
+	}
+
+	status := "ok"
+	if !overallOK {
+		status = "degraded"
+	}
+
+	return HealthStatus{
+		Status:    status,
+		Timestamp: time.Now().UTC(),
+		Checks:    checks,
+	}
+}
+
+// RegisterRoutes attaches health and metrics endpoints.
+// These routes bypass the security middleware stack intentionally.
+func RegisterRoutes(engine *gin.Engine, checker *HealthChecker) {
+	// Kubernetes liveness probe — always returns 200 if process is running.
+	engine.GET("/health/live", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	// Kubernetes readiness probe — returns 200 only if all dependencies are healthy.
+	engine.GET("/health/ready", func(c *gin.Context) {
+		status := checker.Check(c.Request.Context())
+		code := http.StatusOK
+		if status.Status != "ok" {
+			code = http.StatusServiceUnavailable
+		}
+		c.JSON(code, status)
+	})
+
+	// Prometheus metrics endpoint.
+	engine.GET("/metrics", gin.WrapH(promhttp.Handler()))
+}

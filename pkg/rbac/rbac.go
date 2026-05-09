@@ -1,0 +1,146 @@
+// Package rbac provides the Role-Based Access Control engine for the WMS platform.
+// It supports permission-based, warehouse-scoped, and tenant-scoped authorization.
+package rbac
+
+import "strings"
+
+// Permission represents a fine-grained access right.
+// Format: "module:action" e.g. "inventory:read", "orders:create"
+type Permission string
+
+// Action constants.
+const (
+	ActionRead   = "read"
+	ActionCreate = "create"
+	ActionUpdate = "update"
+	ActionDelete = "delete"
+	ActionApprove = "approve"
+	ActionExecute = "execute"
+)
+
+// Module constants.
+const (
+	ModuleInventory  = "inventory"
+	ModuleOMS        = "oms"
+	ModuleWMS        = "wms"
+	ModuleIAM        = "iam"
+	ModuleForms      = "forms"
+	ModuleWorkflow   = "workflow"
+	ModuleRules      = "rules"
+	ModuleTask       = "task"
+	ModulePlatform   = "platform"
+	ModuleAuditLog   = "auditlog"
+	ModuleReports    = "reports"
+)
+
+// Of constructs a Permission string from module and action.
+func Of(module, action string) Permission {
+	return Permission(module + ":" + action)
+}
+
+// ---- Principal ---------------------------------------------------------
+
+// Principal carries the resolved identity for authorization decisions.
+type Principal struct {
+	UserID       string
+	TenantID     string
+	WarehouseIDs []string
+	Roles        []string
+	Permissions  []string
+}
+
+// HasPermission checks if the principal holds the specified permission.
+// Supports wildcard: "inventory:*" grants all inventory actions.
+func (p *Principal) HasPermission(perm Permission) bool {
+	parts := strings.SplitN(string(perm), ":", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	module, action := parts[0], parts[1]
+
+	for _, granted := range p.Permissions {
+		gParts := strings.SplitN(granted, ":", 2)
+		if len(gParts) != 2 {
+			continue
+		}
+		gModule, gAction := gParts[0], gParts[1]
+
+		moduleMatch := gModule == "*" || gModule == module
+		actionMatch := gAction == "*" || gAction == action
+		if moduleMatch && actionMatch {
+			return true
+		}
+	}
+	return false
+}
+
+// HasRole checks if the principal holds the given role.
+func (p *Principal) HasRole(role string) bool {
+	for _, r := range p.Roles {
+		if r == role || r == "superadmin" {
+			return true
+		}
+	}
+	return false
+}
+
+// HasWarehouseAccess checks if the principal has access to the specified warehouse.
+func (p *Principal) HasWarehouseAccess(warehouseID string) bool {
+	for _, wid := range p.WarehouseIDs {
+		if wid == warehouseID || wid == "*" {
+			return true
+		}
+	}
+	return false
+}
+
+// HasTenantAccess verifies the principal belongs to the specified tenant.
+func (p *Principal) HasTenantAccess(tenantID string) bool {
+	return p.TenantID == tenantID
+}
+
+// IsSuperAdmin checks if the principal has the superadmin role.
+func (p *Principal) IsSuperAdmin() bool {
+	return p.HasRole("superadmin")
+}
+
+// ---- Checker -----------------------------------------------------------
+
+// Checker provides authorization check helpers.
+type Checker struct{}
+
+// NewChecker creates a new Checker.
+func NewChecker() *Checker { return &Checker{} }
+
+// Authorize returns nil if the principal has the given permission, else ErrForbidden.
+func (ch *Checker) Authorize(p *Principal, perm Permission) error {
+	if p.IsSuperAdmin() {
+		return nil
+	}
+	if !p.HasPermission(perm) {
+		return errForbidden(string(perm))
+	}
+	return nil
+}
+
+// AuthorizeWarehouse returns nil if the principal has warehouse access.
+func (ch *Checker) AuthorizeWarehouse(p *Principal, warehouseID string) error {
+	if p.IsSuperAdmin() {
+		return nil
+	}
+	if !p.HasWarehouseAccess(warehouseID) {
+		return errForbidden("warehouse:" + warehouseID)
+	}
+	return nil
+}
+
+// errForbidden is a lightweight error — the full AppError is in pkg/errors.
+func errForbidden(resource string) error {
+	return &forbiddenError{resource: resource}
+}
+
+type forbiddenError struct{ resource string }
+
+func (e *forbiddenError) Error() string {
+	return "access denied to resource: " + e.resource
+}

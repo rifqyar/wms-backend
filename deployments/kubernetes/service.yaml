@@ -1,0 +1,69 @@
+---
+# ---- Service (ClusterIP for internal routing) --------------------
+apiVersion: v1
+kind: Service
+metadata:
+  name: wms-backend
+  namespace: wms
+  labels:
+    app: wms-backend
+spec:
+  type: ClusterIP
+  selector:
+    app: wms-backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+
+---
+# ---- Horizontal Pod Autoscaler -----------------------------------
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: wms-backend-hpa
+  namespace: wms
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: wms-backend
+  minReplicas: 3
+  maxReplicas: 20
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+
+---
+# ---- ServiceAccount ----------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wms-backend
+  namespace: wms
+  labels:
+    app: wms-backend
+
+---
+# ---- PodDisruptionBudget -----------------------------------------
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: wms-backend-pdb
+  namespace: wms
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: wms-backend

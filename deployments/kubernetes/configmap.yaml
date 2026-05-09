@@ -1,0 +1,67 @@
+---
+# ---- ConfigMap: Non-sensitive configuration ----------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wms-backend-config
+  namespace: wms
+data:
+  # Server
+  SERVER_PORT:          "8080"
+  SERVER_READ_TIMEOUT:  "30s"
+  SERVER_WRITE_TIMEOUT: "30s"
+  SERVER_IDLE_TIMEOUT:  "60s"
+  # Databases (non-sensitive — hosts and names only)
+  DB_CORE_HOST:         "postgres-core.wms.svc.cluster.local"
+  DB_CORE_PORT:         "5432"
+  DB_CORE_NAME:         "wms_core"
+  DB_CORE_USER:         "postgres"
+  DB_CORE_SSLMODE:      "require"
+  DB_CORE_MAX_OPEN_CONNS: "25"
+  DB_CORE_MAX_IDLE_CONNS: "10"
+  DB_IAM_HOST:          "postgres-iam.wms.svc.cluster.local"
+  DB_IAM_PORT:          "5432"
+  DB_IAM_NAME:          "wms_iam"
+  DB_IAM_USER:          "postgres"
+  DB_IAM_SSLMODE:       "require"
+  DB_PLATFORM_HOST:     "postgres-platform.wms.svc.cluster.local"
+  DB_PLATFORM_PORT:     "5432"
+  DB_PLATFORM_NAME:     "wms_platform"
+  DB_PLATFORM_USER:     "postgres"
+  DB_PLATFORM_SSLMODE:  "require"
+  DB_AUDITLOG_HOST:     "postgres-audit.wms.svc.cluster.local"
+  DB_AUDITLOG_PORT:     "5432"
+  DB_AUDITLOG_NAME:     "wms_auditlog"
+  DB_AUDITLOG_USER:     "postgres"
+  DB_AUDITLOG_SSLMODE:  "require"
+  # Redis
+  REDIS_HOST:     "redis.wms.svc.cluster.local"
+  REDIS_PORT:     "6379"
+  REDIS_DB:       "0"
+  REDIS_POOL_SIZE: "20"
+  # JWT expiry (secrets are in Secret resource)
+  JWT_ACCESS_EXPIRY:  "15m"
+  JWT_REFRESH_EXPIRY: "168h"
+  # Rate limiting
+  RATE_LIMIT_RPS:   "200"
+  RATE_LIMIT_BURST: "50"
+  # CORS (adjust to your frontend domain)
+  CORS_ALLOWED_ORIGINS:  "https://app.wms.example.com"
+  CORS_ALLOW_CREDENTIALS: "true"
+  # Logging
+  LOG_LEVEL:  "info"
+  LOG_FORMAT: "json"
+  # Observability
+  OTEL_SERVICE_NAME:      "wms-backend"
+  OTEL_EXPORTER_ENDPOINT: "http://otel-collector.monitoring.svc.cluster.local:4318"
+  METRICS_ENABLED:        "true"
+
+---
+# ---- Namespace ---------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wms
+  labels:
+    name: wms
+    environment: production

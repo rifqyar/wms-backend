@@ -1,0 +1,62 @@
+# ============================================================
+# WMS Backend — .gitignore
+# ============================================================
+
+# ---- Binaries & Build Artifacts --------------------------------
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+wms-backend
+
+# ---- Test Artifacts --------------------------------------------
+*.test
+*.out
+coverage.out
+coverage.html
+
+# ---- Environment & Secrets (NEVER commit these) ----------------
+.env
+.env.local
+.env.*.local
+*.secret
+secrets/
+
+# ---- Go Tools & Cache ------------------------------------------
+vendor/
+.cache/
+
+# ---- IDE & Editor ----------------------------------------------
+.idea/
+.vscode/
+*.swp
+*.swo
+*.vim
+.DS_Store
+Thumbs.db
+
+# ---- Docker ---------------------------------------------------
+.docker/
+
+# ---- Kubernetes Secrets (use external secret manager) ----------
+deployments/kubernetes/secrets*.yaml
+deployments/kubernetes/*secret*.yaml
+
+# ---- Logs ------------------------------------------------------
+*.log
+logs/
+
+# ---- Air (live reload) -----------------------------------------
+tmp/
+.air.toml
+
+# ---- Profiling -------------------------------------------------
+*.prof
+*.pprof
+
+# ---- Generated Files -------------------------------------------
+mock_*.go
+*_mock.go
+test/mocks/

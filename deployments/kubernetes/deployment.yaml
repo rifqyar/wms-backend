@@ -1,0 +1,137 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wms-backend
+  namespace: wms
+  labels:
+    app: wms-backend
+    version: "1.0.0"
+    component: api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: wms-backend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0   # Zero-downtime rolling update
+  template:
+    metadata:
+      labels:
+        app: wms-backend
+        version: "1.0.0"
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: wms-backend
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532        # distroless nonroot
+        runAsGroup: 65532
+        fsGroup: 65532
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: wms-backend
+          image: ghcr.io/rifqyar/wms-backend:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: CONFIG_PATH
+              value: /configs
+            - name: APP_ENV
+              value: production
+            - name: SERVER_PORT
+              value: "8080"
+            # Load sensitive values from Kubernetes Secrets.
+            - name: DB_CORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wms-db-secrets
+                  key: core-password
+            - name: DB_IAM_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wms-db-secrets
+                  key: iam-password
+            - name: JWT_ACCESS_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: wms-jwt-secrets
+                  key: access-secret
+            - name: JWT_REFRESH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: wms-jwt-secrets
+                  key: refresh-secret
+            - name: CSRF_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: wms-csrf-secrets
+                  key: csrf-secret
+          # Load non-sensitive config from ConfigMap.
+          envFrom:
+            - configMapRef:
+                name: wms-backend-config
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                # Give in-flight requests time to complete before SIGTERM.
+                command: ["/bin/sh", "-c", "sleep 5"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: configs
+              mountPath: /configs
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: configs
+          configMap:
+            name: wms-backend-config-files
+        - name: tmp
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values: [wms-backend]
+                topologyKey: kubernetes.io/hostname
