@@ -3,31 +3,35 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
-	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
+	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
-	"github.com/rifqyar/wms-backend/pkg/pagination"
 )
 
-// GetInboundInput is the list query input.
+// ---- Get Inbound --------------------------------------------------------
+
 type GetInboundInput struct {
-	Page   pagination.Request
-	Status domain.InboundStatus
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	Limit       int
+	Offset      int
+	Status      *domain.InboundStatus
 }
 
-// GetInboundOutput is the list result.
 type GetInboundOutput struct {
-	Inbounds []*domain.Inbound
+	Inbounds []*domain.InboundHeader
 	Total    int64
 }
 
-// GetInboundUseCase lists inbound shipments.
 type GetInboundUseCase struct {
 	repo repository.InboundRepository
 }
@@ -37,7 +41,7 @@ func NewGetInboundUseCase(repo repository.InboundRepository) *GetInboundUseCase 
 }
 
 func (uc *GetInboundUseCase) Execute(ctx context.Context, input GetInboundInput) (*GetInboundOutput, error) {
-	inbounds, total, err := uc.repo.List(ctx, input.Page, input.Status)
+	inbounds, total, err := uc.repo.List(ctx, input.TenantID, input.WarehouseID, input.Limit, input.Offset, input.Status)
 	if err != nil {
 		return nil, err
 	}
@@ -47,78 +51,99 @@ func (uc *GetInboundUseCase) Execute(ctx context.Context, input GetInboundInput)
 // ---- Create Inbound ----------------------------------------------------
 
 type CreateInboundLineInput struct {
-	SKU         string
-	ProductID   string
-	ProductName string
+	ProductID   uuid.UUID
 	ExpectedQty float64
-	UOM         string
-	LotNumber   string
-	ExpiryDate  *time.Time
 }
 
 type CreateInboundInput struct {
-	SupplierID      string
-	SupplierName    string
-	PurchaseOrderID string
+	TenantID        uuid.UUID
+	WarehouseID     uuid.UUID
+	SupplierID      *uuid.UUID
+	PurchaseOrderID *uuid.UUID
 	ExpectedDate    *time.Time
-	DockDoor        string
-	Notes           string
+	DockDoorID      *uuid.UUID
 	Lines           []CreateInboundLineInput
+	CreatedBy       *uuid.UUID
 }
 
 type CreateInboundOutput struct {
-	Inbound *domain.Inbound
+	InboundID uuid.UUID
 }
 
-// CreateInboundUseCase creates a new inbound shipment (ASN).
 type CreateInboundUseCase struct {
+	uow  transaction.UnitOfWork
 	repo repository.InboundRepository
+	log  *zap.Logger
 }
 
-func NewCreateInboundUseCase(repo repository.InboundRepository) *CreateInboundUseCase {
-	return &CreateInboundUseCase{repo: repo}
+func NewCreateInboundUseCase(
+	uow transaction.UnitOfWork,
+	repo repository.InboundRepository,
+	log *zap.Logger,
+) *CreateInboundUseCase {
+	return &CreateInboundUseCase{
+		uow:  uow,
+		repo: repo,
+		log:  log,
+	}
 }
 
 func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInboundInput) (*CreateInboundOutput, error) {
-	tenantID := shared.MustTenantID(ctx)
-	warehouseID := shared.WarehouseIDFrom(ctx)
-	userID := shared.UserIDFrom(ctx)
-
 	if len(input.Lines) == 0 {
 		return nil, apperr.ErrBadRequest("inbound must have at least one line")
 	}
 
-	inbound := &domain.Inbound{
-		BaseAggregate:   shared.NewBaseAggregate(tenantID, warehouseID, userID),
-		ASNNumber:       fmt.Sprintf("ASN-%d", time.Now().UTC().UnixMilli()),
-		Status:          domain.InboundStatusScheduled,
+	inbound := &domain.InboundHeader{
+		ID:              uuid.New(),
+		TenantID:        input.TenantID,
+		WarehouseID:     input.WarehouseID,
+		InboundNo:       fmt.Sprintf("ASN-%d", time.Now().UnixMilli()),
+		InboundStatus:   domain.InboundStatusScheduled,
 		SupplierID:      input.SupplierID,
-		SupplierName:    input.SupplierName,
-		PurchaseOrderID: input.PurchaseOrderID,
-		ExpectedDate:    input.ExpectedDate,
-		DockDoor:        input.DockDoor,
-		Notes:           input.Notes,
+		ArrivalDate:     input.ExpectedDate,
+		CreatedBy:       input.CreatedBy,
 	}
 
 	for i, l := range input.Lines {
-		inbound.Lines = append(inbound.Lines, domain.InboundLine{
-			ID:          uuid.NewString(),
-			InboundID:   inbound.ID.String(),
-			TenantID:    tenantID,
-			LineNumber:  i + 1,
-			SKU:         l.SKU,
-			ProductID:   l.ProductID,
-			ProductName: l.ProductName,
-			ExpectedQty: l.ExpectedQty,
-			UOM:         l.UOM,
-			LotNumber:   l.LotNumber,
-			ExpiryDate:  l.ExpiryDate,
-			CreatedAt:   time.Now().UTC(),
+		inbound.Details = append(inbound.Details, domain.InboundDetail{
+			ID:              uuid.New(),
+			InboundHeaderID: inbound.ID,
+			TenantID:        input.TenantID,
+			LineNo:          i + 1,
+			ProductID:       l.ProductID,
+			ExpectedQty:     l.ExpectedQty,
 		})
 	}
 
-	if err := uc.repo.Save(ctx, inbound); err != nil {
+	err := uc.uow.Do(ctx, func(txCtx context.Context) error {
+		if err := uc.repo.Save(txCtx, inbound); err != nil {
+			return err
+		}
+
+		eventPayload, _ := json.Marshal(map[string]any{
+			"tenant_id":    input.TenantID,
+			"warehouse_id": input.WarehouseID,
+			"inbound_id":   inbound.ID,
+			"asn_number":   inbound.InboundNo,
+		})
+
+		outboxEvent := &int_domain.IntegrationOutbox{
+			ID:            uuid.New(),
+			TenantID:      input.TenantID,
+			AggregateType: "InboundHeader",
+			AggregateID:   inbound.ID,
+			EventType:     "InboundScheduledEvent",
+			EventPayload:  eventPayload,
+		}
+
+		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+			uc.log.Error("failed to create outbox event", zap.Error(err))
+		}
+		return nil
+	})
+
+	if err != nil {
 		return nil, apperr.ErrInternal("failed to create inbound").WithCause(err)
 	}
-	return &CreateInboundOutput{Inbound: inbound}, nil
+	return &CreateInboundOutput{InboundID: inbound.ID}, nil
 }

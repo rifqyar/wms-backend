@@ -33,46 +33,43 @@ func NewRefreshTokenUseCase(
 		jwtManager: jwtManager, log: log, refreshTTL: refreshTTL}
 }
 
-// Execute validates the old refresh token and issues a new token pair.
-func (uc *RefreshTokenUseCase) Execute(ctx context.Context, rawRefreshToken string) (*jwtutil.TokenPair, error) {
+func (uc *RefreshTokenUseCase) Execute(ctx context.Context, tenantID uuid.UUID, rawRefreshToken string) (*jwtutil.TokenPair, error) {
 	hash := jwtutil.HashRefreshToken(rawRefreshToken)
 	session, err := uc.sessionRepo.FindByTokenHash(ctx, hash)
 	if err != nil || !session.IsValid() {
 		return nil, apperr.ErrUnauthorized("invalid or expired refresh token")
 	}
 
-	user, err := uc.userRepo.FindByID(ctx, session.TenantID, session.UserID)
+	user, err := uc.userRepo.FindByID(ctx, tenantID, session.UserID)
 	if err != nil || !user.IsActive() {
 		return nil, apperr.ErrUnauthorized("user account unavailable")
 	}
 
 	roles := make([]string, 0, len(user.Roles))
 	for _, r := range user.Roles {
-		roles = append(roles, r.Code)
+		roles = append(roles, r.RoleCode)
 	}
 
 	if err := uc.sessionRepo.Revoke(ctx, session.ID); err != nil {
 		return nil, apperr.ErrInternal("session rotation failed")
 	}
 
-	newSessionID := uuid.NewString()
+	newSessionID := uuid.New()
 	tokenPair, err := uc.jwtManager.GenerateTokenPair(
-		user.ID.String(), session.TenantID, newSessionID,
+		user.ID.String(), tenantID.String(), newSessionID.String(),
 		[]string{"*"}, roles, user.CollectPermissions(),
 	)
 	if err != nil {
 		return nil, apperr.ErrInternal("token generation failed")
 	}
 
-	newSession := &domain.Session{
+	newSession := &domain.UserSession{
 		ID:               newSessionID,
 		UserID:           session.UserID,
-		TenantID:         session.TenantID,
-		RefreshTokenHash: jwtutil.HashRefreshToken(tokenPair.RefreshToken),
-		UserAgent:        session.UserAgent,
+		SessionTokenHash: jwtutil.HashRefreshToken(tokenPair.RefreshToken),
 		IPAddress:        session.IPAddress,
+		UserAgent:        session.UserAgent,
 		ExpiresAt:        time.Now().UTC().Add(uc.refreshTTL),
-		CreatedAt:        time.Now().UTC(),
 	}
 	if err := uc.sessionRepo.Save(ctx, newSession); err != nil {
 		return nil, apperr.ErrInternal("session creation failed")

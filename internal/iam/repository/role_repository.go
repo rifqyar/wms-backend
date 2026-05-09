@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/rifqyar/wms-backend/internal/iam/domain"
@@ -22,7 +23,7 @@ func (r *roleRepository) db(ctx context.Context) *gorm.DB {
 	return transaction.GetTx(ctx, r.defaultDB)
 }
 
-func (r *roleRepository) FindByCode(ctx context.Context, tenantID, roleCode string) (*domain.Role, error) {
+func (r *roleRepository) FindByCode(ctx context.Context, tenantID uuid.UUID, roleCode string) (*domain.Role, error) {
 	var role domain.Role
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Permissions").
@@ -38,7 +39,7 @@ func (r *roleRepository) FindByCode(ctx context.Context, tenantID, roleCode stri
 	return &role, nil
 }
 
-func (r *roleRepository) FindAllByTenant(ctx context.Context, tenantID string) ([]domain.Role, error) {
+func (r *roleRepository) FindAllByTenant(ctx context.Context, tenantID uuid.UUID) ([]domain.Role, error) {
 	var roles []domain.Role
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Permissions").

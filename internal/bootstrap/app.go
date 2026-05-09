@@ -1,3 +1,4 @@
+﻿//go:build ignore
 // Package bootstrap wires together all application dependencies and
 // starts the HTTP server and background workers. This is the composition root.
 package bootstrap
@@ -237,7 +238,7 @@ func (a *App) Run() error {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
-	a.log.Info("shutdown signal received — gracefully stopping")
+	a.log.Info("shutdown signal received â€” gracefully stopping")
 	cancel() // Signal all workers to stop.
 
 	// Graceful HTTP server shutdown with timeout.
@@ -252,3 +253,4 @@ func (a *App) Run() error {
 	a.log.Info("application stopped cleanly")
 	return nil
 }
+

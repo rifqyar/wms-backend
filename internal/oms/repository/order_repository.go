@@ -5,77 +5,95 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
-	"github.com/rifqyar/wms-backend/internal/shared"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
-	"github.com/rifqyar/wms-backend/pkg/pagination"
 )
 
 // OrderRepository defines the OMS order persistence contract.
 type OrderRepository interface {
-	Save(ctx context.Context, order *domain.Order) error
-	FindByID(ctx context.Context, orderID string) (*domain.Order, error)
-	FindByOrderNumber(ctx context.Context, orderNumber string) (*domain.Order, error)
-	List(ctx context.Context, page pagination.Request, status domain.OrderStatus) ([]*domain.Order, int64, error)
-	Update(ctx context.Context, order *domain.Order) error
+	Save(ctx context.Context, order *domain.SalesOrder) error
+	FindByID(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.SalesOrder, error)
+	FindByOrderNumber(ctx context.Context, tenantID uuid.UUID, orderNumber string) (*domain.SalesOrder, error)
+	List(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.OrderStatus) ([]*domain.SalesOrder, int64, error)
+	Update(ctx context.Context, order *domain.SalesOrder) error
 }
 
-// GORMOrderRepository implements OrderRepository using GORM.
-type GORMOrderRepository struct {
-	shared.BaseRepository
+// orderRepository implements OrderRepository using GORM.
+type orderRepository struct {
+	defaultDB *gorm.DB
 }
 
-// NewGORMOrderRepository creates a new GORMOrderRepository.
-func NewGORMOrderRepository(db *gorm.DB) *GORMOrderRepository {
-	return &GORMOrderRepository{BaseRepository: shared.NewBaseRepository(db)}
+// NewOrderRepository creates a new OrderRepository.
+func NewOrderRepository(db *gorm.DB) OrderRepository {
+	return &orderRepository{defaultDB: db}
 }
 
-func (r *GORMOrderRepository) Save(ctx context.Context, order *domain.Order) error {
-	return r.DB(ctx).Create(order).Error
+func (r *orderRepository) db(ctx context.Context) *gorm.DB {
+	return transaction.GetTx(ctx, r.defaultDB)
 }
 
-func (r *GORMOrderRepository) FindByID(ctx context.Context, orderID string) (*domain.Order, error) {
-	var order domain.Order
-	err := r.DB(ctx).Preload("Lines").Where("id = ?", orderID).First(&order).Error
+func (r *orderRepository) Save(ctx context.Context, order *domain.SalesOrder) error {
+	return r.db(ctx).WithContext(ctx).Create(order).Error
+}
+
+func (r *orderRepository) FindByID(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.SalesOrder, error) {
+	var order domain.SalesOrder
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND id = ?", tenantID, orderID).
+		First(&order).Error
+		
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apperr.ErrNotFound("order")
+		return nil, apperr.ErrNotFound("sales order")
 	}
 	return &order, err
 }
 
-func (r *GORMOrderRepository) FindByOrderNumber(ctx context.Context, num string) (*domain.Order, error) {
-	var order domain.Order
-	err := r.DB(ctx).Preload("Lines").Where("order_number = ?", num).First(&order).Error
+func (r *orderRepository) FindByOrderNumber(ctx context.Context, tenantID uuid.UUID, num string) (*domain.SalesOrder, error) {
+	var order domain.SalesOrder
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND order_number = ?", tenantID, num).
+		First(&order).Error
+		
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apperr.ErrNotFound("order")
+		return nil, apperr.ErrNotFound("sales order")
 	}
 	return &order, err
 }
 
-func (r *GORMOrderRepository) List(
+func (r *orderRepository) List(
 	ctx context.Context,
-	page pagination.Request,
-	status domain.OrderStatus,
-) ([]*domain.Order, int64, error) {
+	tenantID uuid.UUID,
+	limit, offset int,
+	status *domain.OrderStatus,
+) ([]*domain.SalesOrder, int64, error) {
 	var (
-		orders []*domain.Order
+		orders []*domain.SalesOrder
 		total  int64
 	)
-	q := r.DB(ctx)
-	if status != "" {
-		q = q.Where("status = ?", status)
+	q := r.db(ctx).WithContext(ctx).Where("tenant_id = ?", tenantID)
+	
+	if status != nil {
+		q = q.Where("order_status = ?", *status)
 	}
-	q.Model(&domain.Order{}).Count(&total)
-	err := q.Preload("Lines").
+	q.Model(&domain.SalesOrder{}).Count(&total)
+	
+	err := q.Preload("Details").
 		Order("created_at DESC").
-		Limit(page.Limit).
-		Offset(page.Offset()).
+		Limit(limit).
+		Offset(offset).
 		Find(&orders).Error
+		
 	return orders, total, err
 }
 
-func (r *GORMOrderRepository) Update(ctx context.Context, order *domain.Order) error {
-	return r.DB(ctx).Save(order).Error
+func (r *orderRepository) Update(ctx context.Context, order *domain.SalesOrder) error {
+	return r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", order.TenantID, order.ID).
+		Save(order).Error
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/rifqyar/wms-backend/internal/iam/domain"
@@ -41,14 +42,14 @@ func (r *sessionRepository) FindByTokenHash(ctx context.Context, hash string) (*
 	return &session, nil
 }
 
-func (r *sessionRepository) Revoke(ctx context.Context, sessionID string) error {
+func (r *sessionRepository) Revoke(ctx context.Context, sessionID uuid.UUID) error {
 	return r.db(ctx).WithContext(ctx).
 		Model(&domain.UserSession{}).
 		Where("id = ?", sessionID).
 		Update("revoked_at", gorm.Expr("NOW()")).Error
 }
 
-func (r *sessionRepository) RevokeAllByUser(ctx context.Context, tenantID, userID string) error {
+func (r *sessionRepository) RevokeAllByUser(ctx context.Context, userID uuid.UUID) error {
 	return r.db(ctx).WithContext(ctx).
 		Model(&domain.UserSession{}).
 		Where("user_id = ? AND revoked_at IS NULL", userID). // Sesuai schema, gak ada tenant_id di session

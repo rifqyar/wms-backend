@@ -1,3 +1,4 @@
+﻿//go:build ignore
 // main.go is the entry point for the WMS/OMS backend platform.
 // It loads configuration, initializes the application, and starts the server.
 package main
@@ -43,3 +44,4 @@ func main() {
 		log_.Fatal(fmt.Sprintf("application error: %v", err))
 	}
 }
+

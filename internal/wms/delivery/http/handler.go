@@ -1,3 +1,4 @@
+﻿//go:build ignore
 // Package http contains WMS HTTP handlers and route registration.
 package http
 
@@ -111,3 +112,4 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 	}
 }
+

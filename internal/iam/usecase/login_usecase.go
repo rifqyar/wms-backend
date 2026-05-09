@@ -1,6 +1,4 @@
 // Package usecase contains the IAM business logic for authentication flows.
-// Usecases coordinate domain objects, repositories, and infrastructure services.
-// They MUST NOT contain HTTP/transport concerns.
 package usecase
 
 import (
@@ -18,13 +16,10 @@ import (
 	"github.com/rifqyar/wms-backend/pkg/jwtutil"
 )
 
-// ---- Login Use Case ----------------------------------------------------
-
 // LoginInput is the input DTO for the login use case.
 type LoginInput struct {
 	Email    string
 	Password string
-	// Context data for session creation.
 	IPAddress string
 	UserAgent string
 }
@@ -33,21 +28,22 @@ type LoginInput struct {
 type LoginOutput struct {
 	User         *domain.User
 	TokenPair    *jwtutil.TokenPair
-	SessionID    string
+	SessionID    uuid.UUID
 }
 
 // LoginUseCase handles the user authentication flow.
 type LoginUseCase struct {
 	userRepo    repository.UserRepository
+	credRepo    repository.CredentialRepository
 	sessionRepo repository.SessionRepository
 	jwtManager  *jwtutil.Manager
 	log         *zap.Logger
 	refreshTTL  time.Duration
 }
 
-// NewLoginUseCase creates a new LoginUseCase.
 func NewLoginUseCase(
 	userRepo repository.UserRepository,
+	credRepo repository.CredentialRepository,
 	sessionRepo repository.SessionRepository,
 	jwtManager *jwtutil.Manager,
 	log *zap.Logger,
@@ -55,6 +51,7 @@ func NewLoginUseCase(
 ) *LoginUseCase {
 	return &LoginUseCase{
 		userRepo:    userRepo,
+		credRepo:    credRepo,
 		sessionRepo: sessionRepo,
 		jwtManager:  jwtManager,
 		log:         log,
@@ -62,77 +59,74 @@ func NewLoginUseCase(
 	}
 }
 
-// Execute runs the login use case.
-// On success it returns a token pair and creates a new session record.
 func (uc *LoginUseCase) Execute(ctx context.Context, input LoginInput) (*LoginOutput, error) {
-	tenantID := shared.MustTenantID(ctx).String()
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 
-	// 1. Resolve user by email within the tenant.
+	// 1. Resolve user by email
 	user, err := uc.userRepo.FindByEmail(ctx, tenantID, input.Email)
 	if err != nil {
-		// Do not reveal whether the email exists.
 		return nil, apperr.ErrUnauthorized("invalid credentials")
 	}
 
-	// 2. Check account status.
 	if !user.IsActive() {
 		uc.log.Warn("login attempt on locked/inactive account",
 			zap.String("user_id", user.ID.String()),
-			zap.String("status", string(user.Status)),
+			zap.Int16("status", int16(user.UserStatus)),
 		)
 		return nil, apperr.ErrUnauthorized("account is not available")
 	}
 
-	// 3. Verify password.
-	if err := security.CheckPassword(user.PasswordHash, input.Password); err != nil {
-		user.RecordFailedAttempt()
-		_ = uc.userRepo.Update(ctx, user)
+	// 2. Fetch credentials
+	cred, err := uc.credRepo.FindByUserID(ctx, tenantID, user.ID)
+	if err != nil {
 		return nil, apperr.ErrUnauthorized("invalid credentials")
 	}
 
-	// 4. Collect roles and permissions for JWT claims.
+	if cred.IsLocked() {
+		return nil, apperr.ErrUnauthorized("account is locked due to too many failed attempts")
+	}
+
+	// 3. Verify password
+	if err := security.CheckPassword(cred.PasswordHash, input.Password); err != nil {
+		cred.RecordFailedAttempt(5, 15*time.Minute)
+		_ = uc.credRepo.Update(ctx, cred)
+		return nil, apperr.ErrUnauthorized("invalid credentials")
+	}
+
+	// 4. Collect roles and permissions
 	roles := make([]string, 0, len(user.Roles))
 	for _, r := range user.Roles {
-		roles = append(roles, r.Code)
+		roles = append(roles, r.RoleCode)
 	}
 	permissions := user.CollectPermissions()
+	warehouseIDs := []string{"*"} // TODO: link with organization access
 
-	warehouseIDs := []string{"*"} // TODO: load from user-warehouse assignments
-
-	// 5. Mint token pair.
-	sessionID := uuid.NewString()
+	// 5. Mint tokens
+	sessionID := uuid.New()
 	tokenPair, err := uc.jwtManager.GenerateTokenPair(
-		user.ID.String(), tenantID, sessionID,
+		user.ID.String(), tenantID.String(), sessionID.String(),
 		warehouseIDs, roles, permissions,
 	)
 	if err != nil {
 		return nil, apperr.ErrInternal("token generation failed").WithCause(err)
 	}
 
-	// 6. Persist refresh token session (only the hash is stored).
-	session := &domain.Session{
+	// 6. Persist session
+	session := &domain.UserSession{
 		ID:               sessionID,
-		UserID:           user.ID.String(),
-		TenantID:         tenantID,
-		RefreshTokenHash: jwtutil.HashRefreshToken(tokenPair.RefreshToken),
-		UserAgent:        input.UserAgent,
+		UserID:           user.ID,
+		SessionTokenHash: jwtutil.HashRefreshToken(tokenPair.RefreshToken),
 		IPAddress:        input.IPAddress,
+		UserAgent:        input.UserAgent,
 		ExpiresAt:        time.Now().UTC().Add(uc.refreshTTL),
-		CreatedAt:        time.Now().UTC(),
 	}
 	if err := uc.sessionRepo.Save(ctx, session); err != nil {
 		return nil, apperr.ErrInternal("session creation failed").WithCause(err)
 	}
 
-	// 7. Update last login timestamp.
-	user.ResetFailedAttempts()
-	_ = uc.userRepo.Update(ctx, user)
-
-	uc.log.Info("user logged in",
-		zap.String("user_id", user.ID.String()),
-		zap.String("tenant_id", tenantID),
-		zap.String("session_id", sessionID),
-	)
+	// 7. Reset failed attempts
+	cred.ResetFailedAttempts()
+	_ = uc.credRepo.Update(ctx, cred)
 
 	return &LoginOutput{
 		User:      user,

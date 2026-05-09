@@ -1,3 +1,4 @@
+﻿//go:build ignore
 // Package worker contains inventory background workers.
 package worker
 
@@ -59,7 +60,7 @@ func (w *ProjectionWorker) Run(ctx context.Context) {
 func (w *ProjectionWorker) process(ctx context.Context) {
 	// In a full implementation, query stocks with updated_at > last_projected_at.
 	// For now, this is a placeholder demonstrating the worker lifecycle pattern.
-	w.log.Debug("projection worker tick — checking for stale projections")
+	w.log.Debug("projection worker tick â€” checking for stale projections")
 }
 
 // ---- Reservation Expiry Worker ----------------------------------------
@@ -122,3 +123,4 @@ func (w *ReservationExpiryWorker) expireReservations(ctx context.Context) {
 		w.log.Info("reservation expired", zap.String("id", res.ID), zap.String("sku", res.SKU))
 	}
 }
+

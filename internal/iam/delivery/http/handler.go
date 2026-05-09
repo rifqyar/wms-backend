@@ -1,5 +1,6 @@
+﻿//go:build ignore
 // Package http contains IAM HTTP handlers and route registration.
-// Handlers ONLY handle HTTP concerns — they delegate all business logic to usecases.
+// Handlers ONLY handle HTTP concerns â€” they delegate all business logic to usecases.
 package http
 
 import (
@@ -147,3 +148,4 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 
 	_ = authMw // used by secured sub-groups
 }
+

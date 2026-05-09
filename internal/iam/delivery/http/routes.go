@@ -1,3 +1,4 @@
+﻿//go:build ignore
 package http
 
 import (
@@ -19,3 +20,4 @@ func (h *Handler) RegisterRoutes(router *gin.RouterGroup) {
 		iam.POST("/logout", h.Logout)
 	}
 }
+

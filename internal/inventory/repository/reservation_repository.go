@@ -4,59 +4,67 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/rifqyar/wms-backend/internal/inventory/domain"
-	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
-// GORMReservationRepository implements ReservationRepository.
-type GORMReservationRepository struct {
-	shared.BaseRepository
+type reservationRepository struct {
+	defaultDB *gorm.DB
 }
 
-func NewGORMReservationRepository(db *gorm.DB) *GORMReservationRepository {
-	return &GORMReservationRepository{BaseRepository: shared.NewBaseRepository(db)}
+func NewReservationRepository(db *gorm.DB) ReservationRepository {
+	return &reservationRepository{defaultDB: db}
 }
 
-func (r *GORMReservationRepository) Save(ctx context.Context, res *domain.Reservation) error {
-	return r.DB(ctx).Create(res).Error
+func (r *reservationRepository) db(ctx context.Context) *gorm.DB {
+	return transaction.GetTx(ctx, r.defaultDB)
 }
 
-func (r *GORMReservationRepository) FindByID(ctx context.Context, id string) (*domain.Reservation, error) {
-	var res domain.Reservation
-	err := r.DB(ctx).
-		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("id = ?", id).First(&res).Error
+func (r *reservationRepository) Save(ctx context.Context, res *domain.InventoryReservation) error {
+	return r.db(ctx).WithContext(ctx).Create(res).Error
+}
+
+func (r *reservationRepository) FindByID(ctx context.Context, id uuid.UUID) (*domain.InventoryReservation, error) {
+	var res domain.InventoryReservation
+	err := r.db(ctx).WithContext(ctx).
+		Where("id = ?", id).
+		First(&res).Error
+		
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound("reservation")
 	}
 	return &res, err
 }
 
-func (r *GORMReservationRepository) FindByReference(
-	ctx context.Context, referenceType, referenceID string,
-) ([]*domain.Reservation, error) {
-	var reservations []*domain.Reservation
-	err := r.DB(ctx).
-		Where("reference_type = ? AND reference_id = ?", referenceType, referenceID).
+func (r *reservationRepository) FindByReference(
+	ctx context.Context, 
+	tenantID, warehouseID uuid.UUID, 
+	docType domain.SourceDocumentType, 
+	docID uuid.UUID,
+) ([]*domain.InventoryReservation, error) {
+	var reservations []*domain.InventoryReservation
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND source_document_type = ? AND source_document_id = ?", 
+			tenantID, warehouseID, docType, docID).
 		Find(&reservations).Error
 	return reservations, err
 }
 
-func (r *GORMReservationRepository) Update(ctx context.Context, res *domain.Reservation) error {
-	return r.DB(ctx).Save(res).Error
+func (r *reservationRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	return r.db(ctx).WithContext(ctx).
+		Where("id = ?", id).
+		Delete(&domain.InventoryReservation{}).Error
 }
 
-func (r *GORMReservationRepository) FetchExpired(ctx context.Context, limit int) ([]*domain.Reservation, error) {
-	var reservations []*domain.Reservation
-	err := r.DB(ctx).
-		Where("status IN ? AND expires_at < NOW()",
-			[]domain.ReservationStatus{domain.ReservationPending, domain.ReservationConfirmed}).
+func (r *reservationRepository) FetchExpired(ctx context.Context, limit int) ([]*domain.InventoryReservation, error) {
+	var reservations []*domain.InventoryReservation
+	err := r.db(ctx).WithContext(ctx).
+		Where("expiry_date < NOW()").
 		Limit(limit).
-		Set("gorm:query_option", "FOR UPDATE SKIP LOCKED").
 		Find(&reservations).Error
 	return reservations, err
 }

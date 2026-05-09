@@ -4,13 +4,14 @@ package repository
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"github.com/rifqyar/wms-backend/internal/iam/domain"
 )
 
 // UserRepository defines the persistence contract for User aggregates.
 type UserRepository interface {
-	FindByEmail(ctx context.Context, tenantID, email string) (*domain.User, error)
-	FindByID(ctx context.Context, tenantID, userID string) (*domain.User, error)
+	FindByEmail(ctx context.Context, tenantID uuid.UUID, email string) (*domain.User, error)
+	FindByID(ctx context.Context, tenantID, userID uuid.UUID) (*domain.User, error)
 	Save(ctx context.Context, user *domain.User) error
 	Update(ctx context.Context, user *domain.User) error
 }
@@ -19,12 +20,12 @@ type UserRepository interface {
 type SessionRepository interface {
 	Save(ctx context.Context, session *domain.UserSession) error
 	FindByTokenHash(ctx context.Context, hash string) (*domain.UserSession, error)
-	Revoke(ctx context.Context, sessionID string) error
-	RevokeAllByUser(ctx context.Context, tenantID, userID string) error
+	Revoke(ctx context.Context, sessionID uuid.UUID) error
+	RevokeAllByUser(ctx context.Context, userID uuid.UUID) error
 }
 
 // RoleRepository defines the persistence contract for Roles and Permissions.
 type RoleRepository interface {
-	FindByCode(ctx context.Context, tenantID, roleCode string) (*domain.Role, error)
-	FindAllByTenant(ctx context.Context, tenantID string) ([]domain.Role, error)
+	FindByCode(ctx context.Context, tenantID uuid.UUID, roleCode string) (*domain.Role, error)
+	FindAllByTenant(ctx context.Context, tenantID uuid.UUID) ([]domain.Role, error)
 }

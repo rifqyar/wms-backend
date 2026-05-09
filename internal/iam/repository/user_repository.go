@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/rifqyar/wms-backend/internal/iam/domain"
@@ -22,7 +23,7 @@ func (r *userRepository) db(ctx context.Context) *gorm.DB {
 	return transaction.GetTx(ctx, r.defaultDB)
 }
 
-func (r *userRepository) FindByEmail(ctx context.Context, tenantID, email string) (*domain.User, error) {
+func (r *userRepository) FindByEmail(ctx context.Context, tenantID uuid.UUID, email string) (*domain.User, error) {
 	var user domain.User
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Roles.Permissions"). // Otomatis narik data dari schema auth
@@ -38,7 +39,7 @@ func (r *userRepository) FindByEmail(ctx context.Context, tenantID, email string
 	return &user, nil
 }
 
-func (r *userRepository) FindByID(ctx context.Context, tenantID, userID string) (*domain.User, error) {
+func (r *userRepository) FindByID(ctx context.Context, tenantID, userID uuid.UUID) (*domain.User, error) {
 	var user domain.User
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Roles.Permissions").
@@ -59,5 +60,7 @@ func (r *userRepository) Save(ctx context.Context, user *domain.User) error {
 }
 
 func (r *userRepository) Update(ctx context.Context, user *domain.User) error {
-	return r.db(ctx).WithContext(ctx).Save(user).Error
+	return r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", user.TenantID, user.ID).
+		Save(user).Error
 }

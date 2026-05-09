@@ -5,158 +5,171 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/rifqyar/wms-backend/internal/inventory/domain"
-	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
+	projection_domain "github.com/rifqyar/wms-backend/internal/projection/domain"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
-// GORMStockRepository implements StockRepository with pessimistic locking support.
-type GORMStockRepository struct {
-	shared.BaseRepository
+type stockRepository struct {
+	defaultDB *gorm.DB
 }
 
-func NewGORMStockRepository(db *gorm.DB) *GORMStockRepository {
-	return &GORMStockRepository{BaseRepository: shared.NewBaseRepository(db)}
+func NewStockRepository(db *gorm.DB) StockRepository {
+	return &stockRepository{defaultDB: db}
 }
 
-// FindByID retrieves a stock record without locking.
-func (r *GORMStockRepository) FindByID(ctx context.Context, stockID string) (*domain.Stock, error) {
-	var s domain.Stock
-	err := r.DB(ctx).Where("id = ?", stockID).First(&s).Error
+func (r *stockRepository) db(ctx context.Context) *gorm.DB {
+	return transaction.GetTx(ctx, r.defaultDB)
+}
+
+// FindBalance retrieves a specific stock line by its full composite key.
+func (r *stockRepository) FindBalance(
+	ctx context.Context, 
+	tenantID, warehouseID, productID, binLocationID uuid.UUID, 
+	status domain.InventoryStatus, 
+	batchNo, serialNo string,
+) (*domain.InventoryBalance, error) {
+	var balance domain.InventoryBalance
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
+			tenantID, warehouseID, productID, binLocationID, status, batchNo, serialNo).
+		First(&balance).Error
+		
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apperr.ErrNotFound("stock")
+		return nil, apperr.ErrNotFound("inventory balance")
 	}
-	return &s, err
+	return &balance, err
 }
 
-// FindForUpdateByID acquires an exclusive row lock using SELECT FOR UPDATE.
-// This is the primary concurrency safety mechanism for inventory mutations.
-// MUST be called inside an active database transaction.
-func (r *GORMStockRepository) FindForUpdateByID(ctx context.Context, stockID string) (*domain.Stock, error) {
-	var s domain.Stock
-	err := r.DB(ctx).
+// FindForUpdate acquires a pessimistic row lock using the full composite key.
+func (r *stockRepository) FindForUpdate(
+	ctx context.Context, 
+	tenantID, warehouseID, productID, binLocationID uuid.UUID, 
+	status domain.InventoryStatus, 
+	batchNo, serialNo string,
+) (*domain.InventoryBalance, error) {
+	var balance domain.InventoryBalance
+	err := r.db(ctx).WithContext(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("id = ?", stockID).
-		First(&s).Error
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
+			tenantID, warehouseID, productID, binLocationID, status, batchNo, serialNo).
+		First(&balance).Error
+
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apperr.ErrNotFound("stock")
+		return nil, apperr.ErrNotFound("inventory balance")
 	}
-	return &s, err
+	return &balance, err
 }
 
-// FindAvailableBySKU returns available stock ordered by the allocation strategy.
-// FEFO: expiry_date ASC (earliest expiry first)
-// FIFO: received_at ASC (oldest receipt first)
-func (r *GORMStockRepository) FindAvailableBySKU(
-	ctx context.Context,
-	warehouseID, sku string,
-	strategy domain.AllocationStrategy,
-) ([]*domain.Stock, error) {
-	var stocks []*domain.Stock
-	q := r.DB(ctx).
-		Where("warehouse_id = ? AND sku = ? AND status = ? AND qty_available > 0",
-			warehouseID, sku, domain.StockStatusAvailable)
+// FindAvailableByProduct returns available stock ordered by the allocation strategy.
+// Uses SKIP LOCKED for concurrency safety during high-throughput allocation.
+func (r *stockRepository) FindAvailableByProduct(
+	ctx context.Context, 
+	tenantID, warehouseID, productID uuid.UUID, 
+	strategy domain.InventoryStrategy,
+) ([]*domain.InventoryBalance, error) {
+	var balances []*domain.InventoryBalance
+	
+	q := r.db(ctx).WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND inventory_status = ? AND qty_available > 0",
+			tenantID, warehouseID, productID, domain.InventoryStatusAvailable)
 
 	switch strategy {
 	case domain.StrategyFEFO:
-		q = q.Order("expiry_date ASC NULLS LAST, received_at ASC")
+		q = q.Order("expiry_date ASC NULLS LAST, updated_at ASC")
 	case domain.StrategyLIFO:
-		q = q.Order("received_at DESC")
-	default: // FIFO
-		q = q.Order("received_at ASC")
+		q = q.Order("updated_at DESC")
+	default: // StrategyFIFO
+		q = q.Order("updated_at ASC")
 	}
 
-	if err := q.Find(&stocks).Error; err != nil {
+	if err := q.Find(&balances).Error; err != nil {
 		return nil, fmt.Errorf("find available stock: %w", err)
 	}
-	return stocks, nil
+	return balances, nil
 }
 
-// Save inserts a new stock record.
-func (r *GORMStockRepository) Save(ctx context.Context, stock *domain.Stock) error {
-	return r.DB(ctx).Create(stock).Error
+func (r *stockRepository) Save(ctx context.Context, balance *domain.InventoryBalance) error {
+	return r.db(ctx).WithContext(ctx).Create(balance).Error
 }
 
-// Update persists stock changes with optimistic locking.
-// The WHERE clause includes the version to detect concurrent modifications.
-func (r *GORMStockRepository) Update(ctx context.Context, stock *domain.Stock) error {
-	prevVersion := stock.Version - 1
-	result := r.DB(ctx).
-		Model(stock).
-		Where("id = ? AND version = ?", stock.ID, prevVersion).
-		Updates(stock)
-
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return apperr.ErrConcurrency("stock was modified by another transaction")
-	}
-	return nil
+func (r *stockRepository) Update(ctx context.Context, balance *domain.InventoryBalance) error {
+	return r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
+			balance.TenantID, balance.WarehouseID, balance.ProductID, balance.BinLocationID, balance.InventoryStatus, balance.BatchNo, balance.SerialNo).
+		Save(balance).Error
 }
 
-// GetBalance returns aggregated balance for a SKU in a warehouse.
-func (r *GORMStockRepository) GetBalance(
-	ctx context.Context,
-	warehouseID, sku string,
-) (*domain.BalanceProjection, error) {
-	var proj domain.BalanceProjection
-	err := r.DB(ctx).
-		Where("warehouse_id = ? AND sku = ?", warehouseID, sku).
-		First(&proj).Error
+func (r *stockRepository) GetSummary(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (*projection_domain.StockSummary, error) {
+	var summary projection_domain.StockSummary
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID).
+		First(&summary).Error
+		
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apperr.ErrNotFound("balance")
+		return nil, apperr.ErrNotFound("stock summary")
 	}
-	return &proj, err
+	return &summary, err
 }
 
-// ---- Movement Repository -----------------------------------------------
+// ---- Movement Repository Implementation -----------------------------------
 
-// GORMMovementRepository implements MovementRepository (append-only).
-type GORMMovementRepository struct {
-	shared.BaseRepository
+type movementRepository struct {
+	defaultDB *gorm.DB
 }
 
-func NewGORMMovementRepository(db *gorm.DB) *GORMMovementRepository {
-	return &GORMMovementRepository{BaseRepository: shared.NewBaseRepository(db)}
+func NewMovementRepository(db *gorm.DB) MovementRepository {
+	return &movementRepository{defaultDB: db}
 }
 
-func (r *GORMMovementRepository) Append(ctx context.Context, m *domain.Movement) error {
-	return r.DB(ctx).Create(m).Error
+func (r *movementRepository) db(ctx context.Context) *gorm.DB {
+	return transaction.GetTx(ctx, r.defaultDB)
 }
 
-func (r *GORMMovementRepository) AppendBatch(ctx context.Context, movements []*domain.Movement) error {
+func (r *movementRepository) Append(ctx context.Context, m *domain.InventoryMovement) error {
+	return r.db(ctx).WithContext(ctx).Create(m).Error
+}
+
+func (r *movementRepository) AppendBatch(ctx context.Context, movements []*domain.InventoryMovement) error {
 	if len(movements) == 0 {
 		return nil
 	}
-	return r.DB(ctx).Create(movements).Error
+	return r.db(ctx).WithContext(ctx).Create(movements).Error
 }
 
-func (r *GORMMovementRepository) FindBySKU(
-	ctx context.Context,
-	warehouseID, sku string,
+func (r *movementRepository) FindByProduct(
+	ctx context.Context, 
+	tenantID, warehouseID, productID uuid.UUID, 
 	limit, offset int,
-) ([]*domain.Movement, int64, error) {
+) ([]*domain.InventoryMovement, int64, error) {
 	var (
-		movements []*domain.Movement
+		movements []*domain.InventoryMovement
 		total     int64
 	)
-	q := r.DB(ctx).Where("warehouse_id = ? AND sku = ?", warehouseID, sku)
-	q.Model(&domain.Movement{}).Count(&total)
+	q := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID)
+		
+	q.Model(&domain.InventoryMovement{}).Count(&total)
 	err := q.Order("created_at DESC").Limit(limit).Offset(offset).Find(&movements).Error
 	return movements, total, err
 }
 
-func (r *GORMMovementRepository) FindByReference(
-	ctx context.Context,
-	referenceType, referenceID string,
-) ([]*domain.Movement, error) {
-	var movements []*domain.Movement
-	err := r.DB(ctx).
-		Where("reference_type = ? AND reference_id = ?", referenceType, referenceID).
+func (r *movementRepository) FindByReference(
+	ctx context.Context, 
+	tenantID, warehouseID uuid.UUID, 
+	referenceType domain.ReferenceType, 
+	referenceID uuid.UUID,
+) ([]*domain.InventoryMovement, error) {
+	var movements []*domain.InventoryMovement
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND reference_type = ? AND reference_id = ?", 
+			tenantID, warehouseID, referenceType, referenceID).
 		Order("created_at ASC").
 		Find(&movements).Error
 	return movements, err

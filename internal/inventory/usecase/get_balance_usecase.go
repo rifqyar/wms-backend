@@ -4,24 +4,25 @@ package usecase
 import (
 	"context"
 
-	"github.com/rifqyar/wms-backend/internal/inventory/domain"
+	"github.com/google/uuid"
+
 	"github.com/rifqyar/wms-backend/internal/inventory/repository"
-	"github.com/rifqyar/wms-backend/pkg/pagination"
+	projection_domain "github.com/rifqyar/wms-backend/internal/projection/domain"
 )
 
 // GetBalanceInput is the query input for the balance use case.
 type GetBalanceInput struct {
-	WarehouseID string
-	SKU         string
-	Page        pagination.Request
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	ProductID   uuid.UUID
 }
 
 // GetBalanceOutput wraps the balance projection result.
 type GetBalanceOutput struct {
-	Balance *domain.BalanceProjection
+	Summary *projection_domain.StockSummary
 }
 
-// GetBalanceUseCase retrieves the current inventory balance for a SKU.
+// GetBalanceUseCase retrieves the current inventory balance for a product.
 // This is a read-only use case using the CQRS read model (balance projection).
 type GetBalanceUseCase struct {
 	stockRepo repository.StockRepository
@@ -32,11 +33,11 @@ func NewGetBalanceUseCase(stockRepo repository.StockRepository) *GetBalanceUseCa
 	return &GetBalanceUseCase{stockRepo: stockRepo}
 }
 
-// Execute retrieves the balance projection for the given SKU and warehouse.
+// Execute retrieves the stock summary projection.
 func (uc *GetBalanceUseCase) Execute(ctx context.Context, input GetBalanceInput) (*GetBalanceOutput, error) {
-	balance, err := uc.stockRepo.GetBalance(ctx, input.WarehouseID, input.SKU)
+	summary, err := uc.stockRepo.GetSummary(ctx, input.TenantID, input.WarehouseID, input.ProductID)
 	if err != nil {
 		return nil, err
 	}
-	return &GetBalanceOutput{Balance: balance}, nil
+	return &GetBalanceOutput{Summary: summary}, nil
 }

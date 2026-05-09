@@ -5,66 +5,81 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
-	"github.com/rifqyar/wms-backend/pkg/pagination"
 )
 
 // InboundRepository defines the WMS inbound persistence contract.
 type InboundRepository interface {
-	Save(ctx context.Context, inbound *domain.Inbound) error
-	FindByID(ctx context.Context, id string) (*domain.Inbound, error)
-	List(ctx context.Context, page pagination.Request, status domain.InboundStatus) ([]*domain.Inbound, int64, error)
-	Update(ctx context.Context, inbound *domain.Inbound) error
+	Save(ctx context.Context, inbound *domain.InboundHeader) error
+	FindByID(ctx context.Context, tenantID, warehouseID, inboundID uuid.UUID) (*domain.InboundHeader, error)
+	List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.InboundStatus) ([]*domain.InboundHeader, int64, error)
+	Update(ctx context.Context, inbound *domain.InboundHeader) error
 }
 
-// GORMInboundRepository implements InboundRepository using GORM.
-type GORMInboundRepository struct {
-	shared.BaseRepository
+// inboundRepository implements InboundRepository using GORM.
+type inboundRepository struct {
+	defaultDB *gorm.DB
 }
 
-func NewGORMInboundRepository(db *gorm.DB) *GORMInboundRepository {
-	return &GORMInboundRepository{BaseRepository: shared.NewBaseRepository(db)}
+func NewInboundRepository(db *gorm.DB) InboundRepository {
+	return &inboundRepository{defaultDB: db}
 }
 
-func (r *GORMInboundRepository) Save(ctx context.Context, inbound *domain.Inbound) error {
-	return r.DB(ctx).Create(inbound).Error
+func (r *inboundRepository) db(ctx context.Context) *gorm.DB {
+	return transaction.GetTx(ctx, r.defaultDB)
 }
 
-func (r *GORMInboundRepository) FindByID(ctx context.Context, id string) (*domain.Inbound, error) {
-	var inbound domain.Inbound
-	err := r.DB(ctx).Preload("Lines").Where("id = ?", id).First(&inbound).Error
+func (r *inboundRepository) Save(ctx context.Context, inbound *domain.InboundHeader) error {
+	return r.db(ctx).WithContext(ctx).Create(inbound).Error
+}
+
+func (r *inboundRepository) FindByID(ctx context.Context, tenantID, warehouseID, inboundID uuid.UUID) (*domain.InboundHeader, error) {
+	var inbound domain.InboundHeader
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND warehouse_id = ? AND id = ?", tenantID, warehouseID, inboundID).
+		First(&inbound).Error
+		
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apperr.ErrNotFound("inbound")
+		return nil, apperr.ErrNotFound("inbound header")
 	}
 	return &inbound, err
 }
 
-func (r *GORMInboundRepository) List(
+func (r *inboundRepository) List(
 	ctx context.Context,
-	page pagination.Request,
-	status domain.InboundStatus,
-) ([]*domain.Inbound, int64, error) {
+	tenantID, warehouseID uuid.UUID,
+	limit, offset int,
+	status *domain.InboundStatus,
+) ([]*domain.InboundHeader, int64, error) {
 	var (
-		inbounds []*domain.Inbound
+		inbounds []*domain.InboundHeader
 		total    int64
 	)
-	q := r.DB(ctx)
-	if status != "" {
-		q = q.Where("status = ?", status)
+	q := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID)
+		
+	if status != nil {
+		q = q.Where("inbound_status = ?", *status)
 	}
-	q.Model(&domain.Inbound{}).Count(&total)
-	err := q.Preload("Lines").
+	q.Model(&domain.InboundHeader{}).Count(&total)
+	
+	err := q.Preload("Details").
 		Order("created_at DESC").
-		Limit(page.Limit).
-		Offset(page.Offset()).
+		Limit(limit).
+		Offset(offset).
 		Find(&inbounds).Error
+		
 	return inbounds, total, err
 }
 
-func (r *GORMInboundRepository) Update(ctx context.Context, inbound *domain.Inbound) error {
-	return r.DB(ctx).Save(inbound).Error
+func (r *inboundRepository) Update(ctx context.Context, inbound *domain.InboundHeader) error {
+	return r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND id = ?", inbound.TenantID, inbound.WarehouseID, inbound.ID).
+		Save(inbound).Error
 }

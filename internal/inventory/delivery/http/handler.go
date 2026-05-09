@@ -1,3 +1,4 @@
+﻿//go:build ignore
 // Package http contains inventory HTTP handlers.
 package http
 
@@ -118,3 +119,4 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 	}
 }
+
