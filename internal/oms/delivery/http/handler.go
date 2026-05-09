@@ -1,9 +1,13 @@
-﻿//go:build ignore
 // Package http contains OMS HTTP handlers and route registration.
 package http
 
 import (
+	"time"
+	"strconv"
+
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/usecase"
 	"github.com/rifqyar/wms-backend/internal/shared"
@@ -12,27 +16,50 @@ import (
 	"github.com/rifqyar/wms-backend/pkg/rbac"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
-	"time"
 )
 
 // Handler holds all OMS HTTP handlers.
 type Handler struct {
 	getOrdersUC   *usecase.GetOrdersUseCase
-	createOrderUC *usecase.CreateOrderUseCase
+	createOrderUC *usecase.CreateSalesOrderUseCase
 }
 
 // NewHandler creates a new OMS Handler.
-func NewHandler(getOrdersUC *usecase.GetOrdersUseCase, createOrderUC *usecase.CreateOrderUseCase) *Handler {
-	return &Handler{getOrdersUC: getOrdersUC, createOrderUC: createOrderUC}
+func NewHandler(getUC *usecase.GetOrdersUseCase, createUC *usecase.CreateSalesOrderUseCase) *Handler {
+	return &Handler{getOrdersUC: getUC, createOrderUC: createUC}
 }
 
 // GetOrders handles GET /api/v1/oms/orders
+// @Summary      Get Orders
+// @Description  Get a paginated list of sales orders.
+// @Tags         OMS
+// @Accept       json
+// @Produce      json
+// @Param        status  query     int  false  "Order Status"
+// @Param        limit   query     int  false  "Limit"
+// @Param        offset  query     int  false  "Offset"
+// @Success      200     {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/oms/orders [get]
 func (h *Handler) GetOrders(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	page := pagination.FromGin(c)
-	status := domain.OrderStatus(c.Query("status"))
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 
-	out, err := h.getOrdersUC.Execute(ctx, usecase.GetOrdersInput{Page: page, Status: status})
+	var statusPtr *domain.OrderStatus
+	if s := c.Query("status"); s != "" {
+		if parsed, err := strconv.Atoi(s); err == nil {
+			status := domain.OrderStatus(parsed)
+			statusPtr = &status
+		}
+	}
+
+	out, err := h.getOrdersUC.Execute(ctx, usecase.GetOrdersInput{
+		TenantID: tenantID,
+		Limit:    page.Limit,
+		Offset:   page.Offset(),
+		Status:   statusPtr,
+	})
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -40,31 +67,33 @@ func (h *Handler) GetOrders(c *gin.Context) {
 	response.Paginated(c, "orders retrieved", out.Orders, pagination.NewMeta(page, out.Total))
 }
 
-// CreateOrderLineRequest represents a single order line in the create request.
+// CreateOrderLineRequest represents a single order line.
 type CreateOrderLineRequest struct {
-	SKU         string  `json:"sku"          validate:"required"`
-	ProductID   string  `json:"product_id"   validate:"required,uuid"`
-	ProductName string  `json:"product_name" validate:"required"`
-	Quantity    float64 `json:"quantity"     validate:"required,positive_qty"`
-	UOM         string  `json:"uom"          validate:"required"`
-	UnitPrice   float64 `json:"unit_price"   validate:"required,positive_qty"`
-	TaxRate     float64 `json:"tax_rate"     validate:"min=0,max=1"`
-	LotNumber   string  `json:"lot_number"`
+	ProductID string  `json:"product_id"   validate:"required,uuid"`
+	Quantity  float64 `json:"quantity"     validate:"required,positive_qty"`
+	UnitPrice float64 `json:"unit_price"   validate:"required,min=0"`
+	Discount  float64 `json:"discount"     validate:"omitempty,min=0"`
+	TaxAmount float64 `json:"tax_amount"   validate:"omitempty,min=0"`
 }
 
 // CreateOrderRequest is the POST /oms/orders request body.
 type CreateOrderRequest struct {
-	OrderType    string                   `json:"order_type"    validate:"required,oneof=sales purchase transfer return"`
-	CustomerID   string                   `json:"customer_id"   validate:"omitempty,uuid"`
-	CustomerName string                   `json:"customer_name"`
-	Currency     string                   `json:"currency"      validate:"required,len=3"`
-	Notes        string                   `json:"notes"`
-	RequiredDate *time.Time               `json:"required_date"`
-	ExternalRef  string                   `json:"external_ref"`
-	Lines        []CreateOrderLineRequest `json:"lines"         validate:"required,min=1,dive"`
+	CustomerID        string                   `json:"customer_id"         validate:"required,uuid"`
+	RequestedShipDate *time.Time               `json:"requested_ship_date" validate:"omitempty"`
+	SLADeadline       *time.Time               `json:"sla_deadline"        validate:"omitempty"`
+	Lines             []CreateOrderLineRequest `json:"lines"               validate:"required,min=1,dive"`
 }
 
 // CreateOrder handles POST /api/v1/oms/orders
+// @Summary      Create Sales Order
+// @Description  Creates a new sales order.
+// @Tags         OMS
+// @Accept       json
+// @Produce      json
+// @Param        body  body      CreateOrderRequest  true  "Order creation data"
+// @Success      201   {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/oms/orders [post]
 func (h *Handler) CreateOrder(c *gin.Context) {
 	var req CreateOrderRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -77,29 +106,39 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 	}
 
 	ctx := shared.ContextFromGin(c)
-	lines := make([]usecase.CreateOrderLineInput, len(req.Lines))
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	
+	custUUID, _ := uuid.Parse(req.CustomerID)
+
+	lines := make([]usecase.CreateSalesOrderLineInput, len(req.Lines))
 	for i, l := range req.Lines {
-		lines[i] = usecase.CreateOrderLineInput{
-			SKU: l.SKU, ProductID: l.ProductID, ProductName: l.ProductName,
-			Quantity: l.Quantity, UOM: l.UOM, UnitPrice: l.UnitPrice,
-			TaxRate: l.TaxRate, LotNumber: l.LotNumber,
+		prodUUID, _ := uuid.Parse(l.ProductID)
+		lines[i] = usecase.CreateSalesOrderLineInput{
+			ProductID: prodUUID,
+			Quantity:  l.Quantity,
+			UnitPrice: l.UnitPrice,
+			Discount:  l.Discount,
+			TaxAmount: l.TaxAmount,
 		}
 	}
 
-	out, err := h.createOrderUC.Execute(ctx, usecase.CreateOrderInput{
-		OrderType: domain.OrderType(req.OrderType), CustomerID: req.CustomerID,
-		CustomerName: req.CustomerName, Currency: req.Currency,
-		Notes: req.Notes, RequiredDate: req.RequiredDate,
-		Lines: lines, ExternalRef: req.ExternalRef,
+	out, err := h.createOrderUC.Execute(ctx, usecase.CreateSalesOrderInput{
+		TenantID:          tenantID,
+		CustomerID:        custUUID,
+		RequestedShipDate: req.RequestedShipDate,
+		SLADeadline:       req.SLADeadline,
+		Lines:             lines,
+		CreatedBy:         &userID,
 	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.Created(c, "order created", out.Order)
+	response.Created(c, "order created", gin.H{"order_id": out.OrderID})
 }
 
-// RegisterRoutes attaches OMS routes to the given router group.
+// RegisterRoutes attaches OMS routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	oms := rg.Group("/oms")
 	oms.Use(jwtMw, middleware.TenantScope())
@@ -114,4 +153,3 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 	}
 }
-

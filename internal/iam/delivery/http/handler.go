@@ -1,16 +1,15 @@
-﻿//go:build ignore
 // Package http contains IAM HTTP handlers and route registration.
-// Handlers ONLY handle HTTP concerns â€” they delegate all business logic to usecases.
+// Handlers ONLY handle HTTP concerns — they delegate all business logic to usecases.
 package http
 
 import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/rifqyar/wms-backend/internal/iam/usecase"
 	"github.com/rifqyar/wms-backend/internal/shared"
-	"github.com/rifqyar/wms-backend/pkg/middleware"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
 )
@@ -59,7 +58,13 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 
-	ctx := shared.WithTenantID(c.Request.Context(), shared.TenantID(req.TenantID))
+	tenantUUID, err := uuid.Parse(req.TenantID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.WithTenantID(c.Request.Context(), shared.TenantID(tenantUUID))
 
 	out, err := h.loginUC.Execute(ctx, usecase.LoginInput{
 		Email:     req.Email,
@@ -79,7 +84,7 @@ func (h *Handler) Login(c *gin.Context) {
 		"user": gin.H{
 			"id":         out.User.ID,
 			"email":      out.User.Email,
-			"name":       out.User.FullName(),
+			"name":       out.User.FullName,
 			"tenant_id":  out.User.TenantID,
 		},
 	})
@@ -87,10 +92,19 @@ func (h *Handler) Login(c *gin.Context) {
 
 // RefreshRequest is the POST /iam/refresh request body.
 type RefreshRequest struct {
+	TenantID     string `json:"tenant_id" validate:"required,uuid"`
 	RefreshToken string `json:"refresh_token" validate:"required"`
 }
 
 // Refresh handles POST /api/v1/iam/refresh
+// @Summary      Refresh Access Token
+// @Description  Refreshes access token using a valid refresh token.
+// @Tags         IAM
+// @Accept       json
+// @Produce      json
+// @Param        body  body      RefreshRequest  true  "Refresh credentials"
+// @Success      200   {object}  response.Envelope
+// @Router       /api/v1/iam/refresh [post]
 func (h *Handler) Refresh(c *gin.Context) {
 	var req RefreshRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -102,7 +116,13 @@ func (h *Handler) Refresh(c *gin.Context) {
 		return
 	}
 
-	tokenPair, err := h.refreshUC.Execute(c.Request.Context(), req.RefreshToken)
+	tenantUUID, err := uuid.Parse(req.TenantID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	tokenPair, err := h.refreshUC.Execute(c.Request.Context(), tenantUUID, req.RefreshToken)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -121,6 +141,15 @@ type LogoutRequest struct {
 }
 
 // Logout handles POST /api/v1/iam/logout
+// @Summary      User logout
+// @Description  Revokes user session. Requires auth token.
+// @Tags         IAM
+// @Accept       json
+// @Produce      json
+// @Param        body  body      LogoutRequest  true  "Logout credentials"
+// @Success      204   "No Content"
+// @Security     BearerAuth
+// @Router       /api/v1/iam/logout [post]
 func (h *Handler) Logout(c *gin.Context) {
 	var req LogoutRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -143,9 +172,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 		iam.POST("/login", h.Login)
 		iam.POST("/refresh", h.Refresh)
 		// Logout requires a valid access token to prevent anonymous calls.
-		iam.POST("/logout", middleware.Auth(nil), h.Logout)
+		// Note: passing authMw here ensures only authenticated requests can hit logout
+		iam.POST("/logout", authMw, h.Logout)
 	}
-
-	_ = authMw // used by secured sub-groups
 }
-

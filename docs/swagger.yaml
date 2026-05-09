@@ -1,0 +1,368 @@
+basePath: /
+definitions:
+  http.CreateInboundLineRequest:
+    properties:
+      expected_qty:
+        type: number
+      product_id:
+        type: string
+    required:
+    - expected_qty
+    - product_id
+    type: object
+  http.CreateInboundRequest:
+    properties:
+      dock_door_id:
+        type: string
+      expected_date:
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/http.CreateInboundLineRequest'
+        minItems: 1
+        type: array
+      purchase_order_id:
+        type: string
+      supplier_id:
+        type: string
+    required:
+    - lines
+    type: object
+  http.CreateOrderLineRequest:
+    properties:
+      discount:
+        minimum: 0
+        type: number
+      product_id:
+        type: string
+      quantity:
+        type: number
+      tax_amount:
+        minimum: 0
+        type: number
+      unit_price:
+        minimum: 0
+        type: number
+    required:
+    - product_id
+    - quantity
+    - unit_price
+    type: object
+  http.CreateOrderRequest:
+    properties:
+      customer_id:
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/http.CreateOrderLineRequest'
+        minItems: 1
+        type: array
+      requested_ship_date:
+        type: string
+      sla_deadline:
+        type: string
+    required:
+    - customer_id
+    - lines
+    type: object
+  http.LoginRequest:
+    properties:
+      email:
+        type: string
+      password:
+        minLength: 8
+        type: string
+      tenant_id:
+        type: string
+    required:
+    - email
+    - password
+    - tenant_id
+    type: object
+  http.LogoutRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
+    type: object
+  http.RefreshRequest:
+    properties:
+      refresh_token:
+        type: string
+      tenant_id:
+        type: string
+    required:
+    - refresh_token
+    - tenant_id
+    type: object
+  http.ReserveStockRequest:
+    properties:
+      product_id:
+        type: string
+      quantity:
+        type: number
+      reference_id:
+        type: string
+      reference_type:
+        type: integer
+      strategy:
+        type: integer
+    required:
+    - product_id
+    - quantity
+    - reference_id
+    - reference_type
+    - strategy
+    type: object
+  response.Envelope:
+    properties:
+      data: {}
+      errors: {}
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+      trace_id:
+        type: string
+    type: object
+host: localhost:8080
+info:
+  contact:
+    email: support@swagger.io
+    name: API Support
+    url: http://www.swagger.io/support
+  description: Enterprise Warehouse & Order Management System API
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  termsOfService: http://swagger.io/terms/
+  title: WMS/OMS Backend API
+  version: "1.0"
+paths:
+  /api/v1/iam/login:
+    post:
+      consumes:
+      - application/json
+      description: Authenticates a user and returns an access + refresh token pair.
+      parameters:
+      - description: Login credentials
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.LoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      summary: User login
+      tags:
+      - IAM
+  /api/v1/iam/logout:
+    post:
+      consumes:
+      - application/json
+      description: Revokes user session. Requires auth token.
+      parameters:
+      - description: Logout credentials
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.LogoutRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: User logout
+      tags:
+      - IAM
+  /api/v1/iam/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Refreshes access token using a valid refresh token.
+      parameters:
+      - description: Refresh credentials
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.RefreshRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      summary: Refresh Access Token
+      tags:
+      - IAM
+  /api/v1/inventory/balance/{product_id}:
+    get:
+      consumes:
+      - application/json
+      description: Get aggregated stock balance for a product in the current warehouse.
+      parameters:
+      - description: Product ID (UUID)
+        in: path
+        name: product_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get Stock Balance
+      tags:
+      - Inventory
+  /api/v1/inventory/reserve:
+    post:
+      consumes:
+      - application/json
+      description: Reserves physical stock for a specific reference document.
+      parameters:
+      - description: Reservation payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.ReserveStockRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Reserve Stock
+      tags:
+      - Inventory
+  /api/v1/oms/orders:
+    get:
+      consumes:
+      - application/json
+      description: Get a paginated list of sales orders.
+      parameters:
+      - description: Order Status
+        in: query
+        name: status
+        type: integer
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get Orders
+      tags:
+      - OMS
+    post:
+      consumes:
+      - application/json
+      description: Creates a new sales order.
+      parameters:
+      - description: Order creation data
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.CreateOrderRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Create Sales Order
+      tags:
+      - OMS
+  /api/v1/wms/inbound:
+    get:
+      consumes:
+      - application/json
+      description: Get a paginated list of inbound shipments.
+      parameters:
+      - description: Inbound Status
+        in: query
+        name: status
+        type: integer
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get Inbounds
+      tags:
+      - WMS
+    post:
+      consumes:
+      - application/json
+      description: Creates a new inbound shipment.
+      parameters:
+      - description: Inbound creation data
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.CreateInboundRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Create Inbound
+      tags:
+      - WMS
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

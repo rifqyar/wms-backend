@@ -1,4 +1,3 @@
-﻿//go:build ignore
 // main.go is the entry point for the WMS/OMS backend platform.
 // It loads configuration, initializes the application, and starts the server.
 package main
@@ -11,8 +10,26 @@ import (
 	"github.com/rifqyar/wms-backend/configs"
 	"github.com/rifqyar/wms-backend/internal/bootstrap"
 	"github.com/rifqyar/wms-backend/pkg/logger"
+	_ "github.com/rifqyar/wms-backend/docs" // Swagger docs
 )
 
+// @title           WMS/OMS Backend API
+// @version         1.0
+// @description     Enterprise Warehouse & Order Management System API
+// @termsOfService  http://swagger.io/terms/
+
+// @contact.name   API Support
+// @contact.url    http://www.swagger.io/support
+// @contact.email  support@swagger.io
+
+// @license.name  Apache 2.0
+// @license.url   http://www.apache.org/licenses/LICENSE-2.0.html
+
+// @host      localhost:8080
+// @BasePath  /
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
 func main() {
 	// Determine config path from environment or use default.
 	configPath := os.Getenv("CONFIG_PATH")
@@ -44,4 +61,3 @@ func main() {
 		log_.Fatal(fmt.Sprintf("application error: %v", err))
 	}
 }
-

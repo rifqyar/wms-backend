@@ -1,76 +1,88 @@
-﻿//go:build ignore
-// Package http contains inventory HTTP handlers.
+// Package http contains Inventory HTTP handlers and route registration.
 package http
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	inv_domain "github.com/rifqyar/wms-backend/internal/inventory/domain"
 	"github.com/rifqyar/wms-backend/internal/inventory/usecase"
 	"github.com/rifqyar/wms-backend/internal/shared"
 	"github.com/rifqyar/wms-backend/pkg/middleware"
-	"github.com/rifqyar/wms-backend/pkg/pagination"
 	"github.com/rifqyar/wms-backend/pkg/rbac"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
 )
 
-// Handler holds all inventory HTTP handlers.
+// Handler holds all Inventory HTTP handlers.
 type Handler struct {
 	getBalanceUC   *usecase.GetBalanceUseCase
 	reserveStockUC *usecase.ReserveStockUseCase
 }
 
-// NewHandler creates a new inventory Handler.
-func NewHandler(
-	getBalanceUC *usecase.GetBalanceUseCase,
-	reserveStockUC *usecase.ReserveStockUseCase,
-) *Handler {
-	return &Handler{getBalanceUC: getBalanceUC, reserveStockUC: reserveStockUC}
+// NewHandler creates a new Inventory Handler.
+func NewHandler(getUC *usecase.GetBalanceUseCase, reserveUC *usecase.ReserveStockUseCase) *Handler {
+	return &Handler{getBalanceUC: getUC, reserveStockUC: reserveUC}
 }
 
-// GetBalanceRequest holds query params for the balance endpoint.
-type GetBalanceRequest struct {
-	WarehouseID string `form:"warehouse_id" validate:"required,uuid"`
-	SKU         string `form:"sku"          validate:"required"`
-}
-
-// GetBalance handles GET /api/v1/inventory/balance
+// GetBalance handles GET /api/v1/inventory/balance/:product_id
+// @Summary      Get Stock Balance
+// @Description  Get aggregated stock balance for a product in the current warehouse.
+// @Tags         Inventory
+// @Accept       json
+// @Produce      json
+// @Param        product_id  path      string  true  "Product ID (UUID)"
+// @Success      200         {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/inventory/balance/{product_id} [get]
 func (h *Handler) GetBalance(c *gin.Context) {
-	var req GetBalanceRequest
-	if err := c.ShouldBindQuery(&req); err != nil {
-		response.Error(c, err)
+	productID := c.Param("product_id")
+	if productID == "" {
+		response.ValidationError(c, map[string]string{"product_id": "product_id path parameter is required"})
 		return
 	}
-	if errs := validator.ValidateStruct(req); errs != nil {
-		response.ValidationError(c, errs)
+
+	prodUUID, err := uuid.Parse(productID)
+	if err != nil {
+		response.ValidationError(c, map[string]string{"product_id": "invalid uuid"})
 		return
 	}
 
 	ctx := shared.ContextFromGin(c)
-	page := pagination.FromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 
 	out, err := h.getBalanceUC.Execute(ctx, usecase.GetBalanceInput{
-		WarehouseID: req.WarehouseID,
-		SKU:         req.SKU,
-		Page:        page,
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		ProductID:   prodUUID,
 	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "inventory balance retrieved", out.Balance)
+	response.OK(c, "stock balance retrieved", out.Summary)
 }
 
 // ReserveStockRequest is the POST /inventory/reserve request body.
 type ReserveStockRequest struct {
-	WarehouseID   string  `json:"warehouse_id"   validate:"required,uuid"`
-	SKU           string  `json:"sku"            validate:"required"`
+	ProductID     string  `json:"product_id"     validate:"required,uuid"`
 	Quantity      float64 `json:"quantity"       validate:"required,positive_qty"`
-	Strategy      string  `json:"strategy"       validate:"omitempty,oneof=FEFO FIFO LIFO"`
-	ReferenceType string  `json:"reference_type" validate:"required"`
+	Strategy      int16   `json:"strategy"       validate:"required"`
+	ReferenceType int16   `json:"reference_type" validate:"required"`
 	ReferenceID   string  `json:"reference_id"   validate:"required,uuid"`
 }
 
 // ReserveStock handles POST /api/v1/inventory/reserve
+// @Summary      Reserve Stock
+// @Description  Reserves physical stock for a specific reference document.
+// @Tags         Inventory
+// @Accept       json
+// @Produce      json
+// @Param        body  body      ReserveStockRequest  true  "Reservation payload"
+// @Success      200   {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/inventory/reserve [post]
 func (h *Handler) ReserveStock(c *gin.Context) {
 	var req ReserveStockRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -82,41 +94,46 @@ func (h *Handler) ReserveStock(c *gin.Context) {
 		return
 	}
 
-	if req.Strategy == "" {
-		req.Strategy = "FEFO"
-	}
-
 	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	prodUUID, _ := uuid.Parse(req.ProductID)
+	refUUID, _ := uuid.Parse(req.ReferenceID)
+
 	out, err := h.reserveStockUC.Execute(ctx, usecase.ReserveStockInput{
-		WarehouseID:   req.WarehouseID,
-		SKU:           req.SKU,
+		TenantID:      tenantID,
+		WarehouseID:   warehouseID,
+		ProductID:     prodUUID,
 		Quantity:      req.Quantity,
-		Strategy:      req.Strategy,
-		ReferenceType: req.ReferenceType,
-		ReferenceID:   req.ReferenceID,
+		Strategy:      inv_domain.InventoryStrategy(req.Strategy),
+		ReferenceType: inv_domain.ReferenceType(req.ReferenceType),
+		ReferenceID:   refUUID,
+		UserID:        &userID,
 	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.Created(c, "stock reserved successfully", out)
+	response.OK(c, "stock reserved", gin.H{
+		"reservation_ids": out.ReservationIDs,
+		"total_reserved":  out.TotalReserved,
+	})
 }
 
-// RegisterRoutes attaches inventory routes to the given router group.
-// All routes require authentication and inventory:read or inventory:create permission.
+// RegisterRoutes attaches Inventory routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	inv := rg.Group("/inventory")
-	inv.Use(jwtMw)
-	inv.Use(middleware.TenantScope())
+	inv.Use(jwtMw, middleware.TenantScope(), middleware.WarehouseScope(""))
 	{
-		inv.GET("/balance",
+		inv.GET("/balance/:product_id",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
 			h.GetBalance,
 		)
 		inv.POST("/reserve",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionCreate)),
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
 			h.ReserveStock,
 		)
 	}
 }
-

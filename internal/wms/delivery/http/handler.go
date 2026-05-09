@@ -1,11 +1,13 @@
-﻿//go:build ignore
 // Package http contains WMS HTTP handlers and route registration.
 package http
 
 import (
 	"time"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
 	"github.com/rifqyar/wms-backend/internal/shared"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/usecase"
@@ -28,12 +30,39 @@ func NewHandler(getUC *usecase.GetInboundUseCase, createUC *usecase.CreateInboun
 }
 
 // GetInbound handles GET /api/v1/wms/inbound
+// @Summary      Get Inbounds
+// @Description  Get a paginated list of inbound shipments.
+// @Tags         WMS
+// @Accept       json
+// @Produce      json
+// @Param        status  query     int  false  "Inbound Status"
+// @Param        limit   query     int  false  "Limit"
+// @Param        offset  query     int  false  "Offset"
+// @Success      200     {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/wms/inbound [get]
 func (h *Handler) GetInbound(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	page := pagination.FromGin(c)
-	status := domain.InboundStatus(c.Query("status"))
+	
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 
-	out, err := h.getInboundUC.Execute(ctx, usecase.GetInboundInput{Page: page, Status: status})
+	var statusPtr *domain.InboundStatus
+	if s := c.Query("status"); s != "" {
+		if parsed, err := strconv.Atoi(s); err == nil {
+			status := domain.InboundStatus(parsed)
+			statusPtr = &status
+		}
+	}
+
+	out, err := h.getInboundUC.Execute(ctx, usecase.GetInboundInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		Limit:       page.Limit,
+		Offset:      page.Offset(),
+		Status:      statusPtr,
+	})
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -43,27 +72,29 @@ func (h *Handler) GetInbound(c *gin.Context) {
 
 // CreateInboundLineRequest represents a single inbound line.
 type CreateInboundLineRequest struct {
-	SKU         string     `json:"sku"          validate:"required"`
 	ProductID   string     `json:"product_id"   validate:"required,uuid"`
-	ProductName string     `json:"product_name" validate:"required"`
 	ExpectedQty float64    `json:"expected_qty" validate:"required,positive_qty"`
-	UOM         string     `json:"uom"          validate:"required"`
-	LotNumber   string     `json:"lot_number"   validate:"omitempty,lot_serial"`
-	ExpiryDate  *time.Time `json:"expiry_date"`
 }
 
 // CreateInboundRequest is the POST /wms/inbound request body.
 type CreateInboundRequest struct {
-	SupplierID      string                     `json:"supplier_id"       validate:"required,uuid"`
-	SupplierName    string                     `json:"supplier_name"     validate:"required"`
-	PurchaseOrderID string                     `json:"purchase_order_id" validate:"omitempty,uuid"`
+	SupplierID      *string                    `json:"supplier_id"       validate:"omitempty,uuid"`
+	PurchaseOrderID *string                    `json:"purchase_order_id" validate:"omitempty,uuid"`
 	ExpectedDate    *time.Time                 `json:"expected_date"`
-	DockDoor        string                     `json:"dock_door"`
-	Notes           string                     `json:"notes"`
+	DockDoorID      *string                    `json:"dock_door_id"      validate:"omitempty,uuid"`
 	Lines           []CreateInboundLineRequest `json:"lines"             validate:"required,min=1,dive"`
 }
 
 // CreateInbound handles POST /api/v1/wms/inbound
+// @Summary      Create Inbound
+// @Description  Creates a new inbound shipment.
+// @Tags         WMS
+// @Accept       json
+// @Produce      json
+// @Param        body  body      CreateInboundRequest  true  "Inbound creation data"
+// @Success      201   {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/wms/inbound [post]
 func (h *Handler) CreateInbound(c *gin.Context) {
 	var req CreateInboundRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -76,25 +107,51 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 	}
 
 	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
 	lines := make([]usecase.CreateInboundLineInput, len(req.Lines))
 	for i, l := range req.Lines {
+		prodUUID, _ := uuid.Parse(l.ProductID)
 		lines[i] = usecase.CreateInboundLineInput{
-			SKU: l.SKU, ProductID: l.ProductID, ProductName: l.ProductName,
-			ExpectedQty: l.ExpectedQty, UOM: l.UOM,
-			LotNumber: l.LotNumber, ExpiryDate: l.ExpiryDate,
+			ProductID:   prodUUID,
+			ExpectedQty: l.ExpectedQty,
+		}
+	}
+
+	var suppPtr, poPtr, dockPtr *uuid.UUID
+	if req.SupplierID != nil {
+		if id, err := uuid.Parse(*req.SupplierID); err == nil {
+			suppPtr = &id
+		}
+	}
+	if req.PurchaseOrderID != nil {
+		if id, err := uuid.Parse(*req.PurchaseOrderID); err == nil {
+			poPtr = &id
+		}
+	}
+	if req.DockDoorID != nil {
+		if id, err := uuid.Parse(*req.DockDoorID); err == nil {
+			dockPtr = &id
 		}
 	}
 
 	out, err := h.createInboundUC.Execute(ctx, usecase.CreateInboundInput{
-		SupplierID: req.SupplierID, SupplierName: req.SupplierName,
-		PurchaseOrderID: req.PurchaseOrderID, ExpectedDate: req.ExpectedDate,
-		DockDoor: req.DockDoor, Notes: req.Notes, Lines: lines,
+		TenantID:        tenantID,
+		WarehouseID:     warehouseID,
+		SupplierID:      suppPtr,
+		PurchaseOrderID: poPtr,
+		ExpectedDate:    req.ExpectedDate,
+		DockDoorID:      dockPtr,
+		Lines:           lines,
+		CreatedBy:       &userID,
 	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.Created(c, "inbound shipment created", out.Inbound)
+	response.Created(c, "inbound shipment created", gin.H{"inbound_id": out.InboundID})
 }
 
 // RegisterRoutes attaches WMS routes to the router group.
@@ -112,4 +169,3 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 	}
 }
-

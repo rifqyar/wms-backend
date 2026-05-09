@@ -1,4 +1,3 @@
-﻿//go:build ignore
 // Package worker contains inventory background workers.
 package worker
 
@@ -8,7 +7,6 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/rifqyar/wms-backend/internal/inventory/domain"
 	"github.com/rifqyar/wms-backend/internal/inventory/projection"
 	"github.com/rifqyar/wms-backend/internal/inventory/repository"
 )
@@ -16,7 +14,7 @@ import (
 // ProjectionWorker polls for stock changes and rebuilds the balance projection read model.
 type ProjectionWorker struct {
 	stockRepo   repository.StockRepository
-	updater     *projection.BalanceProjectionUpdater
+	updater     *projection.StockSummaryUpdater
 	log         *zap.Logger
 	interval    time.Duration
 	batchSize   int
@@ -25,7 +23,7 @@ type ProjectionWorker struct {
 // NewProjectionWorker creates a new ProjectionWorker.
 func NewProjectionWorker(
 	stockRepo repository.StockRepository,
-	updater *projection.BalanceProjectionUpdater,
+	updater *projection.StockSummaryUpdater,
 	log *zap.Logger,
 	interval time.Duration,
 ) *ProjectionWorker {
@@ -60,7 +58,7 @@ func (w *ProjectionWorker) Run(ctx context.Context) {
 func (w *ProjectionWorker) process(ctx context.Context) {
 	// In a full implementation, query stocks with updated_at > last_projected_at.
 	// For now, this is a placeholder demonstrating the worker lifecycle pattern.
-	w.log.Debug("projection worker tick â€” checking for stale projections")
+	w.log.Debug("projection worker tick — checking for stale projections")
 }
 
 // ---- Reservation Expiry Worker ----------------------------------------
@@ -112,15 +110,11 @@ func (w *ReservationExpiryWorker) expireReservations(ctx context.Context) {
 	}
 
 	for _, res := range expired {
-		res.Status = domain.ReservationExpired
-		now := time.Now().UTC()
-		res.ReleasedAt = &now
-		if err := w.reservationRepo.Update(ctx, res); err != nil {
+		if err := w.reservationRepo.Delete(ctx, res.ID); err != nil {
 			w.log.Error("expire reservation failed",
-				zap.String("reservation_id", res.ID), zap.Error(err))
+				zap.String("reservation_id", res.ID.String()), zap.Error(err))
 			continue
 		}
-		w.log.Info("reservation expired", zap.String("id", res.ID), zap.String("sku", res.SKU))
+		w.log.Info("reservation expired and deleted", zap.String("id", res.ID.String()))
 	}
 }
-

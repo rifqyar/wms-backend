@@ -1,4 +1,3 @@
-﻿//go:build ignore
 // Package bootstrap wires together all application dependencies and
 // starts the HTTP server and background workers. This is the composition root.
 package bootstrap
@@ -15,22 +14,22 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+
 	"github.com/rifqyar/wms-backend/configs"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/cache"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/database"
 	outbox "github.com/rifqyar/wms-backend/internal/infrastructure/messaging/outbox"
-	"github.com/rifqyar/wms-backend/internal/infrastructure/security"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 
 	iamHTTP "github.com/rifqyar/wms-backend/internal/iam/delivery/http"
-	iamDomain "github.com/rifqyar/wms-backend/internal/iam/domain"
 	iamRepo "github.com/rifqyar/wms-backend/internal/iam/repository"
 	iamUC "github.com/rifqyar/wms-backend/internal/iam/usecase"
 
 	invHTTP "github.com/rifqyar/wms-backend/internal/inventory/delivery/http"
 	invProjection "github.com/rifqyar/wms-backend/internal/inventory/projection"
 	invRepo "github.com/rifqyar/wms-backend/internal/inventory/repository"
-	invSvc "github.com/rifqyar/wms-backend/internal/inventory/service"
 	invUC "github.com/rifqyar/wms-backend/internal/inventory/usecase"
 	invWorker "github.com/rifqyar/wms-backend/internal/inventory/worker"
 
@@ -47,8 +46,6 @@ import (
 	"github.com/rifqyar/wms-backend/pkg/csrf"
 	"github.com/rifqyar/wms-backend/pkg/jwtutil"
 	"github.com/rifqyar/wms-backend/pkg/middleware"
-
-	_ "github.com/rifqyar/wms-backend/internal/iam/domain" // for type reference
 )
 
 // App encapsulates the entire application runtime.
@@ -82,9 +79,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	redisCache := cache.NewRedisCache(redisClient, log)
 
 	// Transaction managers per database.
-	coreTxManager := transaction.NewGORMTransactionManager(dbManager.Core())
-	iamTxManager := transaction.NewGORMTransactionManager(dbManager.IAM())
-	_ = iamTxManager // available for IAM usecases
+	coreTxManager := transaction.NewGormUnitOfWork(dbManager.Core())
 
 	// Event dispatcher.
 	eventBus := event.NewInProcessDispatcher(log)
@@ -117,43 +112,41 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	userRepo := iamRepo.NewUserRepository(dbManager.IAM())
 	sessionRepo := iamRepo.NewSessionRepository(dbManager.IAM())
+	credRepo := iamRepo.NewCredentialRepository(dbManager.IAM())
 	_ = iamRepo.NewRoleRepository(dbManager.IAM())
 
-	loginUC := iamUC.NewLoginUseCase(userRepo, sessionRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
+	loginUC := iamUC.NewLoginUseCase(userRepo, credRepo, sessionRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
 	refreshUC := iamUC.NewRefreshTokenUseCase(sessionRepo, userRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
 	logoutUC := iamUC.NewLogoutUseCase(sessionRepo, log)
 	iamHandler := iamHTTP.NewHandler(loginUC, refreshUC, logoutUC)
 
 	// ---- Inventory Module ----------------------------------------------
 
-	stockRepo := invRepo.NewGORMStockRepository(dbManager.Core())
-	movementRepo := invRepo.NewGORMMovementRepository(dbManager.Core())
-	reservationRepo := invRepo.NewGORMReservationRepository(dbManager.Core())
-
-	allocSvc := invSvc.NewAllocationService(stockRepo, reservationRepo, movementRepo, coreTxManager, log)
-	validationSvc := invSvc.NewValidationService(stockRepo)
+	stockRepo := invRepo.NewStockRepository(dbManager.Core())
+	reservationRepo := invRepo.NewReservationRepository(dbManager.Core())
+	movementRepo := invRepo.NewMovementRepository(dbManager.Core())
 
 	getBalanceUC := invUC.NewGetBalanceUseCase(stockRepo)
-	reserveStockUC := invUC.NewReserveStockUseCase(allocSvc, validationSvc)
+	reserveStockUC := invUC.NewReserveStockUseCase(coreTxManager, stockRepo, reservationRepo, movementRepo, log)
 	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC)
 
 	// Inventory workers.
-	projUpdater := invProjection.NewBalanceProjectionUpdater(dbManager.Core(), log)
+	projUpdater := invProjection.NewStockSummaryUpdater(dbManager.Core(), log)
 	projWorker := invWorker.NewProjectionWorker(stockRepo, projUpdater, log, 30*time.Second)
 	expiryWorker := invWorker.NewReservationExpiryWorker(reservationRepo, stockRepo, log, 1*time.Minute)
 
 	// ---- OMS Module ----------------------------------------------------
 
-	orderRepo := omsRepo.NewGORMOrderRepository(dbManager.Core())
+	orderRepo := omsRepo.NewOrderRepository(dbManager.Core())
 	getOrdersUC := omsUC.NewGetOrdersUseCase(orderRepo)
-	createOrderUC := omsUC.NewCreateOrderUseCase(orderRepo)
+	createOrderUC := omsUC.NewCreateSalesOrderUseCase(coreTxManager, orderRepo, log)
 	omsHandler := omsHTTP.NewHandler(getOrdersUC, createOrderUC)
 
 	// ---- WMS Module ----------------------------------------------------
 
-	inboundRepo := wmsRepo.NewGORMInboundRepository(dbManager.Core())
+	inboundRepo := wmsRepo.NewInboundRepository(dbManager.Core())
 	getInboundUC := wmsUC.NewGetInboundUseCase(inboundRepo)
-	createInboundUC := wmsUC.NewCreateInboundUseCase(inboundRepo)
+	createInboundUC := wmsUC.NewCreateInboundUseCase(coreTxManager, inboundRepo, log)
 	wmsHandler := wmsHTTP.NewHandler(getInboundUC, createInboundUC)
 
 	// ---- Health Checker ------------------------------------------------
@@ -177,6 +170,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		middleware.RateLimiter(cfg.RateLimit.RPS, cfg.RateLimit.Burst, log),
 	)
 
+	// Register Swagger Endpoint
+	engine.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+
 	// Register observability routes (no auth).
 	observability.RegisterRoutes(engine, healthChecker)
 
@@ -197,19 +193,13 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		IdleTimeout:  cfg.Server.IdleTimeout,
 	}
 
-	// Suppress unused variable warnings for illustration.
-	_ = security.HashPassword
-	_ = iamDomain.UserStatusActive
-	_ = redisCache
-	_ = outboxWorker
-
 	return &App{
 		cfg:        cfg,
 		log:        log,
 		httpServer: srv,
 		dbManager:  dbManager,
 		redisCache: redisCache,
-		workers:    []Worker{projWorker, expiryWorker},
+		workers:    []Worker{projWorker, expiryWorker, outboxWorker},
 	}, nil
 }
 
@@ -238,7 +228,7 @@ func (a *App) Run() error {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
-	a.log.Info("shutdown signal received â€” gracefully stopping")
+	a.log.Info("shutdown signal received — gracefully stopping")
 	cancel() // Signal all workers to stop.
 
 	// Graceful HTTP server shutdown with timeout.
@@ -253,4 +243,3 @@ func (a *App) Run() error {
 	a.log.Info("application stopped cleanly")
 	return nil
 }
-
