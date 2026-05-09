@@ -1,0 +1,1385 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-05-10T00:00:00.000Z",
+  "__export_source": "insomnia.desktop.app:v2023.5.8",
+  "resources": [
+    {
+      "_id": "wrk_enterprise_wms",
+      "parentId": null,
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "Enterprise WMS/OMS Platform",
+      "description": "COMPLETE End-to-End API Testing Suite",
+      "scope": "collection",
+      "_type": "workspace"
+    },
+    {
+      "_id": "env_base",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "Base Environment",
+      "data": {
+        "base_url": "http://localhost:8080/api/v1",
+        "jwt_token": "",
+        "platform_tenant_id": "00000000-0000-0000-0000-000000000001",
+        "frozen_tenant_id": "11111111-1111-1111-1111-111111111111",
+        "steel_tenant_id": "22222222-2222-2222-2222-222222222222",
+        "super_admin_email": "superadmin@wms.local",
+        "super_admin_pass": "SuperAdmin123!",
+        "csrf_token": ""
+      },
+      "isPrivate": false,
+      "_type": "environment"
+    },
+    {
+      "_id": "fld_1001",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "1. Authentication & IAM",
+      "metaSortKey": 10,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1002",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "2. Master Data",
+      "metaSortKey": 20,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1003",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "3. Schema-Driven Forms",
+      "metaSortKey": 30,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1004",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "4. Inventory",
+      "metaSortKey": 40,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1005",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "5. OMS",
+      "metaSortKey": 50,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1006",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "6. WMS Execution",
+      "metaSortKey": 60,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1007",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "7. Task Orchestration",
+      "metaSortKey": 70,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1008",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "8. Workflow Engine",
+      "metaSortKey": 80,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1009",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "9. Rules Engine",
+      "metaSortKey": 90,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1010",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "10. Projection & CQRS",
+      "metaSortKey": 100,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1011",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "11. Event-Driven Architecture",
+      "metaSortKey": 110,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1012",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "12. Observability",
+      "metaSortKey": 120,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1013",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "13. Negative Testing",
+      "metaSortKey": 130,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_1014",
+      "parentId": "wrk_enterprise_wms",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "name": "14. E2E: Full Enterprise Flow",
+      "metaSortKey": 140,
+      "_type": "request_group"
+    },
+    {
+      "_id": "req_login_sa",
+      "parentId": "fld_1001",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/iam/login",
+      "name": "Login (Super Admin)",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"{{ _.super_admin_email }}\",\n  \"password\": \"{{ _.super_admin_pass }}\",\n  \"tenant_id\": \"{{ _.platform_tenant_id }}\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "_type": "request"
+    },
+    {
+      "_id": "req_1016",
+      "parentId": "fld_1001",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/iam/refresh",
+      "name": "Refresh Token",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"refresh_token\": \"{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLnJlZnJlc2hfdG9rZW4=::46b', 'never', 60 %}\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "_type": "request"
+    },
+    {
+      "_id": "req_1017",
+      "parentId": "fld_1001",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/iam/logout",
+      "name": "Logout",
+      "method": "POST",
+      "body": {},
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1018",
+      "parentId": "fld_1001",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/iam/csrf",
+      "name": "Get CSRF Token",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {},
+      "_type": "request"
+    },
+    {
+      "_id": "req_1019",
+      "parentId": "fld_1001",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/iam/me",
+      "name": "Verify Session",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1020",
+      "parentId": "fld_1001",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/iam/check-permission?module=inventory&action=write",
+      "name": "Check Permission",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1021",
+      "parentId": "fld_1002",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/master/tenants",
+      "name": "Create Tenant",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_code\": \"NEW_TENANT\",\n  \"tenant_name\": \"New Logistics Co\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1022",
+      "parentId": "fld_1002",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/master/warehouses",
+      "name": "Create Warehouse",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"warehouse_code\": \"WH-NEW\",\n  \"warehouse_name\": \"New Facility\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1023",
+      "parentId": "fld_1002",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/master/bins",
+      "name": "Create Bin Location",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"warehouse_id\": \"REPLACE_ME\",\n  \"bin_code\": \"BIN-01\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1024",
+      "parentId": "fld_1002",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/master/categories",
+      "name": "Create Product Category",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"category_code\": \"COLD\",\n  \"category_name\": \"Cold Storage\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1025",
+      "parentId": "fld_1002",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/master/products",
+      "name": "Create Product",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"sku_code\": \"NEW-SKU-01\",\n  \"sku_name\": \"Premium Salmon\",\n  \"tracking_type\": 2,\n  \"inventory_strategy\": 1\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1026",
+      "parentId": "fld_1003",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/forms/templates",
+      "name": "Create Form Template",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"form_code\": \"TEMP-LOG\",\n  \"schema\": {\n    \"type\": \"object\",\n    \"properties\": {\n      \"temp\": {\n        \"type\": \"number\"\n      }\n    }\n  }\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1027",
+      "parentId": "fld_1003",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/forms/submissions",
+      "name": "Submit Dynamic Form",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"template_id\": \"REPLACE_ME\",\n  \"payload\": {\n    \"temp\": -18.5\n  }\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1028",
+      "parentId": "fld_1004",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/inventory/balance/REPLACE_WITH_PRODUCT_ID",
+      "name": "Get Inventory Balance",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1029",
+      "parentId": "fld_1004",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/inventory/reserve",
+      "name": "Reserve Stock",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"warehouse_id\": \"REPLACE_ME\",\n  \"product_id\": \"REPLACE_ME\",\n  \"qty\": 10.0,\n  \"reservation_type\": 1,\n  \"reference_id\": \"REPLACE_WITH_ORDER_ID\",\n  \"expires_in_minutes\": 60\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1030",
+      "parentId": "fld_1004",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/inventory/allocate",
+      "name": "Allocate Stock",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reference_id\": \"REPLACE_ME\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1031",
+      "parentId": "fld_1004",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/inventory/adjust",
+      "name": "Inventory Adjustment",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"qty\": 5.0,\n  \"reason\": \"CYCLE_COUNT\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1032",
+      "parentId": "fld_1004",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/inventory/transfer",
+      "name": "Stock Transfer",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"source_bin\": \"REPLACE\",\n  \"target_bin\": \"REPLACE\",\n  \"qty\": 10\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1033",
+      "parentId": "fld_1005",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/orders/sales",
+      "name": "Create Sales Order",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"customer_id\": \"REPLACE_ME\",\n  \"priority_level\": 1,\n  \"lines\": [\n    {\n      \"product_id\": \"REPLACE_ME\",\n      \"ordered_qty\": 50,\n      \"unit_price\": 100.0\n    }\n  ]\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1034",
+      "parentId": "fld_1005",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/orders/purchase",
+      "name": "Create Purchase Order",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"supplier_id\": \"REPLACE_ME\",\n  \"lines\": [\n    {\n      \"product_id\": \"REPLACE_ME\",\n      \"ordered_qty\": 5000,\n      \"unit_price\": 10.0\n    }\n  ]\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1035",
+      "parentId": "fld_1005",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/orders/sales/REPLACE_ME/approve",
+      "name": "Approve Sales Order",
+      "method": "POST",
+      "body": {},
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1036",
+      "parentId": "fld_1005",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/orders/returns",
+      "name": "Create Return Order",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"original_order_id\": \"REPLACE\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1037",
+      "parentId": "fld_1006",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/inbounds",
+      "name": "Create Inbound (ASN)",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"warehouse_id\": \"REPLACE_ME\",\n  \"inbound_type\": 1,\n  \"reference_type\": 1,\n  \"reference_id\": \"REPLACE_ME\",\n  \"lines\": [\n    {\n      \"product_id\": \"REPLACE_ME\",\n      \"expected_qty\": 5000,\n      \"uom\": \"PCS\"\n    }\n  ]\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1038",
+      "parentId": "fld_1006",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/inbounds/REPLACE_ME/receive",
+      "name": "Execute Receiving",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"lines\": [\n    {\n      \"product_id\": \"REPLACE\",\n      \"received_qty\": 5000\n    }\n  ]\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1039",
+      "parentId": "fld_1006",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/putaway",
+      "name": "Execute Putaway",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"inbound_id\": \"REPLACE_ME\",\n  \"target_bin_id\": \"REPLACE_ME\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1040",
+      "parentId": "fld_1006",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/waves",
+      "name": "Create Outbound Wave",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"order_ids\": [\n    \"REPLACE_ME\"\n  ]\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1041",
+      "parentId": "fld_1006",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/picking",
+      "name": "Execute Picking",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"wave_id\": \"REPLACE_ME\",\n  \"bin_id\": \"REPLACE_ME\",\n  \"qty\": 10\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1042",
+      "parentId": "fld_1006",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/shipping",
+      "name": "Execute Shipping",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"wave_id\": \"REPLACE_ME\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1043",
+      "parentId": "fld_1007",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/tasks?status=PENDING",
+      "name": "Get Open Tasks",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1044",
+      "parentId": "fld_1007",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/tasks/REPLACE_ME/assign",
+      "name": "Assign Worker",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"worker_id\": \"REPLACE_ME\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1045",
+      "parentId": "fld_1007",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/tasks/REPLACE_ME/complete",
+      "name": "Complete Task",
+      "method": "POST",
+      "body": {},
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1046",
+      "parentId": "fld_1008",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/workflows/definitions",
+      "name": "Create Workflow Def",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Standard Picking\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1047",
+      "parentId": "fld_1008",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/workflows/instances/REPLACE_ME/transition",
+      "name": "Execute Transition",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"action\": \"APPROVE\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1048",
+      "parentId": "fld_1009",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/rules/allocation",
+      "name": "Configure FEFO Rule",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"strategy\": \"FEFO\",\n  \"strict\": true\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1049",
+      "parentId": "fld_1010",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/projections/stock-summary",
+      "name": "Get Global Stock Summary",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1050",
+      "parentId": "fld_1010",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/projections/dashboard",
+      "name": "Get Dashboard Metrics",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1051",
+      "parentId": "fld_1011",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/events/dead-letters",
+      "name": "Get Dead Letters",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1052",
+      "parentId": "fld_1011",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/events/REPLACE_ME/retry",
+      "name": "Retry Event",
+      "method": "POST",
+      "body": {},
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1053",
+      "parentId": "fld_1012",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/health",
+      "name": "Health Check",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1054",
+      "parentId": "fld_1012",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/metrics",
+      "name": "Metrics Prometheus",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {},
+      "_type": "request"
+    },
+    {
+      "_id": "req_1055",
+      "parentId": "fld_1013",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/inventory/balance/1",
+      "name": "Invalid JWT Request",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "invalid_jwt_token_here"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1056",
+      "parentId": "fld_1013",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/inventory/reserve",
+      "name": "Missing CSRF Token",
+      "method": "POST",
+      "body": {},
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1057",
+      "parentId": "fld_1013",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/orders/sales?tenant_id=INVALID",
+      "name": "Cross-Tenant Access Denial",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1058",
+      "parentId": "fld_1014",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/iam/login",
+      "name": "01. Login & Extract Token",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"admin@frozenfood.local\",\n  \"password\": \"Admin123!\",\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {},
+      "_type": "request"
+    },
+    {
+      "_id": "req_1059",
+      "parentId": "fld_1014",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/inventory/balance/REPLACE_CHICKEN_UUID",
+      "name": "02. Check Balance Before",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1060",
+      "parentId": "fld_1014",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/orders/purchase",
+      "name": "03. Create PO",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"lines\": []\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1061",
+      "parentId": "fld_1014",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/inbounds",
+      "name": "04. Create Inbound",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1062",
+      "parentId": "fld_1014",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/inbounds/REPLACE/receive",
+      "name": "05. Receive",
+      "method": "POST",
+      "body": {},
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1063",
+      "parentId": "fld_1014",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/putaway",
+      "name": "06. Putaway",
+      "method": "POST",
+      "body": {},
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1064",
+      "parentId": "fld_1014",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/orders/sales",
+      "name": "07. Create Sales Order",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1065",
+      "parentId": "fld_1014",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/inventory/allocate",
+      "name": "08. Allocate",
+      "method": "POST",
+      "body": {},
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1066",
+      "parentId": "fld_1014",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/shipping",
+      "name": "09. Pick & Ship",
+      "method": "POST",
+      "body": {},
+      "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    }
+  ]
+}

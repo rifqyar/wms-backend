@@ -88,6 +88,31 @@
                 ]
             }
         },
+        "/api/v1/iam/me": {
+            "get": {
+                "description": "Returns the current user's JWT claims/principal",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "IAM"
+                ],
+                "summary": "Verify Session",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/v1/iam/refresh": {
             "post": {
                 "description": "Refreshes access token using a valid refresh token.",

@@ -185,6 +185,21 @@ paths:
       summary: User logout
       tags:
       - IAM
+  /api/v1/iam/me:
+    get:
+      description: Returns the current user's JWT claims/principal
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Verify Session
+      tags:
+      - IAM
   /api/v1/iam/refresh:
     post:
       consumes:
