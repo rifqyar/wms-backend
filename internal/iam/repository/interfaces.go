@@ -17,8 +17,8 @@ type UserRepository interface {
 
 // SessionRepository defines the persistence contract for Session entities.
 type SessionRepository interface {
-	Save(ctx context.Context, session *domain.Session) error
-	FindByTokenHash(ctx context.Context, hash string) (*domain.Session, error)
+	Save(ctx context.Context, session *domain.UserSession) error
+	FindByTokenHash(ctx context.Context, hash string) (*domain.UserSession, error)
 	Revoke(ctx context.Context, sessionID string) error
 	RevokeAllByUser(ctx context.Context, tenantID, userID string) error
 }

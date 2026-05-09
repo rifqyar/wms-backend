@@ -4,71 +4,72 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/rifqyar/wms-backend/internal/shared"
 )
 
-// Movement is an append-only ledger record of every inventory mutation.
+// InventoryMovement is an append-only, immutable ledger record of every inventory mutation.
 // NEVER update or delete movements — they are the immutable audit trail.
-// The current stock balance is always the sum of all movements.
-type Movement struct {
-	ID            string                    `gorm:"type:uuid;primaryKey"`
-	TenantID      shared.TenantID           `gorm:"type:uuid;not null;index"`
-	WarehouseID   shared.WarehouseID        `gorm:"type:uuid;not null;index"`
-	StockID       string                    `gorm:"type:uuid;not null;index"`
-	SKU           string                    `gorm:"type:varchar(100);not null;index"`
-	ProductID     string                    `gorm:"type:uuid;not null"`
-	LocationID    string                    `gorm:"type:uuid;not null"`
-	LotNumber     string                    `gorm:"type:varchar(100)"`
-	SerialNumber  string                    `gorm:"type:varchar(100)"`
-	MovementType  MovementType              `gorm:"type:varchar(30);not null;index"`
-	Direction     MovementDirection         `gorm:"type:varchar(5);not null"`
-	Quantity      float64                   `gorm:"type:decimal(18,6);not null"`
-	UOM           string                    `gorm:"type:varchar(20);not null"`
-	BalanceBefore float64                   `gorm:"type:decimal(18,6)"`
-	BalanceAfter  float64                   `gorm:"type:decimal(18,6)"`
-	ReferenceType string                    `gorm:"type:varchar(50)"` // e.g. "order", "inbound"
-	ReferenceID   string                    `gorm:"type:uuid"`
-	Reason        string                    `gorm:"type:varchar(255)"`
-	CorrelationID string                    `gorm:"type:varchar(100)"`
-	CreatedBy     shared.UserID             `gorm:"type:uuid"`
-	CreatedAt     time.Time                 `gorm:"index"`
+//
+// Table: inventory.inv_inventory_movements
+// PK: (id, created_at) — PARTITIONED BY RANGE(created_at)
+// This table is time-partitioned. GORM must include created_at in the composite PK.
+type InventoryMovement struct {
+	ID              uuid.UUID     `gorm:"type:uuid;not null;primaryKey;default:gen_random_uuid()"`
+	TenantID        uuid.UUID     `gorm:"type:uuid;not null"`
+	WarehouseID     uuid.UUID     `gorm:"type:uuid;not null"`
+	MovementNo      string        `gorm:"type:varchar(50);not null"`
+	MovementType    MovementType  `gorm:"type:smallint;not null"`
+	ReferenceType   ReferenceType `gorm:"type:smallint;not null"`
+	ReferenceID     uuid.UUID     `gorm:"type:uuid;not null"`
+	ProductID       uuid.UUID     `gorm:"type:uuid;not null"`
+	SourceBinID     *uuid.UUID    `gorm:"type:uuid"`
+	TargetBinID     *uuid.UUID    `gorm:"type:uuid"`
+	InventoryStatus InventoryStatus `gorm:"type:smallint;not null;default:1"`
+	BatchNo         string        `gorm:"type:varchar(50)"`
+	SerialNo        string        `gorm:"type:varchar(100)"`
+	Qty             float64       `gorm:"type:numeric(18,4);not null"`
+	UOM             string        `gorm:"type:varchar(20);not null"`
+	MovementDate    time.Time     `gorm:"type:timestamptz;not null"`
+	CreatedBy       *uuid.UUID    `gorm:"type:uuid"`
+	CreatedAt       time.Time     `gorm:"type:timestamptz;not null;primaryKey;default:now()"`
+	// NO UpdatedAt — append-only, immutable ledger
 }
 
-// TableName returns the immutable ledger table name.
-func (Movement) TableName() string { return "inv_movements" }
+// TableName sets the schema-qualified GORM table name.
+func (InventoryMovement) TableName() string { return "inventory.inv_inventory_movements" }
 
-// NewMovement constructs a new immutable movement ledger entry.
-func NewMovement(
-	tenantID shared.TenantID,
-	warehouseID shared.WarehouseID,
-	stock *Stock,
+// NewInventoryMovement constructs a new immutable movement ledger entry.
+func NewInventoryMovement(
+	tenantID, warehouseID, productID, referenceID uuid.UUID,
+	movementNo string,
 	movType MovementType,
-	direction MovementDirection,
-	qty, balanceBefore, balanceAfter float64,
-	referenceType, referenceID, reason, correlationID string,
-	createdBy shared.UserID,
-) *Movement {
-	return &Movement{
-		ID:            uuid.NewString(),
-		TenantID:      tenantID,
-		WarehouseID:   warehouseID,
-		StockID:       stock.ID.String(),
-		SKU:           stock.SKU,
-		ProductID:     stock.ProductID,
-		LocationID:    stock.LocationID,
-		LotNumber:     stock.LotNumber,
-		SerialNumber:  stock.SerialNumber,
-		MovementType:  movType,
-		Direction:     direction,
-		Quantity:      qty,
-		UOM:           stock.UOM,
-		BalanceBefore: balanceBefore,
-		BalanceAfter:  balanceAfter,
-		ReferenceType: referenceType,
-		ReferenceID:   referenceID,
-		Reason:        reason,
-		CorrelationID: correlationID,
-		CreatedBy:     createdBy,
-		CreatedAt:     time.Now().UTC(),
+	refType ReferenceType,
+	sourceBinID, targetBinID *uuid.UUID,
+	status InventoryStatus,
+	batchNo, serialNo string,
+	qty float64,
+	uom string,
+	movementDate time.Time,
+	createdBy *uuid.UUID,
+) *InventoryMovement {
+	now := time.Now().UTC()
+	return &InventoryMovement{
+		ID:              uuid.New(),
+		TenantID:        tenantID,
+		WarehouseID:     warehouseID,
+		MovementNo:      movementNo,
+		MovementType:    movType,
+		ReferenceType:   refType,
+		ReferenceID:     referenceID,
+		ProductID:       productID,
+		SourceBinID:     sourceBinID,
+		TargetBinID:     targetBinID,
+		InventoryStatus: status,
+		BatchNo:         batchNo,
+		SerialNo:        serialNo,
+		Qty:             qty,
+		UOM:             uom,
+		MovementDate:    movementDate,
+		CreatedBy:       createdBy,
+		CreatedAt:       now,
 	}
 }

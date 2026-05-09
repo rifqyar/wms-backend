@@ -4,92 +4,80 @@
 // without code changes.
 package domain
 
-import "github.com/rifqyar/wms-backend/internal/shared"
+import (
+	"time"
 
-// FieldType defines the data type of a dynamic form field.
-type FieldType string
-
-const (
-	FieldTypeText     FieldType = "text"
-	FieldTypeNumber   FieldType = "number"
-	FieldTypeDate     FieldType = "date"
-	FieldTypeDateTime FieldType = "datetime"
-	FieldTypeBoolean  FieldType = "boolean"
-	FieldTypeSelect   FieldType = "select"
-	FieldTypeMulti    FieldType = "multi_select"
-	FieldTypeFile     FieldType = "file"
-	FieldTypeLookup   FieldType = "lookup"
+	"github.com/google/uuid"
 )
 
-// FormSchema defines a versioned, configurable form template.
+// ---- Form (form.form_forms) --------------------------------------------
+
+// Form is the root entity for a configurable form template.
+// Table: forms.form_forms
+type Form struct {
+	ID             uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID       uuid.UUID `gorm:"type:uuid;not null"`
+	FormCode       string    `gorm:"type:varchar(50);not null"`
+	FormName       string    `gorm:"type:varchar(100);not null"`
+	ModuleCode     string    `gorm:"type:varchar(50)"`
+	CurrentVersion int       `gorm:"type:int;not null;default:1"`
+	IsActive       bool      `gorm:"default:true"`
+	CreatedAt      time.Time `gorm:"type:timestamptz;default:now()"`
+
+	Versions []FormVersion `gorm:"foreignKey:FormID"`
+}
+
+func (Form) TableName() string { return "forms.form_forms" }
+
+// ---- Form Version (form.form_form_versions) ----------------------------
+
+// FormVersion stores a specific version of a form's schema.
 // Multiple versions can coexist — old records retain their schema version.
-type FormSchema struct {
-	shared.BaseAggregate
+// Table: forms.form_form_versions
+type FormVersion struct {
+	ID         uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID   uuid.UUID `gorm:"type:uuid;not null"`
+	FormID     uuid.UUID `gorm:"type:uuid;not null"`
+	VersionNo  int       `gorm:"type:int;not null"`
+	SchemaJSON []byte    `gorm:"type:jsonb;not null"`
+	CreatedAt  time.Time `gorm:"type:timestamptz;default:now()"`
 
-	Code        string `gorm:"type:varchar(100);uniqueIndex:uix_tenant_form_code_ver"`
-	Name        string `gorm:"type:varchar(255);not null"`
-	Description string `gorm:"type:text"`
-	Module      string `gorm:"type:varchar(50);not null"` // "inbound", "order", "stock"
-	SchemaVersion int  `gorm:"default:1;uniqueIndex:uix_tenant_form_code_ver"`
-	IsActive    bool   `gorm:"default:true"`
-	// Fields is a JSONB array of FieldDefinition.
-	Fields      []byte `gorm:"type:jsonb;not null"`
-	// UILayout stores rendering hints for the frontend schema-driven UI.
-	UILayout    []byte `gorm:"type:jsonb"`
+	Fields []FormField `gorm:"foreignKey:FormVersionID"`
 }
 
-// TableName sets the GORM table name.
-func (FormSchema) TableName() string { return "form_schemas" }
+func (FormVersion) TableName() string { return "forms.form_form_versions" }
 
-// FieldDefinition defines a single dynamic form field.
-type FieldDefinition struct {
-	Key          string         `json:"key"`           // Unique field identifier
-	Label        string         `json:"label"`
-	Type         FieldType      `json:"type"`
-	Required     bool           `json:"required"`
-	DefaultValue any            `json:"default_value,omitempty"`
-	Placeholder  string         `json:"placeholder,omitempty"`
-	HelpText     string         `json:"help_text,omitempty"`
-	// Validation is a map of validation rules: {"min":0,"max":100,"pattern":"^[A-Z]"}
-	Validation   map[string]any `json:"validation,omitempty"`
-	// Options is used for select/multi_select fields.
-	Options      []FieldOption  `json:"options,omitempty"`
-	// LookupConfig is used for lookup fields (API-backed dropdowns).
-	LookupConfig *LookupConfig  `json:"lookup_config,omitempty"`
-	// Visibility defines conditions under which this field is shown.
-	Visibility   map[string]any `json:"visibility,omitempty"`
-	// Order controls rendering position.
-	Order        int            `json:"order"`
-	// IsReadOnly marks fields that display data but cannot be edited.
-	IsReadOnly   bool           `json:"is_read_only"`
+// ---- Form Field (form.form_form_fields) --------------------------------
+
+// FormField defines a single dynamic form field within a form version.
+// Table: forms.form_form_fields
+type FormField struct {
+	ID              uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID        uuid.UUID `gorm:"type:uuid;not null"`
+	FormVersionID   uuid.UUID `gorm:"type:uuid;not null"`
+	FieldName       string    `gorm:"type:varchar(50);not null"`
+	FieldLabel      string    `gorm:"type:varchar(100);not null"`
+	FieldType       int16     `gorm:"type:smallint;not null"`
+	ValidationRules []byte    `gorm:"type:jsonb"`
+	FieldOptions    []byte    `gorm:"type:jsonb"`
+	SortOrder       int       `gorm:"default:0"`
 }
 
-// FieldOption represents a selectable option in a dropdown field.
-type FieldOption struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
+func (FormField) TableName() string { return "forms.form_form_fields" }
+
+// ---- Form Transaction Extension (form.form_transaction_extensions) -----
+
+// TransactionExtension stores submitted form data linked to a business transaction.
+// Table: forms.form_transaction_extensions
+type TransactionExtension struct {
+	ID            uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID      uuid.UUID  `gorm:"type:uuid;not null"`
+	ReferenceType int16      `gorm:"type:smallint;not null"`
+	ReferenceID   uuid.UUID  `gorm:"type:uuid;not null"`
+	FormVersionID uuid.UUID  `gorm:"type:uuid;not null"`
+	ExtensionData []byte     `gorm:"type:jsonb;not null"`
+	CreatedBy     *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt     time.Time  `gorm:"type:timestamptz;default:now()"`
 }
 
-// LookupConfig configures an API-backed lookup field.
-type LookupConfig struct {
-	Endpoint    string `json:"endpoint"`
-	ValueField  string `json:"value_field"`
-	LabelField  string `json:"label_field"`
-	SearchParam string `json:"search_param"`
-}
-
-// FormData stores a submitted form instance linked to a parent entity.
-type FormData struct {
-	shared.BaseAggregate
-
-	SchemaID    string `gorm:"type:uuid;not null;index"`
-	SchemaCode  string `gorm:"type:varchar(100);not null"`
-	SchemaVersion int  `gorm:"not null"`
-	EntityType  string `gorm:"type:varchar(50);not null"` // "inbound", "order"
-	EntityID    string `gorm:"type:uuid;not null;index"`
-	// Data is the submitted JSONB form data mapped to field keys.
-	Data        []byte `gorm:"type:jsonb;not null"`
-}
-
-// TableName sets the GORM table name.
-func (FormData) TableName() string { return "form_data" }
+func (TransactionExtension) TableName() string { return "forms.form_transaction_extensions" }

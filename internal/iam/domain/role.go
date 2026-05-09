@@ -1,19 +1,18 @@
 package domain
 
 import (
-	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/google/uuid"
 )
 
-// Role represents a named collection of permissions.
+// Role represents a named collection of permissions scoped to a tenant.
+// Table: auth.roles
 type Role struct {
-	shared.BaseAggregate
-
-	Name        string       `gorm:"type:varchar(100);not null"`
-	Code        string       `gorm:"type:varchar(100);uniqueIndex:uix_tenant_role_code"`
-	Description string       `gorm:"type:text"`
-	IsSystem    bool         `gorm:"default:false"` // System roles cannot be deleted
-	Permissions []Permission `gorm:"many2many:role_permissions;"`
+	ID           uuid.UUID    `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID     uuid.UUID    `gorm:"type:uuid;not null;index"`
+	RoleCode     string       `gorm:"type:varchar(100);not null"`
+	RoleName     string       `gorm:"type:varchar(255);not null"`
+	IsSystemRole bool         `gorm:"default:false"`
+	Permissions  []Permission `gorm:"many2many:auth.role_permissions;joinForeignKey:RoleID;joinReferences:PermissionID"`
 }
 
-// TableName sets the GORM table name mengarah ke schema auth.
 func (Role) TableName() string { return "auth.roles" }

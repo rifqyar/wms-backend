@@ -4,116 +4,105 @@ package domain
 import (
 	"time"
 
-	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/google/uuid"
 )
 
-// TaskType categorizes warehouse tasks.
-type TaskType string
+// ---- Task Enums --------------------------------------------------------
+
+type TaskType int16
 
 const (
-	TaskTypePicking      TaskType = "picking"
-	TaskTypePutaway      TaskType = "putaway"
-	TaskTypeReplenishment TaskType = "replenishment"
-	TaskTypeCycleCount   TaskType = "cycle_count"
-	TaskTypePacking      TaskType = "packing"
-	TaskTypeTransfer     TaskType = "transfer"
-	TaskTypeLoading      TaskType = "loading"
+	TaskTypePicking       TaskType = 1
+	TaskTypePutaway       TaskType = 2
+	TaskTypeReplenishment TaskType = 3
+	TaskTypeCycleCount    TaskType = 4
+	TaskTypePacking       TaskType = 5
+	TaskTypeTransfer      TaskType = 6
+	TaskTypeLoading       TaskType = 7
 )
 
-// TaskStatus represents the lifecycle of a warehouse task.
-type TaskStatus string
+type TaskStatus int16
 
 const (
-	TaskStatusPending    TaskStatus = "pending"
-	TaskStatusAssigned   TaskStatus = "assigned"
-	TaskStatusInProgress TaskStatus = "in_progress"
-	TaskStatusCompleted  TaskStatus = "completed"
-	TaskStatusCancelled  TaskStatus = "cancelled"
-	TaskStatusFailed     TaskStatus = "failed"
+	TaskStatusPending    TaskStatus = 0
+	TaskStatusAssigned   TaskStatus = 1
+	TaskStatusInProgress TaskStatus = 2
+	TaskStatusCompleted  TaskStatus = 3
+	TaskStatusCancelled  TaskStatus = 4
+	TaskStatusFailed     TaskStatus = 5
 )
 
-// TaskPriority determines processing order in the priority queue.
-type TaskPriority int
-
-const (
-	PriorityUrgent  TaskPriority = 1
-	PriorityHigh    TaskPriority = 2
-	PriorityNormal  TaskPriority = 3
-	PriorityLow     TaskPriority = 4
-)
+// ---- Task Aggregate (task.task_tasks) ----------------------------------
 
 // Task is the warehouse task aggregate root.
+// Table: task.task_tasks
 type Task struct {
-	shared.BaseAggregate
+	ID                 uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID           uuid.UUID  `gorm:"type:uuid;not null"`
+	WarehouseID        uuid.UUID  `gorm:"type:uuid;not null"`
+	TaskType           TaskType   `gorm:"type:smallint;not null"`
+	TaskStatus         TaskStatus `gorm:"type:smallint;not null;default:0"`
+	PriorityLevel      int16      `gorm:"type:smallint;default:1"`
+	SourceDocumentType *int16     `gorm:"type:smallint"`
+	SourceDocumentID   *uuid.UUID `gorm:"type:uuid"`
+	SourceBinID        *uuid.UUID `gorm:"type:uuid"`
+	TargetBinID        *uuid.UUID `gorm:"type:uuid"`
+	AssignedUserID     *uuid.UUID `gorm:"type:uuid"`
+	AssignedDeviceID   *uuid.UUID `gorm:"type:uuid"`
+	StartedAt          *time.Time `gorm:"type:timestamptz"`
+	CompletedAt        *time.Time `gorm:"type:timestamptz"`
+	ExtensionData      []byte     `gorm:"type:jsonb"`
+	CreatedAt          time.Time  `gorm:"type:timestamptz;default:now()"`
 
-	TaskNumber    string       `gorm:"type:varchar(50);uniqueIndex:uix_tenant_task_no"`
-	TaskType      TaskType     `gorm:"type:varchar(30);not null;index"`
-	Status        TaskStatus   `gorm:"type:varchar(20);default:'pending';index"`
-	Priority      TaskPriority `gorm:"default:3;index"`
-	AssignedTo    shared.UserID `gorm:"type:uuid;index"`
-	AssignedAt    *time.Time
-	StartedAt     *time.Time
-	CompletedAt   *time.Time
-	DueAt         *time.Time
-
-	// References to the originating entity.
-	ReferenceType string `gorm:"type:varchar(50)"` // "order", "inbound"
-	ReferenceID   string `gorm:"type:uuid;index"`
-
-	// Source and destination locations.
-	FromLocationID string `gorm:"type:uuid"`
-	ToLocationID   string `gorm:"type:uuid"`
-
-	// Quantities.
-	RequiredQty  float64 `gorm:"type:decimal(18,6)"`
-	CompletedQty float64 `gorm:"type:decimal(18,6);default:0"`
-	SKU          string  `gorm:"type:varchar(100)"`
-	UOM          string  `gorm:"type:varchar(20)"`
-	LotNumber    string  `gorm:"type:varchar(100)"`
-
-	Instructions string `gorm:"type:text"`
-	Notes        string `gorm:"type:text"`
+	Assignments []TaskAssignment `gorm:"foreignKey:TaskID"`
+	Histories   []TaskHistory    `gorm:"foreignKey:TaskID"`
 }
 
-// TableName sets the GORM table name.
-func (Task) TableName() string { return "wms_tasks" }
+func (Task) TableName() string { return "task.task_tasks" }
 
 // Assign assigns the task to a worker.
-func (t *Task) Assign(userID shared.UserID) {
-	t.AssignedTo = userID
-	t.Status = TaskStatusAssigned
-	now := time.Now().UTC()
-	t.AssignedAt = &now
-	t.BumpVersion()
+func (t *Task) Assign(userID uuid.UUID) {
+	t.AssignedUserID = &userID
+	t.TaskStatus = TaskStatusAssigned
 }
 
 // Start marks the task as in progress.
 func (t *Task) Start() {
-	t.Status = TaskStatusInProgress
+	t.TaskStatus = TaskStatusInProgress
 	now := time.Now().UTC()
 	t.StartedAt = &now
-	t.BumpVersion()
 }
 
-// Complete marks the task as done with the actual completed quantity.
-func (t *Task) Complete(completedQty float64) {
-	t.CompletedQty = completedQty
-	t.Status = TaskStatusCompleted
+// Complete marks the task as done.
+func (t *Task) Complete() {
+	t.TaskStatus = TaskStatusCompleted
 	now := time.Now().UTC()
 	t.CompletedAt = &now
-	t.BumpVersion()
 }
 
-// Cancel marks the task as cancelled.
-func (t *Task) Cancel() {
-	t.Status = TaskStatusCancelled
-	t.BumpVersion()
+// ---- Task Assignment (task.task_assignments) ----------------------------
+
+type TaskAssignment struct {
+	ID             uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TaskID         uuid.UUID  `gorm:"type:uuid;not null"`
+	AssignedUserID uuid.UUID  `gorm:"type:uuid;not null"`
+	AssignedAt     time.Time  `gorm:"type:timestamptz;default:now()"`
+	AcceptedAt     *time.Time `gorm:"type:timestamptz"`
+	CompletedAt    *time.Time `gorm:"type:timestamptz"`
 }
 
-// IsOverdue returns true if the task is past its due date.
-func (t *Task) IsOverdue() bool {
-	if t.DueAt == nil {
-		return false
-	}
-	return time.Now().UTC().After(*t.DueAt) && t.Status != TaskStatusCompleted
+func (TaskAssignment) TableName() string { return "task.task_assignments" }
+
+// ---- Task History (task.task_histories) ---------------------------------
+
+type TaskHistory struct {
+	ID        uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TaskID    uuid.UUID  `gorm:"type:uuid;not null"`
+	OldStatus *int16     `gorm:"type:smallint"`
+	NewStatus *int16     `gorm:"type:smallint"`
+	Remarks   string     `gorm:"type:text"`
+	ChangedBy *uuid.UUID `gorm:"type:uuid"`
+	ChangedAt time.Time  `gorm:"type:timestamptz;default:now()"`
 }
+
+func (TaskHistory) TableName() string { return "task.task_histories" }

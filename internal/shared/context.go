@@ -26,10 +26,10 @@ func ContextFromGin(c *gin.Context) context.Context {
 	ctx := c.Request.Context()
 
 	if v := c.GetString("tenant_id"); v != "" {
-		ctx = WithTenantID(ctx, TenantID(v))
+		ctx = WithTenantID(ctx, ParseTenantID(v))
 	}
 	if v := c.GetString("warehouse_id"); v != "" {
-		ctx = WithWarehouseID(ctx, WarehouseID(v))
+		ctx = WithWarehouseID(ctx, ParseWarehouseID(v))
 	}
 	if v := c.GetString("request_id"); v != "" {
 		ctx = WithRequestID(ctx, v)

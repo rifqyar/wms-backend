@@ -1,79 +1,55 @@
+// Package domain contains the IAM (Identity & Access Management) domain models.
+// Maps to: wms_iam database.
 package domain
 
 import (
 	"time"
 
-	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/google/uuid"
 )
 
-// UserStatus represents the lifecycle state of a user account.
-type UserStatus string
+// ---- User Status -------------------------------------------------------
+
+type UserStatus int16
 
 const (
-	UserStatusActive    UserStatus = "active"
-	UserStatusInactive  UserStatus = "inactive"
-	UserStatusLocked    UserStatus = "locked"
-	UserStatusSuspended UserStatus = "suspended"
+	UserStatusActive   UserStatus = 1
+	UserStatusInactive UserStatus = 2
+	UserStatusLocked   UserStatus = 3
+	UserStatusSuspended UserStatus = 4
 )
 
-// User is the IAM aggregate root for an authenticated identity.
+// ---- User Aggregate (identity.users) -----------------------------------
+// NOTE: password_hash is NOT in this table — it is in authentication.credentials.
+
 type User struct {
-	shared.BaseAggregate
+	ID           uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID     uuid.UUID  `gorm:"type:uuid;not null;index:idx_users_tenant"`
+	Username     string     `gorm:"type:varchar(100);not null"`
+	Email        string     `gorm:"type:varchar(255);not null"`
+	FullName     string     `gorm:"type:varchar(255);not null"`
+	UserStatus   UserStatus `gorm:"type:smallint;default:1"`
+	IsSuperAdmin bool       `gorm:"default:false"`
+	CreatedAt    time.Time  `gorm:"type:timestamptz;default:now()"`
+	UpdatedAt    time.Time  `gorm:"type:timestamptz;default:now()"`
 
-	Email          string     `gorm:"type:varchar(255);uniqueIndex:uix_tenant_email"`
-	Username       string     `gorm:"type:varchar(100);uniqueIndex:uix_tenant_username"`
-	PasswordHash   string     `gorm:"type:varchar(255);not null"`
-	FirstName      string     `gorm:"type:varchar(100)"`
-	LastName       string     `gorm:"type:varchar(100)"`
-	Status         UserStatus `gorm:"type:varchar(20);default:'active'"`
-	FailedAttempts int        `gorm:"default:0"`
-	LockedUntil    *time.Time
-	LastLoginAt    *time.Time
-	MustChangePass bool `gorm:"default:false"`
-
-	// Associations
-	Roles []Role `gorm:"many2many:user_roles;"`
+	// Associations — loaded via Preload
+	Profile    *UserProfile   `gorm:"foreignKey:UserID"`
+	Contacts   []UserContact  `gorm:"foreignKey:UserID"`
+	Roles      []Role         `gorm:"many2many:auth.user_roles;joinForeignKey:UserID;joinReferences:RoleID"`
+	Credential *Credential    `gorm:"foreignKey:UserID"`
 }
 
-// TableName sets the GORM table name mengarah ke schema identity.
 func (User) TableName() string { return "identity.users" }
-
-func (u *User) FullName() string {
-	if u.FirstName == "" {
-		return u.Email
-	}
-	return u.FirstName + " " + u.LastName
-}
-
-// IsLocked returns true if the user account is currently locked.
-func (u *User) IsLocked() bool {
-	if u.Status == UserStatusLocked && u.LockedUntil != nil {
-		return time.Now().UTC().Before(*u.LockedUntil)
-	}
-	return u.Status == UserStatusLocked
-}
 
 // IsActive returns true if the user can authenticate.
 func (u *User) IsActive() bool {
-	return u.Status == UserStatusActive && !u.IsLocked()
+	return u.UserStatus == UserStatusActive
 }
 
-// RecordFailedAttempt increments the failed login counter.
-func (u *User) RecordFailedAttempt() {
-	u.FailedAttempts++
-	if u.FailedAttempts >= 5 {
-		u.Status = UserStatusLocked
-		lockUntil := time.Now().UTC().Add(30 * time.Minute)
-		u.LockedUntil = &lockUntil
-	}
-}
-
-// ResetFailedAttempts clears the failed attempt counter on successful login.
-func (u *User) ResetFailedAttempts() {
-	u.FailedAttempts = 0
-	u.LockedUntil = nil
-	now := time.Now().UTC()
-	u.LastLoginAt = &now
+// IsLocked returns true if the user account is locked.
+func (u *User) IsLocked() bool {
+	return u.UserStatus == UserStatusLocked
 }
 
 // CollectPermissions aggregates all permissions from the user's roles.
@@ -82,11 +58,45 @@ func (u *User) CollectPermissions() []string {
 	perms := make([]string, 0)
 	for _, role := range u.Roles {
 		for _, p := range role.Permissions {
-			if !seen[p.Code] {
-				seen[p.Code] = true
-				perms = append(perms, p.Code)
+			if !seen[p.PermissionCode] {
+				seen[p.PermissionCode] = true
+				perms = append(perms, p.PermissionCode)
 			}
 		}
 	}
 	return perms
 }
+
+// ---- User Profile (identity.user_profiles) -----------------------------
+
+type UserProfile struct {
+	UserID    uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	AvatarURL string     `gorm:"type:text"`
+	BirthDate *time.Time `gorm:"type:date"`
+	Gender    *int16     `gorm:"type:smallint"`
+	Timezone  string     `gorm:"type:varchar(100)"`
+	Locale    string     `gorm:"type:varchar(20)"`
+	Metadata  []byte     `gorm:"type:jsonb"`
+}
+
+func (UserProfile) TableName() string { return "identity.user_profiles" }
+
+// ---- User Contact (identity.user_contacts) ----------------------------
+
+type ContactType int16
+
+const (
+	ContactTypePhone    ContactType = 1
+	ContactTypeWhatsApp ContactType = 2
+	ContactTypeTelegram ContactType = 3
+)
+
+type UserContact struct {
+	ID           uuid.UUID   `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	UserID       uuid.UUID   `gorm:"type:uuid;not null;index"`
+	ContactType  ContactType `gorm:"type:smallint;not null"`
+	ContactValue string      `gorm:"type:varchar(255);not null"`
+	IsPrimary    bool        `gorm:"default:false"`
+}
+
+func (UserContact) TableName() string { return "identity.user_contacts" }

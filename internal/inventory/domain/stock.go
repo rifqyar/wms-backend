@@ -6,153 +6,107 @@ package domain
 import (
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/rifqyar/wms-backend/internal/shared"
 )
 
-// ---- Stock Strategy Enums ----------------------------------------------
-
-type AllocationStrategy string
-type TrackingType string
-type StockStatus string
-type MovementType string
-type MovementDirection string
-
-const (
-	StrategyFEFO AllocationStrategy = "FEFO" // First Expired First Out
-	StrategyFIFO AllocationStrategy = "FIFO" // First In First Out
-	StrategyLIFO AllocationStrategy = "LIFO" // Last In First Out
-
-	TrackingLot    TrackingType = "LOT"
-	TrackingSerial TrackingType = "SERIAL"
-	TrackingNone   TrackingType = "NONE"
-
-	StockStatusAvailable  StockStatus = "available"
-	StockStatusReserved   StockStatus = "reserved"
-	StockStatusAllocated  StockStatus = "allocated"
-	StockStatusOnHold     StockStatus = "on_hold"
-	StockStatusDamaged    StockStatus = "damaged"
-	StockStatusExpired    StockStatus = "expired"
-
-	MovementInbound    MovementType = "inbound"
-	MovementOutbound   MovementType = "outbound"
-	MovementTransfer   MovementType = "transfer"
-	MovementAdjustment MovementType = "adjustment"
-	MovementReservation MovementType = "reservation"
-	MovementRelease    MovementType = "release"
-	MovementCount      MovementType = "cycle_count"
-
-	DirectionIn  MovementDirection = "in"
-	DirectionOut MovementDirection = "out"
-)
-
-// ---- Stock Aggregate ---------------------------------------------------
-
-// Stock is the core inventory aggregate root.
-// It represents a specific SKU in a specific location within a warehouse.
-// All quantity mutations are concurrency-controlled at the database level.
-type Stock struct {
-	shared.BaseAggregate
-
-	SKU             string             `gorm:"type:varchar(100);not null;index:idx_stock_lookup"`
-	ProductID       string             `gorm:"type:uuid;not null;index"`
-	LocationID      string             `gorm:"type:uuid;not null;index:idx_stock_lookup"`
-	LotNumber       string             `gorm:"type:varchar(100);index"`
-	SerialNumber    string             `gorm:"type:varchar(100);uniqueIndex,omitempty"`
-	BatchNumber     string             `gorm:"type:varchar(100)"`
-	TrackingType    TrackingType       `gorm:"type:varchar(20);default:'NONE'"`
-	Status          StockStatus        `gorm:"type:varchar(20);default:'available';index"`
-	Strategy        AllocationStrategy `gorm:"type:varchar(10);default:'FEFO'"`
-
-	// Quantities — all stored as float64 to support partial units (e.g. 1.5 KG)
-	QtyOnHand       float64 `gorm:"type:decimal(18,6);default:0"`
-	QtyAvailable    float64 `gorm:"type:decimal(18,6);default:0"`
-	QtyReserved     float64 `gorm:"type:decimal(18,6);default:0"`
-	QtyAllocated    float64 `gorm:"type:decimal(18,6);default:0"`
-	QtyDamaged      float64 `gorm:"type:decimal(18,6);default:0"`
-	UOM             string  `gorm:"type:varchar(20);not null"`
-
-	// Lot/Expiry tracking
-	ExpiryDate      *time.Time
-	ManufactureDate *time.Time
-	ReceivedAt      time.Time
-
-	// Supplier reference
-	SupplierID  string `gorm:"type:uuid"`
-	PurchaseRef string `gorm:"type:varchar(100)"`
-
-	// Cost
-	UnitCost float64 `gorm:"type:decimal(18,4)"`
-	Currency string  `gorm:"type:varchar(3);default:'USD'"`
+// InventoryBalance is the derived state of stock at a specific location.
+// This table uses a 7-column COMPOSITE PRIMARY KEY — there is NO single `id` column.
+// All queries MUST use the full composite key.
+//
+// Table: inventory.inv_inventory_balance
+// PK: (tenant_id, warehouse_id, product_id, bin_location_id, inventory_status, batch_no, serial_no)
+type InventoryBalance struct {
+	TenantID        uuid.UUID       `gorm:"type:uuid;not null;primaryKey"`
+	WarehouseID     uuid.UUID       `gorm:"type:uuid;not null;primaryKey"`
+	ProductID       uuid.UUID       `gorm:"type:uuid;not null;primaryKey"`
+	BinLocationID   uuid.UUID       `gorm:"type:uuid;not null;primaryKey"`
+	InventoryStatus InventoryStatus `gorm:"type:smallint;not null;default:1;primaryKey"`
+	BatchNo         string          `gorm:"type:varchar(50);primaryKey"`
+	SerialNo        string          `gorm:"type:varchar(100);primaryKey"`
+	OwnerID         *uuid.UUID      `gorm:"type:uuid"`
+	QtyOnHand       float64         `gorm:"type:numeric(18,4);not null;default:0"`
+	QtyAllocated    float64         `gorm:"type:numeric(18,4);not null;default:0"`
+	QtyAvailable    float64         `gorm:"type:numeric(18,4);not null;default:0"`
+	ExpiryDate      *time.Time      `gorm:"type:date"`
+	UpdatedAt       time.Time       `gorm:"type:timestamptz;not null;default:now()"`
 }
 
-// TableName sets the GORM table name.
-func (Stock) TableName() string { return "inv_stocks" }
+// TableName sets the schema-qualified GORM table name.
+func (InventoryBalance) TableName() string { return "inventory.inv_inventory_balance" }
 
-// CanAllocate returns true if the requested quantity can be fulfilled
-// from available stock. Thread-safe when called after SELECT FOR UPDATE.
-func (s *Stock) CanAllocate(qty float64) bool {
-	return s.QtyAvailable >= qty && s.Status == StockStatusAvailable
+// CanAllocate checks if the requested quantity can be allocated from available stock.
+// Thread-safe when called after SELECT FOR UPDATE on the composite key.
+func (b *InventoryBalance) CanAllocate(qty float64) bool {
+	return b.QtyAvailable >= qty && b.InventoryStatus.IsAvailable()
 }
 
-// Reserve moves qty from available → reserved.
-// Returns an error if insufficient stock. Must be called within a transaction.
-func (s *Stock) Reserve(qty float64) error {
+// Reserve moves qty from available → allocated.
+// Must be called within a transaction after SELECT FOR UPDATE.
+func (b *InventoryBalance) Reserve(qty float64) error {
 	if qty <= 0 {
 		return shared.ErrInvalidQuantity
 	}
-	if s.QtyAvailable < qty {
+	if b.QtyAvailable < qty {
 		return shared.ErrInsufficientStock
 	}
-	s.QtyAvailable -= qty
-	s.QtyReserved += qty
-	s.BumpVersion()
+	b.QtyAvailable -= qty
+	b.QtyAllocated += qty
+	b.UpdatedAt = shared.NowUTC()
 	return nil
 }
 
-// ReleaseReservation moves qty from reserved → available.
-func (s *Stock) ReleaseReservation(qty float64) error {
-	if s.QtyReserved < qty {
+// ReleaseAllocation moves qty from allocated → available.
+func (b *InventoryBalance) ReleaseAllocation(qty float64) error {
+	if qty <= 0 {
 		return shared.ErrInvalidQuantity
 	}
-	s.QtyReserved -= qty
-	s.QtyAvailable += qty
-	s.BumpVersion()
+	if b.QtyAllocated < qty {
+		return shared.ErrInvalidQuantity
+	}
+	b.QtyAllocated -= qty
+	b.QtyAvailable += qty
+	b.UpdatedAt = shared.NowUTC()
 	return nil
 }
 
-// Allocate moves qty from reserved → allocated (ready for picking).
-func (s *Stock) Allocate(qty float64) error {
-	if s.QtyReserved < qty {
+// Consume removes qty from allocated and on-hand (goods physically picked/shipped).
+func (b *InventoryBalance) Consume(qty float64) error {
+	if qty <= 0 {
 		return shared.ErrInvalidQuantity
 	}
-	s.QtyReserved -= qty
-	s.QtyAllocated += qty
-	s.BumpVersion()
-	return nil
-}
-
-// Consume removes qty from allocated (goods physically picked/shipped).
-func (s *Stock) Consume(qty float64) error {
-	if s.QtyAllocated < qty {
+	if b.QtyAllocated < qty {
 		return shared.ErrInvalidQuantity
 	}
-	s.QtyAllocated -= qty
-	s.QtyOnHand -= qty
-	s.BumpVersion()
+	b.QtyAllocated -= qty
+	b.QtyOnHand -= qty
+	b.UpdatedAt = shared.NowUTC()
 	return nil
 }
 
 // Receive adds qty to on-hand and available (goods received at warehouse).
-func (s *Stock) Receive(qty float64) {
-	s.QtyOnHand += qty
-	s.QtyAvailable += qty
-	s.BumpVersion()
+func (b *InventoryBalance) Receive(qty float64) {
+	b.QtyOnHand += qty
+	b.QtyAvailable += qty
+	b.UpdatedAt = shared.NowUTC()
 }
 
 // IsExpired returns true if the stock's expiry date has passed.
-func (s *Stock) IsExpired() bool {
-	if s.ExpiryDate == nil {
+func (b *InventoryBalance) IsExpired() bool {
+	if b.ExpiryDate == nil {
 		return false
 	}
-	return time.Now().UTC().After(*s.ExpiryDate)
+	return shared.NowUTC().After(*b.ExpiryDate)
 }
+
+// InventoryStatusRecord is a lookup table for inventory status labels.
+// Table: inventory.inv_inventory_statuses
+type InventoryStatusRecord struct {
+	ID          int16  `gorm:"type:smallint;primaryKey"`
+	StatusCode  string `gorm:"type:varchar(30);not null;uniqueIndex"`
+	StatusName  string `gorm:"type:varchar(50);not null"`
+	IsAvailable bool   `gorm:"default:true"`
+	CreatedAt   time.Time `gorm:"type:timestamptz;default:now()"`
+}
+
+func (InventoryStatusRecord) TableName() string { return "inventory.inv_inventory_statuses" }

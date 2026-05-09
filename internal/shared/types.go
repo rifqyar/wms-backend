@@ -3,75 +3,184 @@
 package shared
 
 import (
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// ---- Value Objects -----------------------------------------------------
+// ---- Strongly-Typed Identifiers ----------------------------------------
 
-// TenantID is a strongly-typed tenant identifier.
-type TenantID string
+// TenantID is a strongly-typed tenant identifier backed by UUID.
+type TenantID uuid.UUID
 
-func (t TenantID) String() string  { return string(t) }
-func (t TenantID) IsZero() bool    { return t == "" }
+func NewTenantID() TenantID              { return TenantID(uuid.New()) }
+func ParseTenantID(s string) TenantID    { id, _ := uuid.Parse(s); return TenantID(id) }
+func (t TenantID) String() string        { return uuid.UUID(t).String() }
+func (t TenantID) IsZero() bool          { return uuid.UUID(t) == uuid.Nil }
+func (t TenantID) UUID() uuid.UUID       { return uuid.UUID(t) }
 
-// WarehouseID is a strongly-typed warehouse identifier.
-type WarehouseID string
-
-func (w WarehouseID) String() string { return string(w) }
-func (w WarehouseID) IsZero() bool   { return w == "" }
-
-// UserID is a strongly-typed user identifier.
-type UserID string
-
-func (u UserID) String() string { return string(u) }
-
-// AggregateID is a strongly-typed aggregate root identifier.
-type AggregateID string
-
-func NewAggregateID() AggregateID {
-	return AggregateID(uuid.NewString())
-}
-
-func (a AggregateID) String() string { return string(a) }
-func (a AggregateID) IsZero() bool   { return a == "" }
-
-// ---- Base Aggregate ----------------------------------------------------
-
-// BaseAggregate provides common fields for all aggregate roots.
-// Embeds this in every domain aggregate to get automatic tenant scoping,
-// versioning for optimistic locking, and audit timestamps.
-type BaseAggregate struct {
-	ID          AggregateID `gorm:"type:uuid;primaryKey"`
-	TenantID    TenantID    `gorm:"type:uuid;not null;index"`
-	WarehouseID WarehouseID `gorm:"type:uuid;index"`
-	Version     int64       `gorm:"default:1"` // Optimistic locking version
-	CreatedBy   UserID      `gorm:"type:uuid"`
-	UpdatedBy   UserID      `gorm:"type:uuid"`
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	DeletedAt   *time.Time `gorm:"index"` // Soft delete support
-}
-
-// NewBaseAggregate creates a BaseAggregate with a new UUID and the given tenant scope.
-func NewBaseAggregate(tenantID TenantID, warehouseID WarehouseID, createdBy UserID) BaseAggregate {
-	return BaseAggregate{
-		ID:          NewAggregateID(),
-		TenantID:    tenantID,
-		WarehouseID: warehouseID,
-		Version:     1,
-		CreatedBy:   createdBy,
-		UpdatedBy:   createdBy,
-		CreatedAt:   time.Now().UTC(),
-		UpdatedAt:   time.Now().UTC(),
+// Value implements driver.Valuer for database serialization.
+func (t TenantID) Value() (driver.Value, error) {
+	if t.IsZero() {
+		return nil, nil
 	}
+	return uuid.UUID(t).String(), nil
 }
 
-// BumpVersion increments the optimistic lock version.
-func (b *BaseAggregate) BumpVersion() {
-	b.Version++
-	b.UpdatedAt = time.Now().UTC()
+// Scan implements sql.Scanner for database deserialization.
+func (t *TenantID) Scan(src any) error {
+	if src == nil {
+		*t = TenantID(uuid.Nil)
+		return nil
+	}
+	switch v := src.(type) {
+	case string:
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return err
+		}
+		*t = TenantID(id)
+	case []byte:
+		id, err := uuid.ParseBytes(v)
+		if err != nil {
+			return err
+		}
+		*t = TenantID(id)
+	default:
+		return fmt.Errorf("shared: cannot scan %T into TenantID", src)
+	}
+	return nil
+}
+
+// WarehouseID is a strongly-typed warehouse identifier backed by UUID.
+type WarehouseID uuid.UUID
+
+func NewWarehouseID() WarehouseID              { return WarehouseID(uuid.New()) }
+func ParseWarehouseID(s string) WarehouseID    { id, _ := uuid.Parse(s); return WarehouseID(id) }
+func (w WarehouseID) String() string           { return uuid.UUID(w).String() }
+func (w WarehouseID) IsZero() bool             { return uuid.UUID(w) == uuid.Nil }
+func (w WarehouseID) UUID() uuid.UUID          { return uuid.UUID(w) }
+
+func (w WarehouseID) Value() (driver.Value, error) {
+	if w.IsZero() {
+		return nil, nil
+	}
+	return uuid.UUID(w).String(), nil
+}
+
+func (w *WarehouseID) Scan(src any) error {
+	if src == nil {
+		*w = WarehouseID(uuid.Nil)
+		return nil
+	}
+	switch v := src.(type) {
+	case string:
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return err
+		}
+		*w = WarehouseID(id)
+	case []byte:
+		id, err := uuid.ParseBytes(v)
+		if err != nil {
+			return err
+		}
+		*w = WarehouseID(id)
+	default:
+		return fmt.Errorf("shared: cannot scan %T into WarehouseID", src)
+	}
+	return nil
+}
+
+// UserID is a strongly-typed user identifier backed by UUID.
+type UserID uuid.UUID
+
+func NewUserID() UserID              { return UserID(uuid.New()) }
+func ParseUserID(s string) UserID    { id, _ := uuid.Parse(s); return UserID(id) }
+func (u UserID) String() string      { return uuid.UUID(u).String() }
+func (u UserID) IsZero() bool        { return uuid.UUID(u) == uuid.Nil }
+func (u UserID) UUID() uuid.UUID     { return uuid.UUID(u) }
+
+func (u UserID) Value() (driver.Value, error) {
+	if u.IsZero() {
+		return nil, nil
+	}
+	return uuid.UUID(u).String(), nil
+}
+
+func (u *UserID) Scan(src any) error {
+	if src == nil {
+		*u = UserID(uuid.Nil)
+		return nil
+	}
+	switch v := src.(type) {
+	case string:
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return err
+		}
+		*u = UserID(id)
+	case []byte:
+		id, err := uuid.ParseBytes(v)
+		if err != nil {
+			return err
+		}
+		*u = UserID(id)
+	default:
+		return fmt.Errorf("shared: cannot scan %T into UserID", src)
+	}
+	return nil
+}
+
+// ---- JSONB Value Object ------------------------------------------------
+
+// JSONB wraps json.RawMessage for GORM JSONB column mapping.
+type JSONB json.RawMessage
+
+func (j JSONB) Value() (driver.Value, error) {
+	if len(j) == 0 {
+		return nil, nil
+	}
+	return []byte(j), nil
+}
+
+func (j *JSONB) Scan(src any) error {
+	if src == nil {
+		*j = nil
+		return nil
+	}
+	switch v := src.(type) {
+	case []byte:
+		cp := make([]byte, len(v))
+		copy(cp, v)
+		*j = cp
+	case string:
+		*j = []byte(v)
+	default:
+		return fmt.Errorf("shared: cannot scan %T into JSONB", src)
+	}
+	return nil
+}
+
+func (j JSONB) MarshalJSON() ([]byte, error) {
+	if len(j) == 0 {
+		return []byte("null"), nil
+	}
+	return []byte(j), nil
+}
+
+func (j *JSONB) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*j = nil
+		return nil
+	}
+	cp := make([]byte, len(data))
+	copy(cp, data)
+	*j = cp
+	return nil
 }
 
 // ---- Money Value Object ------------------------------------------------
@@ -100,7 +209,7 @@ func (q Quantity) Sub(other Quantity) Quantity {
 	return Quantity{Value: q.Value - other.Value, UOM: q.UOM}
 }
 
-func (q Quantity) IsZero() bool     { return q.Value == 0 }
+func (q Quantity) IsZero() bool    { return q.Value == 0 }
 func (q Quantity) IsNegative() bool { return q.Value < 0 }
 
 // ---- Address Value Object ----------------------------------------------
@@ -112,4 +221,16 @@ type Address struct {
 	State      string `json:"state"`
 	PostalCode string `json:"postal_code"`
 	Country    string `json:"country"` // ISO 3166-1 alpha-2
+}
+
+// ---- Timestamp Helpers -------------------------------------------------
+
+// NowUTC returns the current time in UTC.
+func NowUTC() time.Time {
+	return time.Now().UTC()
+}
+
+// TimePtr returns a pointer to the given time.
+func TimePtr(t time.Time) *time.Time {
+	return &t
 }

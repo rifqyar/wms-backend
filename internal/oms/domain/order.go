@@ -4,121 +4,75 @@ package domain
 import (
 	"time"
 
-	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/google/uuid"
 )
 
-// OrderStatus represents the lifecycle state of a sales/purchase order.
-type OrderStatus string
+// SalesOrder is the OMS aggregate root for outbound sales orders.
+// Table: oms.oms_sales_orders
+type SalesOrder struct {
+	ID                uuid.UUID     `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID          uuid.UUID     `gorm:"type:uuid;not null"`
+	OrderNo           string        `gorm:"type:varchar(50);not null"`
+	CustomerID        uuid.UUID     `gorm:"type:uuid;not null"`
+	OrderStatus       OrderStatus   `gorm:"type:smallint;not null;default:0"`
+	OrderDate         time.Time     `gorm:"type:timestamptz;not null"`
+	RequestedShipDate *time.Time    `gorm:"type:timestamptz"`
+	PriorityLevel     PriorityLevel `gorm:"type:smallint;default:1"`
+	ExtensionData     []byte        `gorm:"type:jsonb"`
+	DeliveryAddress   []byte        `gorm:"type:jsonb"`
+	BillingAddress    []byte        `gorm:"type:jsonb"`
+	InvoiceStatus     InvoiceStatus `gorm:"type:smallint;default:0"`
+	PaymentStatus     PaymentStatus `gorm:"type:smallint;default:0"`
+	SLADeadline       *time.Time    `gorm:"type:timestamptz"`
+	OrderType         *OrderType    `gorm:"type:smallint"`
+	CreatedBy         *uuid.UUID    `gorm:"type:uuid"`
+	CreatedAt         time.Time     `gorm:"type:timestamptz;default:now()"`
 
-const (
-	OrderStatusDraft      OrderStatus = "draft"
-	OrderStatusConfirmed  OrderStatus = "confirmed"
-	OrderStatusAllocated  OrderStatus = "allocated"
-	OrderStatusPicking    OrderStatus = "picking"
-	OrderStatusPacked     OrderStatus = "packed"
-	OrderStatusShipped    OrderStatus = "shipped"
-	OrderStatusDelivered  OrderStatus = "delivered"
-	OrderStatusCancelled  OrderStatus = "cancelled"
-	OrderStatusReturned   OrderStatus = "returned"
-)
-
-// OrderType distinguishes between outbound (sales) and inbound (purchase) orders.
-type OrderType string
-
-const (
-	OrderTypeSales    OrderType = "sales"
-	OrderTypePurchase OrderType = "purchase"
-	OrderTypeTransfer OrderType = "transfer"
-	OrderTypeReturn   OrderType = "return"
-)
-
-// Order is the OMS aggregate root.
-type Order struct {
-	shared.BaseAggregate
-
-	OrderNumber   string      `gorm:"type:varchar(50);uniqueIndex:uix_tenant_order_no"`
-	OrderType     OrderType   `gorm:"type:varchar(20);not null;index"`
-	Status        OrderStatus `gorm:"type:varchar(20);default:'draft';index"`
-	CustomerID    string      `gorm:"type:uuid;index"`
-	CustomerName  string      `gorm:"type:varchar(255)"`
-	SupplierID    string      `gorm:"type:uuid;index"`
-	SupplierName  string      `gorm:"type:varchar(255)"`
-	ShipTo        string      `gorm:"type:jsonb"`  // Address JSON
-	BillTo        string      `gorm:"type:jsonb"`  // Address JSON
-	Currency      string      `gorm:"type:varchar(3);default:'USD'"`
-	TotalAmount   float64     `gorm:"type:decimal(18,4);default:0"`
-	TaxAmount     float64     `gorm:"type:decimal(18,4);default:0"`
-	Notes         string      `gorm:"type:text"`
-	RequiredDate  *time.Time
-	ConfirmedAt   *time.Time
-	ShippedAt     *time.Time
-	DeliveredAt   *time.Time
-	CancelledAt   *time.Time
-	ExternalRef   string      `gorm:"type:varchar(100)"` // e.g. ERP order number
-
-	// Dynamic extension fields (schema-driven form data)
-	ExtensionData []byte `gorm:"type:jsonb"`
-
-	Lines []OrderLine `gorm:"foreignKey:OrderID"`
+	// Associations
+	Details []SalesOrderDetail `gorm:"foreignKey:SalesOrderID"`
 }
 
-// TableName sets the GORM table name.
-func (Order) TableName() string { return "oms_orders" }
+func (SalesOrder) TableName() string { return "oms.oms_sales_orders" }
 
 // CanAllocate returns true if the order is in a state where stock can be allocated.
-func (o *Order) CanAllocate() bool {
-	return o.Status == OrderStatusConfirmed
+func (o *SalesOrder) CanAllocate() bool {
+	return o.OrderStatus == OrderStatusConfirmed
 }
 
 // CanCancel returns true if the order can be cancelled.
-func (o *Order) CanCancel() bool {
-	return o.Status == OrderStatusDraft || o.Status == OrderStatusConfirmed
+func (o *SalesOrder) CanCancel() bool {
+	return o.OrderStatus == OrderStatusDraft || o.OrderStatus == OrderStatusConfirmed
 }
 
-// TotalLineAmount recalculates the order total from its lines.
-func (o *Order) TotalLineAmount() float64 {
-	var total float64
-	for _, line := range o.Lines {
-		total += line.LineTotal()
-	}
-	return total
+// SalesOrderDetail represents a single line item within a sales order.
+// Table: oms.oms_sales_order_details
+type SalesOrderDetail struct {
+	ID              uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID        uuid.UUID  `gorm:"type:uuid;not null"`
+	SalesOrderID    uuid.UUID  `gorm:"type:uuid;not null"`
+	LineNo          int        `gorm:"type:int;not null"`
+	ProductID       uuid.UUID  `gorm:"type:uuid;not null"`
+	OrderedQty      float64    `gorm:"type:numeric(18,4);not null"`
+	AllocatedQty    float64    `gorm:"type:numeric(18,4);default:0"`
+	ShippedQty      float64    `gorm:"type:numeric(18,4);default:0"`
+	BackorderQty    float64    `gorm:"type:numeric(18,4);default:0"`
+	LineStatus      LineStatus `gorm:"type:smallint;default:0"`
+	ProductSnapshot []byte     `gorm:"type:jsonb"`
+	UnitPrice       float64    `gorm:"type:numeric(18,4);default:0"`
+	TaxAmount       float64    `gorm:"type:numeric(18,4);default:0"`
+	DiscountAmount  float64    `gorm:"type:numeric(18,4);default:0"`
+	ExtensionData   []byte     `gorm:"type:jsonb"`
+	CreatedAt       time.Time  `gorm:"type:timestamptz;default:now()"`
 }
 
-// ---- Order Line Entity -------------------------------------------------
+func (SalesOrderDetail) TableName() string { return "oms.oms_sales_order_details" }
 
-// OrderLine represents a single line item within an order.
-type OrderLine struct {
-	ID           string  `gorm:"type:uuid;primaryKey"`
-	OrderID      string  `gorm:"type:uuid;not null;index"`
-	TenantID     shared.TenantID `gorm:"type:uuid;not null"`
-	LineNumber   int     `gorm:"not null"`
-	SKU          string  `gorm:"type:varchar(100);not null"`
-	ProductID    string  `gorm:"type:uuid;not null"`
-	ProductName  string  `gorm:"type:varchar(255)"`
-	Quantity     float64 `gorm:"type:decimal(18,6);not null"`
-	QtyFulfilled float64 `gorm:"type:decimal(18,6);default:0"`
-	UOM          string  `gorm:"type:varchar(20);not null"`
-	UnitPrice    float64 `gorm:"type:decimal(18,4);not null"`
-	TaxRate      float64 `gorm:"type:decimal(5,4);default:0"`
-	LotNumber    string  `gorm:"type:varchar(100)"`
-	Notes        string  `gorm:"type:text"`
-	CreatedAt    time.Time
+// LineTotal returns the total value of this line.
+func (d *SalesOrderDetail) LineTotal() float64 {
+	return (d.OrderedQty * d.UnitPrice) + d.TaxAmount - d.DiscountAmount
 }
 
-// TableName sets the GORM table name.
-func (OrderLine) TableName() string { return "oms_order_lines" }
-
-// LineTotal returns the total value of this line (qty × unit_price).
-func (l *OrderLine) LineTotal() float64 {
-	return l.Quantity * l.UnitPrice
-}
-
-// TaxAmount returns the tax amount for this line.
-func (l *OrderLine) TaxAmount() float64 {
-	return l.LineTotal() * l.TaxRate
-}
-
-// IsFullyFulfilled returns true when qty_fulfilled >= quantity.
-func (l *OrderLine) IsFullyFulfilled() bool {
-	return l.QtyFulfilled >= l.Quantity
+// IsFullyShipped returns true when shipped_qty >= ordered_qty.
+func (d *SalesOrderDetail) IsFullyShipped() bool {
+	return d.ShippedQty >= d.OrderedQty
 }

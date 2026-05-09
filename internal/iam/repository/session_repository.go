@@ -22,12 +22,12 @@ func (r *sessionRepository) db(ctx context.Context) *gorm.DB {
 	return transaction.GetTx(ctx, r.defaultDB)
 }
 
-func (r *sessionRepository) Save(ctx context.Context, session *domain.Session) error {
+func (r *sessionRepository) Save(ctx context.Context, session *domain.UserSession) error {
 	return r.db(ctx).WithContext(ctx).Create(session).Error
 }
 
-func (r *sessionRepository) FindByTokenHash(ctx context.Context, hash string) (*domain.Session, error) {
-	var session domain.Session
+func (r *sessionRepository) FindByTokenHash(ctx context.Context, hash string) (*domain.UserSession, error) {
+	var session domain.UserSession
 	err := r.db(ctx).WithContext(ctx).
 		Where("session_token_hash = ? AND revoked_at IS NULL AND expires_at > NOW()", hash).
 		First(&session).Error
@@ -43,14 +43,14 @@ func (r *sessionRepository) FindByTokenHash(ctx context.Context, hash string) (*
 
 func (r *sessionRepository) Revoke(ctx context.Context, sessionID string) error {
 	return r.db(ctx).WithContext(ctx).
-		Model(&domain.Session{}).
+		Model(&domain.UserSession{}).
 		Where("id = ?", sessionID).
 		Update("revoked_at", gorm.Expr("NOW()")).Error
 }
 
 func (r *sessionRepository) RevokeAllByUser(ctx context.Context, tenantID, userID string) error {
 	return r.db(ctx).WithContext(ctx).
-		Model(&domain.Session{}).
+		Model(&domain.UserSession{}).
 		Where("user_id = ? AND revoked_at IS NULL", userID). // Sesuai schema, gak ada tenant_id di session
 		Update("revoked_at", gorm.Expr("NOW()")).Error
 }
