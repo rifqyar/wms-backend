@@ -65,6 +65,11 @@ type Handler struct {
 	startVASTaskUC    *usecase.StartVASTaskUseCase
 	completeVASTaskUC *usecase.CompleteVASTaskUseCase
 	executeKittingUC  *usecase.ExecuteKittingUseCase
+
+	// Phase 12.1 — Dynamic Slotting & Congestion
+	updateCongestionUC       *usecase.UpdateCongestionUseCase
+	getCongestionUC          *usecase.GetCongestionUseCase
+	upsertProductSlottingUC  *usecase.UpsertProductSlottingUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -101,6 +106,9 @@ func NewHandler(
 	startVASTaskUC *usecase.StartVASTaskUseCase,
 	completeVASTaskUC *usecase.CompleteVASTaskUseCase,
 	executeKittingUC *usecase.ExecuteKittingUseCase,
+	updateCongestionUC *usecase.UpdateCongestionUseCase,
+	getCongestionUC *usecase.GetCongestionUseCase,
+	upsertProductSlottingUC *usecase.UpsertProductSlottingUseCase,
 ) *Handler {
 	return &Handler{
 		getInboundUC:       getUC,
@@ -135,6 +143,9 @@ func NewHandler(
 		startVASTaskUC:    startVASTaskUC,
 		completeVASTaskUC: completeVASTaskUC,
 		executeKittingUC:  executeKittingUC,
+		updateCongestionUC:      updateCongestionUC,
+		getCongestionUC:         getCongestionUC,
+		upsertProductSlottingUC: upsertProductSlottingUC,
 	}
 }
 
@@ -707,6 +718,23 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			vas.POST("/kitting/execute",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
 				h.ExecuteKitting,
+			)
+		}
+
+		// ---- Dynamic Slotting & Congestion ----
+		slotting := wms.Group("/slotting")
+		{
+			slotting.POST("/congestion",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.UpdateCongestion,
+			)
+			slotting.GET("/congestion",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.GetCongestion,
+			)
+			slotting.POST("/product-attributes",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.UpsertProductSlotting,
 			)
 		}
 

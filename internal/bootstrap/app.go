@@ -170,6 +170,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	crossDockRepo := wmsRepo.NewCrossDockRepository(dbManager.Core())
 	putawayExceptionRepo := wmsRepo.NewPutawayExceptionRepository(dbManager.Core())
 	vasRepo := wmsRepo.NewVASRepository(dbManager.Core())
+	slottingRepo := wmsRepo.NewSlottingRepository(dbManager.Core())
 
 	taskRepo := taskRepoPkg.NewTaskRepository(dbManager.Core())
 	formRepo := repository.NewFormRepository(dbManager.Core())
@@ -212,7 +213,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	failQCUC := wmsUC.NewFailQCUseCase(baseQC)
 	rejectQCUC := wmsUC.NewRejectQCUseCase(baseQC)
 
-	ruleEngine := wmsUC.NewPutawayRuleEngine(dbManager.Core())
+	ruleEngine := wmsUC.NewPutawayRuleEngine(dbManager.Core(), slottingRepo)
 	basePutaway := wmsUC.BasePutawayUseCase{
 		InboundRepo:   inboundRepo,
 		ReceivingRepo: receivingRepo,
@@ -279,6 +280,17 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	completeVASTaskUC := wmsUC.NewCompleteVASTaskUseCase(baseVAS)
 	executeKittingUC := wmsUC.NewExecuteKittingUseCase(baseVAS)
 
+	// Phase 12.1 usecases (Dynamic Slotting & Congestion)
+	baseSlotting := wmsUC.BaseSlottingUseCase{
+		SlottingRepo: slottingRepo,
+		OutboxRepo:   outboxRepo,
+		Uow:          coreTxManager,
+		Log:          log,
+	}
+	updateCongestionUC := wmsUC.NewUpdateCongestionUseCase(baseSlotting)
+	getCongestionUC := wmsUC.NewGetCongestionUseCase(baseSlotting)
+	upsertProductSlottingUC := wmsUC.NewUpsertProductSlottingUseCase(baseSlotting)
+
 	wmsHandler := wmsHTTP.NewHandler(
 		getInboundUC,
 		getInboundByIDUC,
@@ -312,6 +324,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		startVASTaskUC,
 		completeVASTaskUC,
 		executeKittingUC,
+		updateCongestionUC,
+		getCongestionUC,
+		upsertProductSlottingUC,
 	)
 
 	// ---- Task Orchestration Module -------------------------------------
