@@ -22,10 +22,15 @@ import (
 	"github.com/rifqyar/wms-backend/internal/infrastructure/database"
 	outbox "github.com/rifqyar/wms-backend/internal/infrastructure/messaging/outbox"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
+	"github.com/rifqyar/wms-backend/internal/analytics"
 
 	iamHTTP "github.com/rifqyar/wms-backend/internal/iam/delivery/http"
 	iamRepo "github.com/rifqyar/wms-backend/internal/iam/repository"
 	iamUC "github.com/rifqyar/wms-backend/internal/iam/usecase"
+
+	analyticsHTTP "github.com/rifqyar/wms-backend/internal/analytics/delivery/http"
+	analyticsRepo "github.com/rifqyar/wms-backend/internal/analytics/repository"
+	analyticsUC "github.com/rifqyar/wms-backend/internal/analytics/usecase"
 
 	invHTTP "github.com/rifqyar/wms-backend/internal/inventory/delivery/http"
 	invProjection "github.com/rifqyar/wms-backend/internal/inventory/projection"
@@ -150,6 +155,16 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	availabilityProj := projection.NewAvailabilityProjectionUpdater(dbManager.Core(), log)
 	outboxWorker.RegisterHandler("InventoryMovementCreated", availabilityProj.Handle)
+
+	// Analytics Projections
+	workerProdProj := projection.NewWorkerProductivityProjection(dbManager.Core(), log)
+	outboxWorker.RegisterHandler("TaskCompleted", workerProdProj.Handle)
+
+	binHeatmapProj := projection.NewBinHeatmapProjection(dbManager.Core(), log)
+	outboxWorker.RegisterHandler("InventoryMovementCreated", binHeatmapProj.Handle)
+
+	// Heavy Analytics Cron
+	analyticsBatchWorker := analytics.NewAnalyticsBatchWorker(dbManager.Core(), log, 24*time.Hour) // Runs daily
 
 	// ---- OMS Module ----------------------------------------------------
 
@@ -449,6 +464,12 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	taskHTTP.RegisterRoutes(v1, taskHandler, authMw)
 	obsHTTP.RegisterRoutes(v1, systemHandler, authMw)
 
+	// ---- Analytics Module ----------------------------------------------
+	analyticsRepo := analyticsRepo.NewAnalyticsRepository(dbManager.Core())
+	analyticsUC := analyticsUC.NewAnalyticsUseCase(analyticsRepo)
+	analyticsHandler := analyticsHTTP.NewHandler(analyticsUC)
+	analyticsHTTP.RegisterRoutes(v1, analyticsHandler, authMw)
+
 	// ---- HTTP Server ---------------------------------------------------
 
 	srv := &http.Server{
@@ -465,7 +486,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		httpServer: srv,
 		dbManager:  dbManager,
 		redisCache: redisCache,
-		workers:    []Worker{projWorker, expiryWorker, outboxWorker},
+		workers:    []Worker{projWorker, expiryWorker, outboxWorker, analyticsBatchWorker},
 	}, nil
 }
 
