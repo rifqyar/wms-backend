@@ -291,6 +291,21 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	getCongestionUC := wmsUC.NewGetCongestionUseCase(baseSlotting)
 	upsertProductSlottingUC := wmsUC.NewUpsertProductSlottingUseCase(baseSlotting)
 
+	// Phase 12.2 usecases (Yard Management & Carrier Integration)
+	yardRepo := wmsRepo.NewYardRepository(dbManager.Core())
+	baseYard := wmsUC.BaseYardUseCase{
+		YardRepo:   yardRepo,
+		OutboxRepo: outboxRepo,
+		Uow:        coreTxManager,
+		Log:        log,
+	}
+	assignTrailerUC := wmsUC.NewAssignTrailerUseCase(baseYard)
+	moveTrailerToDockUC := wmsUC.NewMoveTrailerToDockUseCase(baseYard)
+	departTrailerUC := wmsUC.NewDepartTrailerUseCase(baseYard)
+	listTrailersUC := wmsUC.NewListTrailersUseCase(baseYard)
+	createTransportUC := wmsUC.NewCreateTransportUseCase(baseYard)
+	updateTransportETAUC := wmsUC.NewUpdateTransportETAUseCase(baseYard)
+
 	wmsHandler := wmsHTTP.NewHandler(
 		getInboundUC,
 		getInboundByIDUC,
@@ -327,6 +342,12 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		updateCongestionUC,
 		getCongestionUC,
 		upsertProductSlottingUC,
+		assignTrailerUC,
+		moveTrailerToDockUC,
+		departTrailerUC,
+		listTrailersUC,
+		createTransportUC,
+		updateTransportETAUC,
 	)
 
 	// ---- Task Orchestration Module -------------------------------------

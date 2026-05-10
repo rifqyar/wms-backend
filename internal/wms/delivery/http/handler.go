@@ -70,6 +70,14 @@ type Handler struct {
 	updateCongestionUC       *usecase.UpdateCongestionUseCase
 	getCongestionUC          *usecase.GetCongestionUseCase
 	upsertProductSlottingUC  *usecase.UpsertProductSlottingUseCase
+
+	// Phase 12.2 — Yard Management & Carrier Integration
+	assignTrailerUC      *usecase.AssignTrailerUseCase
+	moveTrailerToDockUC  *usecase.MoveTrailerToDockUseCase
+	departTrailerUC      *usecase.DepartTrailerUseCase
+	listTrailersUC       *usecase.ListTrailersUseCase
+	createTransportUC    *usecase.CreateTransportUseCase
+	updateTransportETAUC *usecase.UpdateTransportETAUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -109,6 +117,12 @@ func NewHandler(
 	updateCongestionUC *usecase.UpdateCongestionUseCase,
 	getCongestionUC *usecase.GetCongestionUseCase,
 	upsertProductSlottingUC *usecase.UpsertProductSlottingUseCase,
+	assignTrailerUC *usecase.AssignTrailerUseCase,
+	moveTrailerToDockUC *usecase.MoveTrailerToDockUseCase,
+	departTrailerUC *usecase.DepartTrailerUseCase,
+	listTrailersUC *usecase.ListTrailersUseCase,
+	createTransportUC *usecase.CreateTransportUseCase,
+	updateTransportETAUC *usecase.UpdateTransportETAUseCase,
 ) *Handler {
 	return &Handler{
 		getInboundUC:       getUC,
@@ -146,6 +160,12 @@ func NewHandler(
 		updateCongestionUC:      updateCongestionUC,
 		getCongestionUC:         getCongestionUC,
 		upsertProductSlottingUC: upsertProductSlottingUC,
+		assignTrailerUC:      assignTrailerUC,
+		moveTrailerToDockUC:  moveTrailerToDockUC,
+		departTrailerUC:      departTrailerUC,
+		listTrailersUC:       listTrailersUC,
+		createTransportUC:    createTransportUC,
+		updateTransportETAUC: updateTransportETAUC,
 	}
 }
 
@@ -761,6 +781,40 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			truck.POST("/arrival",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
 				h.TruckArrival,
+			)
+		}
+
+		// ---- Yard Management ----
+		yard := wms.Group("/yard")
+		{
+			yard.POST("/trailers/assign",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.AssignTrailer,
+			)
+			yard.POST("/trailers/:id/dock",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.MoveTrailerToDock,
+			)
+			yard.POST("/trailers/:id/depart",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.DepartTrailer,
+			)
+			yard.GET("/trailers",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.ListTrailers,
+			)
+		}
+
+		// ---- Carrier / Transport Integration ----
+		transports := wms.Group("/transports")
+		{
+			transports.POST("",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.CreateTransport,
+			)
+			transports.POST("/eta",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.UpdateTransportETA,
 			)
 		}
 
