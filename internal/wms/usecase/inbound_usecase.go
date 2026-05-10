@@ -4,7 +4,6 @@ package usecase
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,11 +52,14 @@ func (uc *GetInboundUseCase) Execute(ctx context.Context, input GetInboundInput)
 type CreateInboundLineInput struct {
 	ProductID   uuid.UUID
 	ExpectedQty float64
+	BatchNo     string
+	SerialNo    string
 }
 
 type CreateInboundInput struct {
 	TenantID        uuid.UUID
 	WarehouseID     uuid.UUID
+	InboundType     int
 	SupplierID      *uuid.UUID
 	PurchaseOrderID *uuid.UUID
 	ExpectedDate    *time.Time
@@ -68,6 +70,7 @@ type CreateInboundInput struct {
 
 type CreateInboundOutput struct {
 	InboundID uuid.UUID
+	InboundNo string
 }
 
 type CreateInboundUseCase struct {
@@ -89,19 +92,46 @@ func NewCreateInboundUseCase(
 }
 
 func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInboundInput) (*CreateInboundOutput, error) {
+	// 1. Validate mandatory fields
 	if len(input.Lines) == 0 {
 		return nil, apperr.ErrBadRequest("inbound must have at least one line")
 	}
 
+	// 2. Validate inbound type
+	inboundType := domain.InboundType(input.InboundType)
+	if !domain.ValidateInboundType(inboundType) {
+		return nil, apperr.ErrBadRequest("invalid inbound type: must be 1 (PO), 2 (Return), or 3 (Transfer)")
+	}
+
+	// 3. Validate line quantities
+	for i, l := range input.Lines {
+		if l.ExpectedQty <= 0 {
+			return nil, apperr.ErrValidation("line " + string(rune(i+1+'0')) + ": expected_qty must be positive")
+		}
+		if l.ProductID == uuid.Nil {
+			return nil, apperr.ErrValidation("line " + string(rune(i+1+'0')) + ": product_id is required")
+		}
+	}
+
+	// 4. Generate sequential inbound number
+	now := time.Now().UTC()
+	count, err := uc.repo.CountByTenantAndDate(ctx, input.TenantID, now)
+	if err != nil {
+		return nil, apperr.ErrInternal("failed to generate inbound number").WithCause(err)
+	}
+	inboundNo := domain.NewInboundNo(count + 1)
+
+	// 5. Build domain aggregate
 	inbound := &domain.InboundHeader{
-		ID:              uuid.New(),
-		TenantID:        input.TenantID,
-		WarehouseID:     input.WarehouseID,
-		InboundNo:       fmt.Sprintf("ASN-%d", time.Now().UnixMilli()),
-		InboundStatus:   domain.InboundStatusScheduled,
-		SupplierID:      input.SupplierID,
-		ArrivalDate:     input.ExpectedDate,
-		CreatedBy:       input.CreatedBy,
+		ID:            uuid.New(),
+		TenantID:      input.TenantID,
+		WarehouseID:   input.WarehouseID,
+		InboundNo:     inboundNo,
+		InboundType:   inboundType,
+		InboundStatus: domain.InboundStatusDraft, // Always starts as DRAFT
+		SupplierID:    input.SupplierID,
+		ArrivalDate:   input.ExpectedDate,
+		CreatedBy:     input.CreatedBy,
 	}
 
 	for i, l := range input.Lines {
@@ -112,10 +142,13 @@ func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInbound
 			LineNo:          i + 1,
 			ProductID:       l.ProductID,
 			ExpectedQty:     l.ExpectedQty,
+			BatchNo:         l.BatchNo,
+			SerialNo:        l.SerialNo,
 		})
 	}
 
-	err := uc.uow.Do(ctx, func(txCtx context.Context) error {
+	// 6. Execute in transaction (persist + outbox event)
+	err = uc.uow.Do(ctx, func(txCtx context.Context) error {
 		if err := uc.repo.Save(txCtx, inbound); err != nil {
 			return err
 		}
@@ -124,7 +157,8 @@ func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInbound
 			"tenant_id":    input.TenantID,
 			"warehouse_id": input.WarehouseID,
 			"inbound_id":   inbound.ID,
-			"asn_number":   inbound.InboundNo,
+			"inbound_no":   inbound.InboundNo,
+			"inbound_type": input.InboundType,
 		})
 
 		outboxEvent := &int_domain.IntegrationOutbox{
@@ -132,7 +166,7 @@ func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInbound
 			TenantID:      input.TenantID,
 			AggregateType: "InboundHeader",
 			AggregateID:   inbound.ID,
-			EventType:     "InboundScheduledEvent",
+			EventType:     "InboundCreatedEvent",
 			EventPayload:  eventPayload,
 		}
 
@@ -145,5 +179,5 @@ func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInbound
 	if err != nil {
 		return nil, apperr.ErrInternal("failed to create inbound").WithCause(err)
 	}
-	return &CreateInboundOutput{InboundID: inbound.ID}, nil
+	return &CreateInboundOutput{InboundID: inbound.ID, InboundNo: inboundNo}, nil
 }

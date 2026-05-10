@@ -17,12 +17,70 @@ type InboundStatus int16
 
 const (
 	InboundStatusDraft     InboundStatus = 0
-	InboundStatusScheduled InboundStatus = 1
-	InboundStatusArrived   InboundStatus = 2
-	InboundStatusReceiving InboundStatus = 3
-	InboundStatusCompleted InboundStatus = 4
-	InboundStatusCancelled InboundStatus = 5
+	InboundStatusOpen      InboundStatus = 1
+	InboundStatusScheduled InboundStatus = 2
+	InboundStatusArrived   InboundStatus = 3
+	InboundStatusReceiving InboundStatus = 4
+	InboundStatusQC        InboundStatus = 5
+	InboundStatusPutaway   InboundStatus = 6
+	InboundStatusCompleted InboundStatus = 7
+	InboundStatusCancelled InboundStatus = 9
 )
+
+// ValidInboundTransitions defines the allowed state machine transitions
+// for an inbound shipment.
+var ValidInboundTransitions = map[InboundStatus][]InboundStatus{
+	InboundStatusDraft:     {InboundStatusOpen, InboundStatusCancelled},
+	InboundStatusOpen:      {InboundStatusScheduled, InboundStatusCancelled},
+	InboundStatusScheduled: {InboundStatusArrived, InboundStatusCancelled},
+	InboundStatusArrived:   {InboundStatusReceiving, InboundStatusCancelled},
+	InboundStatusReceiving: {InboundStatusQC, InboundStatusPutaway, InboundStatusCompleted},
+	InboundStatusQC:        {InboundStatusPutaway, InboundStatusCancelled},
+	InboundStatusPutaway:   {InboundStatusCompleted},
+	InboundStatusCompleted: {},
+	InboundStatusCancelled: {},
+}
+
+// CanTransitionTo checks whether the current status can transition to the target.
+func (s InboundStatus) CanTransitionTo(target InboundStatus) bool {
+	for _, allowed := range ValidInboundTransitions[s] {
+		if allowed == target {
+			return true
+		}
+	}
+	return false
+}
+
+// String returns a human-readable name for the inbound status.
+func (s InboundStatus) String() string {
+	switch s {
+	case InboundStatusDraft:
+		return "DRAFT"
+	case InboundStatusOpen:
+		return "OPEN"
+	case InboundStatusScheduled:
+		return "SCHEDULED"
+	case InboundStatusArrived:
+		return "ARRIVED"
+	case InboundStatusReceiving:
+		return "RECEIVING"
+	case InboundStatusQC:
+		return "QC"
+	case InboundStatusPutaway:
+		return "PUTAWAY"
+	case InboundStatusCompleted:
+		return "COMPLETED"
+	case InboundStatusCancelled:
+		return "CANCELLED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+// IsTerminal returns true if the status is a terminal state (no further transitions).
+func (s InboundStatus) IsTerminal() bool {
+	return s == InboundStatusCompleted || s == InboundStatusCancelled
+}
 
 // ---- Outbound Status ---------------------------------------------------
 

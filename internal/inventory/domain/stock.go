@@ -102,10 +102,10 @@ func (b *InventoryBalance) IsExpired() bool {
 // InventoryStatusRecord is a lookup table for inventory status labels.
 // Table: inventory.inv_inventory_statuses
 type InventoryStatusRecord struct {
-	ID          int16  `gorm:"type:smallint;primaryKey"`
-	StatusCode  string `gorm:"type:varchar(30);not null;uniqueIndex"`
-	StatusName  string `gorm:"type:varchar(50);not null"`
-	IsAvailable bool   `gorm:"default:true"`
+	ID          int16     `gorm:"type:smallint;primaryKey"`
+	StatusCode  string    `gorm:"type:varchar(30);not null;uniqueIndex"`
+	StatusName  string    `gorm:"type:varchar(50);not null"`
+	IsAvailable bool      `gorm:"default:true"`
 	CreatedAt   time.Time `gorm:"type:timestamptz;default:now()"`
 }
 

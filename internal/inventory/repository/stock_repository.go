@@ -9,8 +9,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/rifqyar/wms-backend/internal/inventory/domain"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
+	"github.com/rifqyar/wms-backend/internal/inventory/domain"
 	projection_domain "github.com/rifqyar/wms-backend/internal/projection/domain"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
@@ -29,9 +29,9 @@ func (r *stockRepository) db(ctx context.Context) *gorm.DB {
 
 // FindBalance retrieves a specific stock line by its full composite key.
 func (r *stockRepository) FindBalance(
-	ctx context.Context, 
-	tenantID, warehouseID, productID, binLocationID uuid.UUID, 
-	status domain.InventoryStatus, 
+	ctx context.Context,
+	tenantID, warehouseID, productID, binLocationID uuid.UUID,
+	status domain.InventoryStatus,
 	batchNo, serialNo string,
 ) (*domain.InventoryBalance, error) {
 	var balance domain.InventoryBalance
@@ -39,7 +39,7 @@ func (r *stockRepository) FindBalance(
 		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
 			tenantID, warehouseID, productID, binLocationID, status, batchNo, serialNo).
 		First(&balance).Error
-		
+
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound("inventory balance")
 	}
@@ -48,9 +48,9 @@ func (r *stockRepository) FindBalance(
 
 // FindForUpdate acquires a pessimistic row lock using the full composite key.
 func (r *stockRepository) FindForUpdate(
-	ctx context.Context, 
-	tenantID, warehouseID, productID, binLocationID uuid.UUID, 
-	status domain.InventoryStatus, 
+	ctx context.Context,
+	tenantID, warehouseID, productID, binLocationID uuid.UUID,
+	status domain.InventoryStatus,
 	batchNo, serialNo string,
 ) (*domain.InventoryBalance, error) {
 	var balance domain.InventoryBalance
@@ -69,12 +69,12 @@ func (r *stockRepository) FindForUpdate(
 // FindAvailableByProduct returns available stock ordered by the allocation strategy.
 // Uses SKIP LOCKED for concurrency safety during high-throughput allocation.
 func (r *stockRepository) FindAvailableByProduct(
-	ctx context.Context, 
-	tenantID, warehouseID, productID uuid.UUID, 
+	ctx context.Context,
+	tenantID, warehouseID, productID uuid.UUID,
 	strategy domain.InventoryStrategy,
 ) ([]*domain.InventoryBalance, error) {
 	var balances []*domain.InventoryBalance
-	
+
 	q := r.db(ctx).WithContext(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND inventory_status = ? AND qty_available > 0",
@@ -106,12 +106,27 @@ func (r *stockRepository) Update(ctx context.Context, balance *domain.InventoryB
 		Save(balance).Error
 }
 
+func (r *stockRepository) Upsert(ctx context.Context, b *domain.InventoryBalance) error {
+	return r.db(ctx).WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{
+			{Name: "tenant_id"}, {Name: "warehouse_id"}, {Name: "product_id"},
+			{Name: "bin_location_id"}, {Name: "inventory_status"},
+			{Name: "batch_no"}, {Name: "serial_no"},
+		},
+		DoUpdates: clause.Assignments(map[string]interface{}{
+			"qty_on_hand":   gorm.Expr("inv_inventory_balance.qty_on_hand + EXCLUDED.qty_on_hand"),
+			"qty_available": gorm.Expr("inv_inventory_balance.qty_available + EXCLUDED.qty_available"),
+			"updated_at":    clause.Expr{SQL: "now()"},
+		}),
+	}).Create(b).Error
+}
+
 func (r *stockRepository) GetSummary(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (*projection_domain.StockSummary, error) {
 	var summary projection_domain.StockSummary
 	err := r.db(ctx).WithContext(ctx).
 		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID).
 		First(&summary).Error
-		
+
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound("stock summary")
 	}
@@ -144,8 +159,8 @@ func (r *movementRepository) AppendBatch(ctx context.Context, movements []*domai
 }
 
 func (r *movementRepository) FindByProduct(
-	ctx context.Context, 
-	tenantID, warehouseID, productID uuid.UUID, 
+	ctx context.Context,
+	tenantID, warehouseID, productID uuid.UUID,
 	limit, offset int,
 ) ([]*domain.InventoryMovement, int64, error) {
 	var (
@@ -154,21 +169,21 @@ func (r *movementRepository) FindByProduct(
 	)
 	q := r.db(ctx).WithContext(ctx).
 		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID)
-		
+
 	q.Model(&domain.InventoryMovement{}).Count(&total)
 	err := q.Order("created_at DESC").Limit(limit).Offset(offset).Find(&movements).Error
 	return movements, total, err
 }
 
 func (r *movementRepository) FindByReference(
-	ctx context.Context, 
-	tenantID, warehouseID uuid.UUID, 
-	referenceType domain.ReferenceType, 
+	ctx context.Context,
+	tenantID, warehouseID uuid.UUID,
+	referenceType domain.ReferenceType,
 	referenceID uuid.UUID,
 ) ([]*domain.InventoryMovement, error) {
 	var movements []*domain.InventoryMovement
 	err := r.db(ctx).WithContext(ctx).
-		Where("tenant_id = ? AND warehouse_id = ? AND reference_type = ? AND reference_id = ?", 
+		Where("tenant_id = ? AND warehouse_id = ? AND reference_type = ? AND reference_id = ?",
 			tenantID, warehouseID, referenceType, referenceID).
 		Order("created_at ASC").
 		Find(&movements).Error

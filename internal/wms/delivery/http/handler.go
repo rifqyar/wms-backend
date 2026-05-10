@@ -2,8 +2,8 @@
 package http
 
 import (
-	"time"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -20,31 +20,128 @@ import (
 
 // Handler holds all WMS HTTP handlers.
 type Handler struct {
-	getInboundUC    *usecase.GetInboundUseCase
-	createInboundUC *usecase.CreateInboundUseCase
+	getInboundUC      *usecase.GetInboundUseCase
+	getInboundByIDUC  *usecase.GetInboundByIDUseCase
+	createInboundUC   *usecase.CreateInboundUseCase
+	updateInboundUC   *usecase.UpdateInboundUseCase
+	releaseInboundUC  *usecase.ReleaseInboundUseCase
+	cancelInboundUC   *usecase.CancelInboundUseCase
+	putawayUC         *usecase.PutawayUseCase
 }
 
 // NewHandler creates a new WMS Handler.
-func NewHandler(getUC *usecase.GetInboundUseCase, createUC *usecase.CreateInboundUseCase) *Handler {
-	return &Handler{getInboundUC: getUC, createInboundUC: createUC}
+func NewHandler(
+	getUC *usecase.GetInboundUseCase,
+	getByIDUC *usecase.GetInboundByIDUseCase,
+	createUC *usecase.CreateInboundUseCase,
+	updateUC *usecase.UpdateInboundUseCase,
+	releaseUC *usecase.ReleaseInboundUseCase,
+	cancelUC *usecase.CancelInboundUseCase,
+	putawayUC *usecase.PutawayUseCase,
+) *Handler {
+	return &Handler{
+		getInboundUC:     getUC,
+		getInboundByIDUC: getByIDUC,
+		createInboundUC:  createUC,
+		updateInboundUC:  updateUC,
+		releaseInboundUC: releaseUC,
+		cancelInboundUC:  cancelUC,
+		putawayUC:        putawayUC,
+	}
 }
 
-// GetInbound handles GET /api/v1/wms/inbound
-// @Summary      Get Inbounds
+// ---- Inbound Response DTO ------------------------------------------------
+
+// InboundDetailResponse is the API response shape for an inbound detail line.
+type InboundDetailResponse struct {
+	ID              uuid.UUID  `json:"id"`
+	LineNo          int        `json:"line_no"`
+	ProductID       uuid.UUID  `json:"product_id"`
+	ExpectedQty     float64    `json:"expected_qty"`
+	ReceivedQty     float64    `json:"received_qty"`
+	Variance        float64    `json:"variance"`
+	BatchNo         string     `json:"batch_no,omitempty"`
+	SerialNo        string     `json:"serial_no,omitempty"`
+	ExpiryDate      *time.Time `json:"expiry_date,omitempty"`
+}
+
+// InboundResponse is the API response shape for an inbound header.
+type InboundResponse struct {
+	ID            uuid.UUID               `json:"id"`
+	TenantID      uuid.UUID               `json:"tenant_id"`
+	WarehouseID   uuid.UUID               `json:"warehouse_id"`
+	InboundNo     string                  `json:"inbound_no"`
+	InboundType   int16                   `json:"inbound_type"`
+	InboundStatus int16                   `json:"inbound_status"`
+	StatusName    string                  `json:"status_name"`
+	SupplierID    *uuid.UUID              `json:"supplier_id,omitempty"`
+	ArrivalDate   *time.Time              `json:"arrival_date,omitempty"`
+	CreatedBy     *uuid.UUID              `json:"created_by,omitempty"`
+	CreatedAt     time.Time               `json:"created_at"`
+	Details       []InboundDetailResponse `json:"details,omitempty"`
+}
+
+func toInboundResponse(h *domain.InboundHeader) InboundResponse {
+	resp := InboundResponse{
+		ID:            h.ID,
+		TenantID:      h.TenantID,
+		WarehouseID:   h.WarehouseID,
+		InboundNo:     h.InboundNo,
+		InboundType:   int16(h.InboundType),
+		InboundStatus: int16(h.InboundStatus),
+		StatusName:    h.InboundStatus.String(),
+		SupplierID:    h.SupplierID,
+		ArrivalDate:   h.ArrivalDate,
+		CreatedBy:     h.CreatedBy,
+		CreatedAt:     h.CreatedAt,
+	}
+
+	if len(h.Details) > 0 {
+		resp.Details = make([]InboundDetailResponse, len(h.Details))
+		for i, d := range h.Details {
+			resp.Details[i] = InboundDetailResponse{
+				ID:          d.ID,
+				LineNo:      d.LineNo,
+				ProductID:   d.ProductID,
+				ExpectedQty: d.ExpectedQty,
+				ReceivedQty: d.ReceivedQty,
+				Variance:    d.Variance(),
+				BatchNo:     d.BatchNo,
+				SerialNo:    d.SerialNo,
+				ExpiryDate:  d.ExpiryDate,
+			}
+		}
+	}
+
+	return resp
+}
+
+func toInboundListResponse(inbounds []*domain.InboundHeader) []InboundResponse {
+	result := make([]InboundResponse, len(inbounds))
+	for i, h := range inbounds {
+		result[i] = toInboundResponse(h)
+	}
+	return result
+}
+
+// ---- List Inbounds (GET /api/v1/wms/inbounds) ----------------------------
+
+// GetInbounds handles GET /api/v1/wms/inbounds
+// @Summary      List Inbounds
 // @Description  Get a paginated list of inbound shipments.
-// @Tags         WMS
+// @Tags         WMS-Inbound
 // @Accept       json
 // @Produce      json
 // @Param        status  query     int  false  "Inbound Status"
+// @Param        page    query     int  false  "Page"
 // @Param        limit   query     int  false  "Limit"
-// @Param        offset  query     int  false  "Offset"
 // @Success      200     {object}  response.Envelope
 // @Security     BearerAuth
-// @Router       /api/v1/wms/inbound [get]
-func (h *Handler) GetInbound(c *gin.Context) {
+// @Router       /api/v1/wms/inbounds [get]
+func (h *Handler) GetInbounds(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	page := pagination.FromGin(c)
-	
+
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 
@@ -67,34 +164,75 @@ func (h *Handler) GetInbound(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.Paginated(c, "inbound shipments retrieved", out.Inbounds, pagination.NewMeta(page, out.Total))
+	response.Paginated(c, "inbound shipments retrieved", toInboundListResponse(out.Inbounds), pagination.NewMeta(page, out.Total))
 }
 
-// CreateInboundLineRequest represents a single inbound line.
+// ---- Get Inbound By ID (GET /api/v1/wms/inbounds/:id) --------------------
+
+// GetInboundByID handles GET /api/v1/wms/inbounds/:id
+// @Summary      Get Inbound Detail
+// @Description  Get a single inbound shipment with all detail lines.
+// @Tags         WMS-Inbound
+// @Accept       json
+// @Produce      json
+// @Param        id   path      string  true  "Inbound ID"
+// @Success      200  {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/wms/inbounds/{id} [get]
+func (h *Handler) GetInboundByID(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	inboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	out, err := h.getInboundByIDUC.Execute(ctx, usecase.GetInboundByIDInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		InboundID:   inboundID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "inbound shipment retrieved", toInboundResponse(out.Inbound))
+}
+
+// ---- Create Inbound (POST /api/v1/wms/inbounds) --------------------------
+
+// CreateInboundLineRequest represents a single inbound line in a create request.
 type CreateInboundLineRequest struct {
-	ProductID   string     `json:"product_id"   validate:"required,uuid"`
-	ExpectedQty float64    `json:"expected_qty" validate:"required,positive_qty"`
+	ProductID   string  `json:"product_id"   validate:"required,uuid"`
+	ExpectedQty float64 `json:"expected_qty" validate:"required,positive_qty"`
+	BatchNo     string  `json:"batch_no"     validate:"omitempty,lot_serial"`
+	SerialNo    string  `json:"serial_no"    validate:"omitempty,lot_serial"`
 }
 
-// CreateInboundRequest is the POST /wms/inbound request body.
+// CreateInboundRequest is the POST /wms/inbounds request body.
 type CreateInboundRequest struct {
-	SupplierID      *string                    `json:"supplier_id"       validate:"omitempty,uuid"`
-	PurchaseOrderID *string                    `json:"purchase_order_id" validate:"omitempty,uuid"`
+	WarehouseID     uuid.UUID                  `json:"warehouse_id"       validate:"omitempty,uuid"`
+	InboundType     int                        `json:"inbound_type"       validate:"required"`
+	SupplierID      *string                    `json:"supplier_id"        validate:"omitempty,uuid"`
+	PurchaseOrderID *string                    `json:"purchase_order_id"  validate:"omitempty,uuid"`
 	ExpectedDate    *time.Time                 `json:"expected_date"`
-	DockDoorID      *string                    `json:"dock_door_id"      validate:"omitempty,uuid"`
-	Lines           []CreateInboundLineRequest `json:"lines"             validate:"required,min=1,dive"`
+	DockDoorID      *string                    `json:"dock_door_id"       validate:"omitempty,uuid"`
+	Lines           []CreateInboundLineRequest `json:"lines"              validate:"required,min=1,dive"`
 }
 
-// CreateInbound handles POST /api/v1/wms/inbound
+// CreateInbound handles POST /api/v1/wms/inbounds
 // @Summary      Create Inbound
-// @Description  Creates a new inbound shipment.
-// @Tags         WMS
+// @Description  Creates a new inbound shipment in DRAFT status.
+// @Tags         WMS-Inbound
 // @Accept       json
 // @Produce      json
 // @Param        body  body      CreateInboundRequest  true  "Inbound creation data"
 // @Success      201   {object}  response.Envelope
 // @Security     BearerAuth
-// @Router       /api/v1/wms/inbound [post]
+// @Router       /api/v1/wms/inbounds [post]
 func (h *Handler) CreateInbound(c *gin.Context) {
 	var req CreateInboundRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -108,7 +246,6 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
-	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 	userID := uuid.UUID(shared.UserIDFrom(ctx))
 
 	lines := make([]usecase.CreateInboundLineInput, len(req.Lines))
@@ -117,6 +254,8 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 		lines[i] = usecase.CreateInboundLineInput{
 			ProductID:   prodUUID,
 			ExpectedQty: l.ExpectedQty,
+			BatchNo:     l.BatchNo,
+			SerialNo:    l.SerialNo,
 		}
 	}
 
@@ -139,7 +278,8 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 
 	out, err := h.createInboundUC.Execute(ctx, usecase.CreateInboundInput{
 		TenantID:        tenantID,
-		WarehouseID:     warehouseID,
+		WarehouseID:     req.WarehouseID,
+		InboundType:     req.InboundType,
 		SupplierID:      suppPtr,
 		PurchaseOrderID: poPtr,
 		ExpectedDate:    req.ExpectedDate,
@@ -151,21 +291,262 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.Created(c, "inbound shipment created", gin.H{"inbound_id": out.InboundID})
+	response.Created(c, "inbound shipment created", gin.H{
+		"inbound_id": out.InboundID,
+		"inbound_no": out.InboundNo,
+	})
 }
+
+// ---- Update Inbound (PUT /api/v1/wms/inbounds/:id) -----------------------
+
+// UpdateInboundLineRequest represents a line update.
+type UpdateInboundLineRequest struct {
+	ProductID   string  `json:"product_id"   validate:"required,uuid"`
+	ExpectedQty float64 `json:"expected_qty" validate:"required,positive_qty"`
+	BatchNo     string  `json:"batch_no"     validate:"omitempty,lot_serial"`
+	SerialNo    string  `json:"serial_no"    validate:"omitempty,lot_serial"`
+}
+
+// UpdateInboundRequest is the PUT /wms/inbounds/:id request body.
+type UpdateInboundRequest struct {
+	InboundType *int                       `json:"inbound_type" validate:"omitempty"`
+	SupplierID  *string                    `json:"supplier_id"  validate:"omitempty,uuid"`
+	Lines       []UpdateInboundLineRequest `json:"lines"        validate:"omitempty,min=1,dive"`
+}
+
+// UpdateInbound handles PUT /api/v1/wms/inbounds/:id
+// @Summary      Update Inbound
+// @Description  Updates an inbound shipment (only in DRAFT or OPEN status).
+// @Tags         WMS-Inbound
+// @Accept       json
+// @Produce      json
+// @Param        id    path      string               true  "Inbound ID"
+// @Param        body  body      UpdateInboundRequest  true  "Inbound update data"
+// @Success      200   {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/wms/inbounds/{id} [put]
+func (h *Handler) UpdateInbound(c *gin.Context) {
+	inboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	var req UpdateInboundRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	// Map line requests
+	var lines []usecase.UpdateInboundLineInput
+	for _, l := range req.Lines {
+		prodUUID, _ := uuid.Parse(l.ProductID)
+		lines = append(lines, usecase.UpdateInboundLineInput{
+			ProductID:   prodUUID,
+			ExpectedQty: l.ExpectedQty,
+			BatchNo:     l.BatchNo,
+			SerialNo:    l.SerialNo,
+		})
+	}
+
+	out, err := h.updateInboundUC.Execute(ctx, usecase.UpdateInboundInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		InboundID:   inboundID,
+		InboundType: req.InboundType,
+		SupplierID:  req.SupplierID,
+		Lines:       lines,
+		UpdatedBy:   &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "inbound shipment updated", toInboundResponse(out.Inbound))
+}
+
+// ---- Release Inbound (POST /api/v1/wms/inbounds/:id/release) -------------
+
+// ReleaseInbound handles POST /api/v1/wms/inbounds/:id/release
+// @Summary      Release Inbound
+// @Description  Transitions an inbound from DRAFT to OPEN status.
+// @Tags         WMS-Inbound
+// @Accept       json
+// @Produce      json
+// @Param        id  path      string  true  "Inbound ID"
+// @Success      200 {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/wms/inbounds/{id}/release [post]
+func (h *Handler) ReleaseInbound(c *gin.Context) {
+	inboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.releaseInboundUC.Execute(ctx, usecase.ReleaseInboundInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		InboundID:   inboundID,
+		ReleasedBy:  &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "inbound shipment released", gin.H{
+		"inbound_id": out.InboundID,
+		"status":     out.Status,
+	})
+}
+
+// ---- Cancel Inbound (POST /api/v1/wms/inbounds/:id/cancel) ---------------
+
+// CancelInboundRequest is the POST /wms/inbounds/:id/cancel request body.
+type CancelInboundRequest struct {
+	Reason string `json:"reason" validate:"required"`
+}
+
+// CancelInbound handles POST /api/v1/wms/inbounds/:id/cancel
+// @Summary      Cancel Inbound
+// @Description  Cancels an inbound shipment if no goods have been received.
+// @Tags         WMS-Inbound
+// @Accept       json
+// @Produce      json
+// @Param        id    path      string               true  "Inbound ID"
+// @Param        body  body      CancelInboundRequest  true  "Cancellation data"
+// @Success      200   {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/wms/inbounds/{id}/cancel [post]
+func (h *Handler) CancelInbound(c *gin.Context) {
+	inboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	var req CancelInboundRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.cancelInboundUC.Execute(ctx, usecase.CancelInboundInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		InboundID:   inboundID,
+		Reason:      req.Reason,
+		CancelledBy: &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "inbound shipment cancelled", gin.H{
+		"inbound_id": out.InboundID,
+		"status":     out.Status,
+	})
+}
+
+// ---- Putaway (POST /api/v1/wms/putaway) ----------------------------------
+
+func (h *Handler) ExecutePutaway(c *gin.Context) {
+	var req usecase.PutawayInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	// Extract tenant from context via middleware auth
+	tenantID, _ := uuid.Parse(c.GetString("tenant_id"))
+	userID, _ := uuid.Parse(c.GetString("user_id"))
+
+	req.TenantID = tenantID
+	req.ExecutedBy = userID.String()
+
+	err := h.putawayUC.Execute(c.Request.Context(), req)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Created(c, "putaway completed and stock updated", nil)
+}
+
+// ---- Route Registration --------------------------------------------------
 
 // RegisterRoutes attaches WMS routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	wms := rg.Group("/wms")
 	wms.Use(jwtMw, middleware.TenantScope())
 	{
+		// ---- Inbound CRUD (new /inbounds endpoints) ----
+		inbounds := wms.Group("/inbounds")
+		{
+			inbounds.POST("",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.CreateInbound,
+			)
+			inbounds.GET("",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.GetInbounds,
+			)
+			inbounds.GET("/:id",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.GetInboundByID,
+			)
+			inbounds.PUT("/:id",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionUpdate)),
+				h.UpdateInbound,
+			)
+			inbounds.POST("/:id/release",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.ReleaseInbound,
+			)
+			inbounds.POST("/:id/cancel",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.CancelInbound,
+			)
+		}
+
+		// ---- Legacy inbound routes (backward compatibility) ----
 		wms.GET("/inbound",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
-			h.GetInbound,
+			h.GetInbounds,
 		)
 		wms.POST("/inbound",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
 			h.CreateInbound,
+		)
+
+		// ---- Putaway ----
+		wms.POST("/putaway",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+			h.ExecutePutaway,
 		)
 	}
 }

@@ -14,20 +14,23 @@ import (
 type StockRepository interface {
 	// FindBalance retrieves a specific stock line by its full composite key.
 	FindBalance(ctx context.Context, tenantID, warehouseID, productID, binLocationID uuid.UUID, status domain.InventoryStatus, batchNo, serialNo string) (*domain.InventoryBalance, error)
-	
+
 	// FindForUpdate acquires a pessimistic row lock (SELECT FOR UPDATE).
 	FindForUpdate(ctx context.Context, tenantID, warehouseID, productID, binLocationID uuid.UUID, status domain.InventoryStatus, batchNo, serialNo string) (*domain.InventoryBalance, error)
-	
+
 	// FindAvailableByProduct returns available stock records for a product, ordered by strategy.
 	// Uses SKIP LOCKED to avoid blocking concurrent transactions.
 	FindAvailableByProduct(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, strategy domain.InventoryStrategy) ([]*domain.InventoryBalance, error)
-	
+
 	// Save persists a new stock record.
 	Save(ctx context.Context, balance *domain.InventoryBalance) error
-	
+
 	// Update persists changes to a stock record.
 	Update(ctx context.Context, balance *domain.InventoryBalance) error
-	
+
+	// Upsert menambah stok jika belum ada, atau update qty jika PK sudah ada. (Dibutuhkan untuk Putaway)
+	Upsert(ctx context.Context, balance *domain.InventoryBalance) error
+
 	// GetSummary returns the CQRS aggregated balance for a product in a warehouse.
 	GetSummary(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (*projection_domain.StockSummary, error)
 }
@@ -36,13 +39,13 @@ type StockRepository interface {
 type MovementRepository interface {
 	// Append inserts a new movement record. Never updates or deletes.
 	Append(ctx context.Context, movement *domain.InventoryMovement) error
-	
+
 	// AppendBatch inserts multiple movement records atomically.
 	AppendBatch(ctx context.Context, movements []*domain.InventoryMovement) error
-	
+
 	// FindByProduct retrieves movement history for a product.
 	FindByProduct(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, limit, offset int) ([]*domain.InventoryMovement, int64, error)
-	
+
 	// FindByReference retrieves movements linked to a specific document.
 	FindByReference(ctx context.Context, tenantID, warehouseID uuid.UUID, referenceType domain.ReferenceType, referenceID uuid.UUID) ([]*domain.InventoryMovement, error)
 }
@@ -50,12 +53,12 @@ type MovementRepository interface {
 // ReservationRepository defines the persistence contract for Reservations.
 type ReservationRepository interface {
 	Save(ctx context.Context, reservation *domain.InventoryReservation) error
-	
+
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.InventoryReservation, error)
-	
+
 	FindByReference(ctx context.Context, tenantID, warehouseID uuid.UUID, docType domain.SourceDocumentType, docID uuid.UUID) ([]*domain.InventoryReservation, error)
-	
+
 	Delete(ctx context.Context, id uuid.UUID) error
-	
+
 	FetchExpired(ctx context.Context, limit int) ([]*domain.InventoryReservation, error)
 }

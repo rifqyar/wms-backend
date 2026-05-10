@@ -146,8 +146,21 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	inboundRepo := wmsRepo.NewInboundRepository(dbManager.Core())
 	getInboundUC := wmsUC.NewGetInboundUseCase(inboundRepo)
+	getInboundByIDUC := wmsUC.NewGetInboundByIDUseCase(inboundRepo)
 	createInboundUC := wmsUC.NewCreateInboundUseCase(coreTxManager, inboundRepo, log)
-	wmsHandler := wmsHTTP.NewHandler(getInboundUC, createInboundUC)
+	updateInboundUC := wmsUC.NewUpdateInboundUseCase(coreTxManager, inboundRepo, log)
+	releaseInboundUC := wmsUC.NewReleaseInboundUseCase(coreTxManager, inboundRepo, log)
+	cancelInboundUC := wmsUC.NewCancelInboundUseCase(coreTxManager, inboundRepo, log)
+	createPutawayUC := wmsUC.NewPutawayUseCase(inboundRepo, stockRepo, movementRepo, coreTxManager, log)
+	wmsHandler := wmsHTTP.NewHandler(
+		getInboundUC,
+		getInboundByIDUC,
+		createInboundUC,
+		updateInboundUC,
+		releaseInboundUC,
+		cancelInboundUC,
+		createPutawayUC,
+	)
 
 	// ---- Health Checker ------------------------------------------------
 

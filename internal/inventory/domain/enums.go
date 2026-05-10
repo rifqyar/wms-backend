@@ -7,15 +7,15 @@ package domain
 type InventoryStatus int16
 
 const (
-	InventoryStatusAvailable   InventoryStatus = 1
-	InventoryStatusReserved    InventoryStatus = 2
-	InventoryStatusAllocated   InventoryStatus = 3
-	InventoryStatusOnHold      InventoryStatus = 4
-	InventoryStatusDamaged     InventoryStatus = 5
-	InventoryStatusExpired     InventoryStatus = 6
-	InventoryStatusInTransit   InventoryStatus = 7
-	InventoryStatusQCPending   InventoryStatus = 8
-	InventoryStatusBlocked     InventoryStatus = 9
+	InventoryStatusAvailable InventoryStatus = 1
+	InventoryStatusReserved  InventoryStatus = 2
+	InventoryStatusAllocated InventoryStatus = 3
+	InventoryStatusOnHold    InventoryStatus = 4
+	InventoryStatusDamaged   InventoryStatus = 5
+	InventoryStatusExpired   InventoryStatus = 6
+	InventoryStatusInTransit InventoryStatus = 7
+	InventoryStatusQCPending InventoryStatus = 8
+	InventoryStatusBlocked   InventoryStatus = 9
 )
 
 func (s InventoryStatus) String() string {
@@ -52,14 +52,14 @@ func (s InventoryStatus) IsAvailable() bool {
 type MovementType int16
 
 const (
-	MovementTypeInbound      MovementType = 1
-	MovementTypeOutbound     MovementType = 2
-	MovementTypeTransfer     MovementType = 3
-	MovementTypeAdjustment   MovementType = 4
-	MovementTypeReservation  MovementType = 5
-	MovementTypeRelease      MovementType = 6
-	MovementTypeCycleCount   MovementType = 7
-	MovementTypeReplenish    MovementType = 8
+	MovementTypeInbound     MovementType = 1
+	MovementTypeOutbound    MovementType = 2
+	MovementTypeTransfer    MovementType = 3
+	MovementTypeAdjustment  MovementType = 4
+	MovementTypeReservation MovementType = 5
+	MovementTypeRelease     MovementType = 6
+	MovementTypeCycleCount  MovementType = 7
+	MovementTypeReplenish   MovementType = 8
 )
 
 func (m MovementType) String() string {
@@ -97,7 +97,35 @@ const (
 	ReferenceTypeCycleCount    ReferenceType = 5
 	ReferenceTypeReplenishment ReferenceType = 6
 	ReferenceTypeReturnOrder   ReferenceType = 7
+	ReferenceTypeInbound       ReferenceType = 8
+	ReferenceTypeOutbound      ReferenceType = 9
+	ReferenceTypePutaway       ReferenceType = 10
 )
+
+func (m ReferenceType) String() string {
+	switch m {
+	case ReferenceTypeSalesOrder:
+		return "Sales Order"
+	case ReferenceTypePurchaseOrder:
+		return "Purchase Order"
+	case ReferenceTypeTransferOrder:
+		return "Transfer Order"
+	case ReferenceTypeAdjustment:
+		return "Adjustment"
+	case ReferenceTypeCycleCount:
+		return "Cycle Count"
+	case ReferenceTypeReplenishment:
+		return "Replenishment"
+	case ReferenceTypeReturnOrder:
+		return "Return Order"
+	case ReferenceTypeInbound:
+		return "Inbound"
+	case ReferenceTypeOutbound:
+		return "Outbound"
+	default:
+		return "unknown"
+	}
+}
 
 // ---- Adjustment Type ---------------------------------------------------
 
@@ -154,6 +182,21 @@ const (
 	TrackingTypeLot    TrackingType = 3
 )
 
+func (s TrackingType) String() string {
+	switch s {
+	case TrackingTypeNone:
+		return "NONE"
+	case TrackingTypeBatch:
+		return "BATCH"
+	case TrackingTypeSerial:
+		return "SERIAL"
+	case TrackingTypeLot:
+		return "LOT"
+	default:
+		return "UNKNOWN"
+	}
+}
+
 // ---- Inventory Strategy (ms_products.inventory_strategy) ---------------
 
 type InventoryStrategy int16
@@ -163,3 +206,16 @@ const (
 	StrategyFIFO InventoryStrategy = 2 // First In First Out
 	StrategyLIFO InventoryStrategy = 3 // Last In First Out
 )
+
+func (s InventoryStrategy) String() string {
+	switch s {
+	case StrategyFEFO:
+		return "FEFO"
+	case StrategyFIFO:
+		return "FIFO"
+	case StrategyLIFO:
+		return "LIFO"
+	default:
+		return "UNKNOWN"
+	}
+}

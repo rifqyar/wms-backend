@@ -10,35 +10,21 @@ import (
 	shared "github.com/rifqyar/wms-backend/internal/shared/domain"
 )
 
-// SeedProducts generates realistic product categories, products, customers, and suppliers.
 func SeedProducts(tenants map[string]*shared.Tenant) map[string]*domain.Product {
 	db := dbManager.Core()
 
 	db.Exec("CREATE SCHEMA IF NOT EXISTS master;")
-	db.AutoMigrate(
-		&domain.ProductCategory{},
-		&domain.CategoryAttribute{},
-		&domain.Product{},
-		&domain.Customer{},
-		&domain.Supplier{},
-		&domain.Carrier{},
-	)
+	db.AutoMigrate(&domain.ProductCategory{}, &domain.CategoryAttribute{}, &domain.Product{}, &domain.Customer{}, &domain.Supplier{}, &domain.Carrier{})
 
 	// --- Suppliers & Customers ---
-	frozenSupp := createSupplier(db, tenants["FROZEN"].ID, "SUP-FROZEN-01", "Global Cold Catch Ltd")
-	frozenCust := createCustomer(db, tenants["FROZEN"].ID, "CUST-FROZEN-01", "HyperMart Indonesia")
-
-	steelSupp := createSupplier(db, tenants["STEEL"].ID, "SUP-STEEL-01", "Krakatau Raw Materials")
-	steelCust := createCustomer(db, tenants["STEEL"].ID, "CUST-STEEL-01", "Construction Corp Asia")
-
-	_ = frozenSupp
-	_ = frozenCust
-	_ = steelSupp
-	_ = steelCust
+	createSupplier(db, tenants["FROZEN"].ID, "SUP-FROZEN-01", "Global Cold Catch Ltd")
+	createCustomer(db, tenants["FROZEN"].ID, "CUST-FROZEN-01", "HyperMart Indonesia")
+	createSupplier(db, tenants["STEEL"].ID, "SUP-STEEL-01", "Krakatau Raw Materials")
+	createCustomer(db, tenants["STEEL"].ID, "CUST-STEEL-01", "Construction Corp Asia")
 
 	// --- Categories ---
-	catFrozen := createCategory(db, tenants["FROZEN"].ID, "CAT-FROZEN-MEAT", "Frozen Meat")
-	catSteel := createCategory(db, tenants["STEEL"].ID, "CAT-STEEL-BEAM", "Steel Beams")
+	catFrozen := createCategory(db, tenants["FROZEN"].ID, "CAT-FROZEN", "Frozen Foods")
+	catSteel := createCategory(db, tenants["STEEL"].ID, "CAT-STEEL", "Raw Steel")
 
 	// --- Products ---
 
@@ -62,58 +48,49 @@ func SeedProducts(tenants map[string]*shared.Tenant) map[string]*domain.Product 
 	}
 }
 
-func createSupplier(db interface{ Save(value interface{}) *gorm.DB }, tenantID uuid.UUID, code, name string) *domain.Supplier {
-	dbTx := dbManager.Core()
-	s := &domain.Supplier{
-		ID:           uuid.New(),
-		TenantID:     tenantID,
-		SupplierCode: code,
-		SupplierName: name,
-		IsActive:     true,
+func createSupplier(db *gorm.DB, tenantID uuid.UUID, code, name string) *domain.Supplier {
+	var s domain.Supplier
+	if err := db.Where("supplier_code = ? AND tenant_id = ?", code, tenantID).First(&s).Error; err != nil {
+		s = domain.Supplier{ID: uuid.New(), TenantID: tenantID, SupplierCode: code, SupplierName: name, IsActive: true}
+		db.Create(&s)
 	}
-	dbTx.Save(s)
-	return s
+	return &s
 }
 
-func createCustomer(db interface{ Save(value interface{}) *gorm.DB }, tenantID uuid.UUID, code, name string) *domain.Customer {
-	dbTx := dbManager.Core()
-	c := &domain.Customer{
-		ID:           uuid.New(),
-		TenantID:     tenantID,
-		CustomerCode: code,
-		CustomerName: name,
-		IsActive:     true,
+func createCustomer(db *gorm.DB, tenantID uuid.UUID, code, name string) *domain.Customer {
+	var c domain.Customer
+	if err := db.Where("customer_code = ? AND tenant_id = ?", code, tenantID).First(&c).Error; err != nil {
+		c = domain.Customer{ID: uuid.New(), TenantID: tenantID, CustomerCode: code, CustomerName: name, IsActive: true}
+		db.Create(&c)
 	}
-	dbTx.Save(c)
-	return c
+	return &c
 }
 
-func createCategory(db interface{ Save(value interface{}) *gorm.DB }, tenantID uuid.UUID, code, name string) *domain.ProductCategory {
-	dbTx := dbManager.Core()
-	c := &domain.ProductCategory{
-		ID:           uuid.New(),
-		TenantID:     tenantID,
-		CategoryCode: code,
-		CategoryName: name,
+func createCategory(db *gorm.DB, tenantID uuid.UUID, code, name string) *domain.ProductCategory {
+	var c domain.ProductCategory
+	if err := db.Where("category_code = ? AND tenant_id = ?", code, tenantID).First(&c).Error; err != nil {
+		c = domain.ProductCategory{ID: uuid.New(), TenantID: tenantID, CategoryCode: code, CategoryName: name}
+		db.Create(&c)
 	}
-	dbTx.Save(c)
-	return c
+	return &c
 }
 
-func createProduct(db interface{ Save(value interface{}) *gorm.DB }, tenantID, catID uuid.UUID, sku, name, uom string, trackType, invStrategy int16, attrs []byte) *domain.Product {
-	dbTx := dbManager.Core()
-	p := &domain.Product{
-		ID:                uuid.New(),
-		TenantID:          tenantID,
-		CategoryID:        catID,
-		SKUCode:           sku,
-		SKUName:           name,
-		UOM:               uom,
-		TrackingType:      domain.TrackingType(trackType),
-		InventoryStrategy: domain.InventoryStrategy(invStrategy),
-		ProductAttributes: attrs,
-		IsActive:          true,
+func createProduct(db *gorm.DB, tenantID, catID uuid.UUID, sku, name, uom string, trackType, invStrategy int16, attrs []byte) *domain.Product {
+	var p domain.Product
+	if err := db.Where("sku = ? AND tenant_id = ?", sku, tenantID).First(&p).Error; err != nil {
+		p = domain.Product{
+			ID:                uuid.New(),
+			TenantID:          tenantID,
+			CategoryID:        catID,
+			SKUCode:           sku,
+			SKUName:           name,
+			UOM:               uom,
+			TrackingType:      domain.TrackingType(trackType),
+			InventoryStrategy: domain.InventoryStrategy(invStrategy),
+			ProductAttributes: attrs,
+			IsActive:          true,
+		}
+		db.Create(&p)
 	}
-	dbTx.Save(p)
-	return p
+	return &p
 }
