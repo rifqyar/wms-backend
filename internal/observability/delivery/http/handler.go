@@ -1,6 +1,8 @@
 package http
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"time"
 
@@ -71,16 +73,35 @@ func (h *Handler) RetryDLQ(c *gin.Context) {
 		return
 	}
 
-	recordID, _ := uuid.Parse(req.RecordID)
+	dlqID, _ := uuid.Parse(req.RecordID)
+
+	dlqRecord, err := h.outboxRepo.FetchDLQByID(c.Request.Context(), dlqID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(dlqRecord.Payload, &payload); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	outboxIDStr, ok := payload["outbox_id"].(string)
+	if !ok {
+		response.Error(c, fmt.Errorf("outbox_id missing from DLQ payload"))
+		return
+	}
+	outboxID, _ := uuid.Parse(outboxIDStr)
 
 	// First try to retry from failed outbox records
-	if err := h.outboxRepo.RetryFailed(c.Request.Context(), recordID); err != nil {
+	if err := h.outboxRepo.RetryFailed(c.Request.Context(), outboxID); err != nil {
 		response.Error(c, err)
 		return
 	}
 
 	// Also clean up the DLQ entry if it exists
-	_ = h.outboxRepo.DeleteDLQ(c.Request.Context(), recordID)
+	_ = h.outboxRepo.DeleteDLQ(c.Request.Context(), outboxID)
 
 	response.OK(c, "DLQ record re-queued for retry", nil)
 }

@@ -111,6 +111,13 @@ func (r *OutboxRepository) FetchDLQ(ctx context.Context, limit int) ([]obs_domai
 	return records, err
 }
 
+// FetchDLQByID retrieves a specific record from the dead-letter queue.
+func (r *OutboxRepository) FetchDLQByID(ctx context.Context, id uuid.UUID) (*obs_domain.DeadLetterQueue, error) {
+	var record obs_domain.DeadLetterQueue
+	err := r.db.WithContext(ctx).First(&record, "id = ?", id).Error
+	return &record, err
+}
+
 // ---- Heartbeat Operations ----
 
 // UpsertHeartbeat updates or inserts the worker heartbeat record.
@@ -142,9 +149,9 @@ func (r *OutboxRepository) CountPending(ctx context.Context) (int64, error) {
 }
 
 // DeleteDLQ removes a record from the dead-letter queue (after successful retry).
-func (r *OutboxRepository) DeleteDLQ(ctx context.Context, id uuid.UUID) error {
+func (r *OutboxRepository) DeleteDLQ(ctx context.Context, outboxID uuid.UUID) error {
 	return r.db.WithContext(ctx).
-		Where("id = ?", id).
+		Where("payload->>'outbox_id' = ?", outboxID.String()).
 		Delete(&obs_domain.DeadLetterQueue{}).Error
 }
 

@@ -136,7 +136,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	getBalanceUC := invUC.NewGetBalanceUseCase(stockRepo)
 	reserveStockUC := invUC.NewReserveStockUseCase(coreTxManager, stockRepo, reservationRepo, movementRepo, log)
 	availabilityQueryUC := invUC.NewAvailabilityQueryUseCase(dbManager.Core())
-	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC)
+	compensateUC := invUC.NewCompensateMovementUseCase(coreTxManager, stockRepo, movementRepo, log)
+	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC, compensateUC)
 
 	// Inventory workers.
 	projUpdater := invProjection.NewStockSummaryUpdater(dbManager.Core(), log)

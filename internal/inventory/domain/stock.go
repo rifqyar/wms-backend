@@ -91,6 +91,17 @@ func (b *InventoryBalance) Receive(qty float64) {
 	b.UpdatedAt = shared.NowUTC()
 }
 
+// AdjustQty forcibly increments or decrements on-hand and available quantities.
+func (b *InventoryBalance) AdjustQty(qty float64) error {
+	if b.QtyAvailable+qty < 0 {
+		return shared.ErrInsufficientStock
+	}
+	b.QtyOnHand += qty
+	b.QtyAvailable += qty
+	b.UpdatedAt = shared.NowUTC()
+	return nil
+}
+
 // IsExpired returns true if the stock's expiry date has passed.
 func (b *InventoryBalance) IsExpired() bool {
 	if b.ExpiryDate == nil {

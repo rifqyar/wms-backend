@@ -19,14 +19,21 @@ type Handler struct {
 	getBalanceUC        *usecase.GetBalanceUseCase
 	reserveStockUC      *usecase.ReserveStockUseCase
 	availabilityQueryUC *usecase.AvailabilityQueryUseCase
+	compensateUC        *usecase.CompensateMovementUseCase
 }
 
 // NewHandler creates a new Inventory Handler.
-func NewHandler(getUC *usecase.GetBalanceUseCase, reserveUC *usecase.ReserveStockUseCase, availabilityQueryUC *usecase.AvailabilityQueryUseCase) *Handler {
+func NewHandler(
+	getUC *usecase.GetBalanceUseCase,
+	reserveUC *usecase.ReserveStockUseCase,
+	availabilityQueryUC *usecase.AvailabilityQueryUseCase,
+	compensateUC *usecase.CompensateMovementUseCase,
+) *Handler {
 	return &Handler{
 		getBalanceUC:        getUC,
 		reserveStockUC:      reserveUC,
 		availabilityQueryUC: availabilityQueryUC,
+		compensateUC:        compensateUC,
 	}
 }
 
@@ -127,6 +134,45 @@ func (h *Handler) ReserveStock(c *gin.Context) {
 	})
 }
 
+type CompensateRequest struct {
+	ReferenceType int16  `json:"reference_type" validate:"required"`
+	ReferenceID   string `json:"reference_id"   validate:"required,uuid"`
+	Reason        string `json:"reason"         validate:"required"`
+}
+
+func (h *Handler) CompensateMovement(c *gin.Context) {
+	var req CompensateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	refUUID, _ := uuid.Parse(req.ReferenceID)
+
+	err := h.compensateUC.Execute(ctx, usecase.CompensatingMovementInput{
+		TenantID:      tenantID,
+		WarehouseID:   warehouseID,
+		ReferenceType: inv_domain.ReferenceType(req.ReferenceType),
+		ReferenceID:   refUUID,
+		Reason:        req.Reason,
+		UserID:        &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "inventory movement compensated", nil)
+}
+
 // RegisterRoutes attaches Inventory routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	inv := rg.Group("/inventory")
@@ -139,6 +185,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		inv.POST("/reserve",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
 			h.ReserveStock,
+		)
+		inv.POST("/compensate",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
+			h.CompensateMovement,
 		)
 	}
 
