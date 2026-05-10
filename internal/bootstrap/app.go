@@ -132,7 +132,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	getBalanceUC := invUC.NewGetBalanceUseCase(stockRepo)
 	reserveStockUC := invUC.NewReserveStockUseCase(coreTxManager, stockRepo, reservationRepo, movementRepo, log)
-	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC)
+	availabilityQueryUC := invUC.NewAvailabilityQueryUseCase(dbManager.Core())
+	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC)
 
 	// Inventory workers.
 	projUpdater := invProjection.NewStockSummaryUpdater(dbManager.Core(), log)
@@ -142,6 +143,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// Register CQRS Projection handler to Outbox Worker
 	inventoryMovementProj := projection.NewInventoryMovementProjection(dbManager.Core(), log)
 	outboxWorker.RegisterHandler("InventoryMovementCreated", inventoryMovementProj.Handle)
+
+	availabilityProj := projection.NewAvailabilityProjectionUpdater(dbManager.Core(), log)
+	outboxWorker.RegisterHandler("InventoryMovementCreated", availabilityProj.Handle)
 
 	// ---- OMS Module ----------------------------------------------------
 

@@ -315,6 +315,14 @@ func (uc *ConfirmPutawayUseCase) Execute(ctx context.Context, input ConfirmPutaw
 			return err
 		}
 
+		// Update Inbound Status
+		if err := uc.InboundRepo.UpdateStatus(txCtx, input.TenantID, input.WarehouseID, *task.SourceDocumentID, domain.InboundStatusCompleted); err != nil {
+			return err
+		}
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, *task.SourceDocumentID, "Inbound", "InboundCompleted", map[string]any{
+			"inbound_id": *task.SourceDocumentID,
+		})
+
 		// Emit Completed Event
 		return uc.emitOutboxEvent(txCtx, input.TenantID, task.ID, "Task", "PutawayCompleted", map[string]any{
 			"task_id": task.ID, "user_id": input.UserID, "target_bin_id": input.TargetBinID,

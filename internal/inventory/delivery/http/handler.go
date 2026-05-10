@@ -16,13 +16,18 @@ import (
 
 // Handler holds all Inventory HTTP handlers.
 type Handler struct {
-	getBalanceUC   *usecase.GetBalanceUseCase
-	reserveStockUC *usecase.ReserveStockUseCase
+	getBalanceUC        *usecase.GetBalanceUseCase
+	reserveStockUC      *usecase.ReserveStockUseCase
+	availabilityQueryUC *usecase.AvailabilityQueryUseCase
 }
 
 // NewHandler creates a new Inventory Handler.
-func NewHandler(getUC *usecase.GetBalanceUseCase, reserveUC *usecase.ReserveStockUseCase) *Handler {
-	return &Handler{getBalanceUC: getUC, reserveStockUC: reserveUC}
+func NewHandler(getUC *usecase.GetBalanceUseCase, reserveUC *usecase.ReserveStockUseCase, availabilityQueryUC *usecase.AvailabilityQueryUseCase) *Handler {
+	return &Handler{
+		getBalanceUC:        getUC,
+		reserveStockUC:      reserveUC,
+		availabilityQueryUC: availabilityQueryUC,
+	}
 }
 
 // GetBalance handles GET /api/v1/inventory/balance/:product_id
@@ -136,4 +141,56 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			h.ReserveStock,
 		)
 	}
+
+	// ---- Availability API ----
+	avail := rg.Group("/inventory/availability")
+	avail.Use(jwtMw, middleware.TenantScope(), middleware.WarehouseScope(""))
+	{
+		avail.GET("",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.ListAvailability,
+		)
+		avail.GET("/:product_id",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.GetProductAvailability,
+		)
+	}
+}
+
+// ---- List Availability (GET /api/v1/inventory/availability) ----
+
+func (h *Handler) ListAvailability(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	models, err := h.availabilityQueryUC.ListAvailability(ctx, tenantID, warehouseID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "inventory availability retrieved", models)
+}
+
+// ---- Get Product Availability (GET /api/v1/inventory/availability/:product_id) ----
+
+func (h *Handler) GetProductAvailability(c *gin.Context) {
+	productID, err := uuid.Parse(c.Param("product_id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	model, err := h.availabilityQueryUC.GetProductAvailability(ctx, tenantID, warehouseID, productID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "product availability retrieved", model)
 }
