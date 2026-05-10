@@ -96,6 +96,15 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 
 // ---- GET /api/v1/tasks/queue ----
 
+// GetTaskQueue godoc
+// @Summary List tasks in queue
+// @Description Returns priority-sorted pending/assigned tasks for a warehouse.
+// @Tags Tasks
+// @Accept json
+// @Produce json
+// @Param task_type query int false "Filter by Task Type"
+// @Success 200 {object} response.Envelope{data=[]domain.Task}
+// @Router /api/v1/tasks/queue [get]
 func (h *Handler) GetTaskQueue(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
@@ -124,6 +133,16 @@ type AssignTaskRequest struct {
 	UserID string `json:"user_id" binding:"required,uuid"`
 }
 
+// AssignTask godoc
+// @Summary Assign a task to a user
+// @Description Assigns a task to a specified user.
+// @Tags Tasks
+// @Accept json
+// @Produce json
+// @Param id path string true "Task ID"
+// @Param body body AssignTaskRequest true "User ID to assign"
+// @Success 200 {object} response.Envelope
+// @Router /api/v1/tasks/{id}/assign [post]
 func (h *Handler) AssignTask(c *gin.Context) {
 	taskID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -157,6 +176,15 @@ func (h *Handler) AssignTask(c *gin.Context) {
 
 // ---- POST /api/v1/tasks/:id/start ----
 
+// StartTask godoc
+// @Summary Start a task
+// @Description Marks a task as in-progress.
+// @Tags Tasks
+// @Accept json
+// @Produce json
+// @Param id path string true "Task ID"
+// @Success 200 {object} response.Envelope
+// @Router /api/v1/tasks/{id}/start [post]
 func (h *Handler) StartTask(c *gin.Context) {
 	taskID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -184,6 +212,7 @@ func (h *Handler) StartTask(c *gin.Context) {
 
 // ---- POST /api/v1/tasks/:id/complete ----
 
+// CompleteTask is a legacy handler, replaced by CompleteTaskWithLabor in handler_labor.go
 func (h *Handler) CompleteTask(c *gin.Context) {
 	taskID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -216,6 +245,16 @@ type FailTaskRequest struct {
 	Reason string `json:"reason" binding:"required"`
 }
 
+// FailTask godoc
+// @Summary Fail a task
+// @Description Marks a task as failed and logs the reason.
+// @Tags Tasks
+// @Accept json
+// @Produce json
+// @Param id path string true "Task ID"
+// @Param body body FailTaskRequest true "Failure reason"
+// @Success 200 {object} response.Envelope
+// @Router /api/v1/tasks/{id}/fail [post]
 func (h *Handler) FailTask(c *gin.Context) {
 	taskID, err := uuid.Parse(c.Param("id"))
 	if err != nil {

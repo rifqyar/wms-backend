@@ -9,7 +9,15 @@ import (
 	"github.com/rifqyar/wms-backend/pkg/response"
 )
 
-// UpsertWorkerProfile handles POST /api/v1/task/workers
+// UpsertWorkerProfile godoc
+// @Summary Create or update worker profile
+// @Description Upserts a worker's skills, availability, and fatigue limits.
+// @Tags Labor
+// @Accept json
+// @Produce json
+// @Param body body usecase.UpsertWorkerProfileInput true "Worker profile data"
+// @Success 200 {object} response.Envelope
+// @Router /api/v1/tasks/workers [post]
 func (h *Handler) UpsertWorkerProfile(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
@@ -31,7 +39,14 @@ func (h *Handler) UpsertWorkerProfile(c *gin.Context) {
 	response.OK(c, "Worker profile updated", nil)
 }
 
-// TriggerOptimization handles POST /api/v1/task/optimize
+// TriggerOptimization godoc
+// @Summary Manually trigger task optimization
+// @Description Forces a waveless engine optimization cycle for the warehouse.
+// @Tags Tasks
+// @Accept json
+// @Produce json
+// @Success 200 {object} response.Envelope
+// @Router /api/v1/tasks/optimize [post]
 func (h *Handler) TriggerOptimization(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
@@ -50,8 +65,15 @@ func (h *Handler) TriggerOptimization(c *gin.Context) {
 	response.OK(c, "Optimization cycle complete", nil)
 }
 
-// CompleteTaskWithLabor handles POST /api/v1/task/:id/complete
-// This overrides the original complete task to include labor tracking.
+// CompleteTaskWithLabor godoc
+// @Summary Complete task with labor tracking
+// @Description Marks a task as completed and updates worker fatigue/productivity.
+// @Tags Tasks
+// @Accept json
+// @Produce json
+// @Param id path string true "Task ID"
+// @Success 200 {object} response.Envelope
+// @Router /api/v1/tasks/{id}/complete [post]
 func (h *Handler) CompleteTaskWithLabor(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	userID := uuid.UUID(shared.UserIDFrom(ctx))

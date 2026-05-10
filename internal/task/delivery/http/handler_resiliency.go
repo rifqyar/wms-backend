@@ -9,8 +9,15 @@ import (
 	"github.com/rifqyar/wms-backend/pkg/response"
 )
 
-// ScanTimeouts handles POST /api/v1/tasks/maintenance/scan-timeouts
-// Typically this is invoked by a background CRON job or admin trigger.
+// ScanTimeouts godoc
+// @Summary Scan and reset timed-out tasks
+// @Description Identifies tasks that have been assigned or in-progress for too long and resets them to pending.
+// @Tags Maintenance
+// @Accept json
+// @Produce json
+// @Param timeout_minutes query int false "Timeout in minutes (default 30)"
+// @Success 200 {object} response.Envelope
+// @Router /api/v1/tasks/maintenance/scan-timeouts [post]
 func (h *Handler) ScanTimeouts(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 

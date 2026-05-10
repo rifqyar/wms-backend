@@ -45,11 +45,12 @@ A production-ready, multi-tenant SaaS **Warehouse Management System (WMS)** and 
 | **Multi-tenancy** | Tenant-scoped repositories, JWT claims, context propagation |
 | **Strict Identity** | Strict `uuid.UUID` identities replacing generic strings globally |
 | **Event-Driven** | In-process event bus + transactional outbox pattern |
-| **CQRS** | Separate read model (balance projections) from write model |
+| **CQRS Analytics** | High-performance dashboard projections powered by background cron jobs |
 | **Schema-Driven Forms** | JSONB form engine — no hardcoded business forms |
 | **Dynamic Rules** | Configurable allocation, routing, and validation rules |
 | **Workflow Engine** | Data-driven state machine with approval flows |
-| **Task Orchestration** | Picking, putaway, replenishment, cycle count tasks |
+| **Task Orchestration** | SAP EWM-class queue-based routing, interleaving, and congestion avoidance |
+| **Resilience & DLQ** | Automatic error retries, dead-letter queues, and Saga compensation |
 
 ---
 
@@ -304,6 +305,22 @@ Authorization: Bearer <access_token>
 |---|---|---|---|
 | `GET` | `/wms/inbound` | `wms:read` | List inbound shipments |
 | `POST` | `/wms/inbound` | `wms:create` | Create ASN (inbound) |
+
+### Analytics & Reporting (CQRS Projections)
+
+| Method | Endpoint | Permission | Description |
+|---|---|---|---|
+| `GET` | `/analytics/worker-productivity` | `reports:read` | Real-time worker performance metrics |
+| `GET` | `/analytics/bin-heatmap` | `reports:read` | Warehouse traffic / heat scoring |
+| `GET` | `/analytics/abc-analysis` | `reports:read` | Product movement turnover categorization |
+
+### Tasks & Orchestration
+
+| Method | Endpoint | Permission | Description |
+|---|---|---|---|
+| `GET` | `/tasks/queue` | `task:read` | List tasks by dynamic priority |
+| `POST` | `/tasks/{id}/start` | `task:execute` | Claim and start a task |
+| `POST` | `/tasks/{id}/complete` | `task:execute` | Finish a task, immediately triggering AI reprioritization hook |
 
 ### Standard Response Envelope
 

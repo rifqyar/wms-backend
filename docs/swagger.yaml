@@ -1,34 +1,311 @@
 basePath: /
 definitions:
-  http.CreateInboundLineRequest:
+  github_com_rifqyar_wms-backend_internal_projection_domain.BinHeatmap:
     properties:
-      expected_qty:
+      binID:
+        type: string
+      heatScore:
+        description: Computed metric
         type: number
+      lastActivityDate:
+        type: string
+      tenantID:
+        type: string
+      totalPicks:
+        type: integer
+      totalPutaways:
+        type: integer
+      updatedAt:
+        type: string
+      warehouseID:
+        type: string
+    type: object
+  github_com_rifqyar_wms-backend_internal_projection_domain.InventoryAging:
+    properties:
+      calculatedAt:
+        type: string
+      productID:
+        type: string
+      qty0To30Days:
+        type: number
+      qty31To60Days:
+        type: number
+      qty61To90Days:
+        type: number
+      qtyOver90Days:
+        type: number
+      tenantID:
+        type: string
+      warehouseID:
+        type: string
+    type: object
+  github_com_rifqyar_wms-backend_internal_projection_domain.ProductABCAnalysis:
+    properties:
+      calculatedAt:
+        type: string
+      categoryClass:
+        description: A, B, or C
+        type: string
+      movementFrequency:
+        type: integer
+      productID:
+        type: string
+      tenantID:
+        type: string
+      volumeTurnover:
+        type: number
+      warehouseID:
+        type: string
+    type: object
+  github_com_rifqyar_wms-backend_internal_projection_domain.SupplierPerformance:
+    properties:
+      onTimeDeliveries:
+        type: integer
+      qcrejectionRatePct:
+        type: number
+      supplierID:
+        type: string
+      tenantID:
+        type: string
+      totalDeliveries:
+        type: integer
+      totalItemsReceived:
+        type: number
+      totalItemsRejected:
+        type: number
+      updatedAt:
+        type: string
+    type: object
+  github_com_rifqyar_wms-backend_internal_projection_domain.WorkerDailyProductivity:
+    properties:
+      avgTaskDurationSecs:
+        type: number
+      recordDate:
+        type: string
+      tasksCompleted:
+        type: integer
+      tenantID:
+        type: string
+      totalActiveHours:
+        type: number
+      updatedAt:
+        type: string
+      userID:
+        type: string
+      warehouseID:
+        type: string
+    type: object
+  github_com_rifqyar_wms-backend_internal_task_domain.Task:
+    properties:
+      assignedDeviceID:
+        type: string
+      assignedUserID:
+        type: string
+      assignments:
+        items:
+          $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.TaskAssignment'
+        type: array
+      completedAt:
+        type: string
+      createdAt:
+        type: string
+      dynamicPriority:
+        description: Batch 15 AI Priority
+        type: number
+      extensionData:
+        items:
+          type: integer
+        type: array
+      histories:
+        items:
+          $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.TaskHistory'
+        type: array
+      id:
+        type: string
+      priorityLevel:
+        type: integer
+      resourceQueueID:
+        description: Batch 15 Queue
+        type: string
+      retryCount:
+        type: integer
+      sourceBinID:
+        type: string
+      sourceDocumentID:
+        type: string
+      sourceDocumentType:
+        type: integer
+      sourceZoneID:
+        description: Batch 15 Proximity
+        type: string
+      startedAt:
+        type: string
+      targetBinID:
+        type: string
+      targetZoneID:
+        description: Batch 15 Proximity
+        type: string
+      taskStatus:
+        $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.TaskStatus'
+      taskType:
+        $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.TaskType'
+      tenantID:
+        type: string
+      warehouseID:
+        type: string
+    type: object
+  github_com_rifqyar_wms-backend_internal_task_domain.TaskAssignment:
+    properties:
+      acceptedAt:
+        type: string
+      assignedAt:
+        type: string
+      assignedUserID:
+        type: string
+      completedAt:
+        type: string
+      id:
+        type: string
+      taskID:
+        type: string
+    type: object
+  github_com_rifqyar_wms-backend_internal_task_domain.TaskHistory:
+    properties:
+      changedAt:
+        type: string
+      changedBy:
+        type: string
+      id:
+        type: string
+      newStatus:
+        type: integer
+      oldStatus:
+        type: integer
+      remarks:
+        type: string
+      taskID:
+        type: string
+    type: object
+  github_com_rifqyar_wms-backend_internal_task_domain.TaskStatus:
+    enum:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    - 5
+    format: int32
+    type: integer
+    x-enum-varnames:
+    - TaskStatusPending
+    - TaskStatusAssigned
+    - TaskStatusInProgress
+    - TaskStatusCompleted
+    - TaskStatusCancelled
+    - TaskStatusFailed
+  github_com_rifqyar_wms-backend_internal_task_domain.TaskType:
+    enum:
+    - 1
+    - 2
+    - 3
+    - 4
+    - 5
+    - 6
+    - 7
+    - 8
+    - 9
+    - 10
+    format: int32
+    type: integer
+    x-enum-varnames:
+    - TaskTypePicking
+    - TaskTypePutaway
+    - TaskTypeReplenishment
+    - TaskTypeCycleCount
+    - TaskTypePacking
+    - TaskTypeTransfer
+    - TaskTypeLoading
+    - TaskTypeQC
+    - TaskTypeCrossDock
+    - TaskTypeVAS
+  github_com_rifqyar_wms-backend_internal_task_usecase.UpsertWorkerProfileInput:
+    properties:
+      max_concurrent_tasks:
+        type: integer
+      skills_bitmap:
+        type: integer
+      tenantID:
+        type: string
+      user_id:
+        type: string
+      warehouseID:
+        type: string
+      zone_id:
+        type: string
+    type: object
+  github_com_rifqyar_wms-backend_pkg_response.Envelope:
+    properties:
+      data: {}
+      errors: {}
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+      trace_id:
+        type: string
+    type: object
+  internal_iam_delivery_http.LoginRequest:
+    properties:
+      email:
+        type: string
+      password:
+        minLength: 8
+        type: string
+      tenant_id:
+        type: string
+    required:
+    - email
+    - password
+    - tenant_id
+    type: object
+  internal_iam_delivery_http.LogoutRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
+    type: object
+  internal_iam_delivery_http.RefreshRequest:
+    properties:
+      refresh_token:
+        type: string
+      tenant_id:
+        type: string
+    required:
+    - refresh_token
+    - tenant_id
+    type: object
+  internal_inventory_delivery_http.ReserveStockRequest:
+    properties:
       product_id:
         type: string
+      quantity:
+        type: number
+      reference_id:
+        type: string
+      reference_type:
+        type: integer
+      strategy:
+        type: integer
     required:
-    - expected_qty
     - product_id
+    - quantity
+    - reference_id
+    - reference_type
+    - strategy
     type: object
-  http.CreateInboundRequest:
-    properties:
-      dock_door_id:
-        type: string
-      expected_date:
-        type: string
-      lines:
-        items:
-          $ref: '#/definitions/http.CreateInboundLineRequest'
-        minItems: 1
-        type: array
-      purchase_order_id:
-        type: string
-      supplier_id:
-        type: string
-    required:
-    - lines
-    type: object
-  http.CreateOrderLineRequest:
+  internal_oms_delivery_http.CreateOrderLineRequest:
     properties:
       discount:
         minimum: 0
@@ -48,13 +325,13 @@ definitions:
     - quantity
     - unit_price
     type: object
-  http.CreateOrderRequest:
+  internal_oms_delivery_http.CreateOrderRequest:
     properties:
       customer_id:
         type: string
       lines:
         items:
-          $ref: '#/definitions/http.CreateOrderLineRequest'
+          $ref: '#/definitions/internal_oms_delivery_http.CreateOrderLineRequest'
         minItems: 1
         type: array
       requested_ship_date:
@@ -65,66 +342,88 @@ definitions:
     - customer_id
     - lines
     type: object
-  http.LoginRequest:
+  internal_task_delivery_http.AssignTaskRequest:
     properties:
-      email:
-        type: string
-      password:
-        minLength: 8
-        type: string
-      tenant_id:
+      user_id:
         type: string
     required:
-    - email
-    - password
-    - tenant_id
+    - user_id
     type: object
-  http.LogoutRequest:
+  internal_task_delivery_http.FailTaskRequest:
     properties:
-      refresh_token:
+      reason:
         type: string
     required:
-    - refresh_token
+    - reason
     type: object
-  http.RefreshRequest:
+  internal_wms_delivery_http.CancelInboundRequest:
     properties:
-      refresh_token:
-        type: string
-      tenant_id:
+      reason:
         type: string
     required:
-    - refresh_token
-    - tenant_id
+    - reason
     type: object
-  http.ReserveStockRequest:
+  internal_wms_delivery_http.CreateInboundLineRequest:
     properties:
+      batch_no:
+        type: string
+      expected_qty:
+        type: number
       product_id:
         type: string
-      quantity:
-        type: number
-      reference_id:
+      serial_no:
         type: string
-      reference_type:
-        type: integer
-      strategy:
-        type: integer
     required:
+    - expected_qty
     - product_id
-    - quantity
-    - reference_id
-    - reference_type
-    - strategy
     type: object
-  response.Envelope:
+  internal_wms_delivery_http.CreateInboundRequest:
     properties:
-      data: {}
-      errors: {}
-      message:
+      dock_door_id:
         type: string
-      meta: {}
-      success:
-        type: boolean
-      trace_id:
+      expected_date:
+        type: string
+      inbound_type:
+        type: integer
+      lines:
+        items:
+          $ref: '#/definitions/internal_wms_delivery_http.CreateInboundLineRequest'
+        minItems: 1
+        type: array
+      purchase_order_id:
+        type: string
+      supplier_id:
+        type: string
+      warehouse_id:
+        type: string
+    required:
+    - inbound_type
+    - lines
+    type: object
+  internal_wms_delivery_http.UpdateInboundLineRequest:
+    properties:
+      batch_no:
+        type: string
+      expected_qty:
+        type: number
+      product_id:
+        type: string
+      serial_no:
+        type: string
+    required:
+    - expected_qty
+    - product_id
+    type: object
+  internal_wms_delivery_http.UpdateInboundRequest:
+    properties:
+      inbound_type:
+        type: integer
+      lines:
+        items:
+          $ref: '#/definitions/internal_wms_delivery_http.UpdateInboundLineRequest'
+        minItems: 1
+        type: array
+      supplier_id:
         type: string
     type: object
 host: localhost:8080
@@ -141,6 +440,134 @@ info:
   title: WMS/OMS Backend API
   version: "1.0"
 paths:
+  /api/v1/analytics/abc-analysis:
+    get:
+      description: Returns SKUs categorized by their movement frequency (A, B, or
+        C).
+      parameters:
+      - description: Result limit (default 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.ProductABCAnalysis'
+                  type: array
+              type: object
+      summary: Get SKU ABC analysis
+      tags:
+      - Analytics
+  /api/v1/analytics/bin-heatmap:
+    get:
+      description: Returns high-traffic bin locations ordered by heat score.
+      parameters:
+      - description: Result limit (default 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.BinHeatmap'
+                  type: array
+              type: object
+      summary: Get warehouse bin heatmap
+      tags:
+      - Analytics
+  /api/v1/analytics/inventory-aging:
+    get:
+      description: Returns stock quantities categorized into temporal buckets (30/60/90+
+        days).
+      parameters:
+      - description: Result limit (default 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.InventoryAging'
+                  type: array
+              type: object
+      summary: Get inventory aging report
+      tags:
+      - Analytics
+  /api/v1/analytics/supplier-performance:
+    get:
+      description: Returns on-time delivery rates and QC rejection percentages per
+        supplier.
+      parameters:
+      - description: Result limit (default 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.SupplierPerformance'
+                  type: array
+              type: object
+      summary: Get supplier performance KPIs
+      tags:
+      - Analytics
+  /api/v1/analytics/worker-productivity:
+    get:
+      description: Returns daily task completion counts and hours active for workers.
+      parameters:
+      - description: Result limit (default 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.WorkerDailyProductivity'
+                  type: array
+              type: object
+      summary: Get real-time worker productivity
+      tags:
+      - Analytics
   /api/v1/iam/login:
     post:
       consumes:
@@ -152,14 +579,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/http.LoginRequest'
+          $ref: '#/definitions/internal_iam_delivery_http.LoginRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Envelope'
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
       summary: User login
       tags:
       - IAM
@@ -174,7 +601,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/http.LogoutRequest'
+          $ref: '#/definitions/internal_iam_delivery_http.LogoutRequest'
       produces:
       - application/json
       responses:
@@ -183,21 +610,6 @@ paths:
       security:
       - BearerAuth: []
       summary: User logout
-      tags:
-      - IAM
-  /api/v1/iam/me:
-    get:
-      description: Returns the current user's JWT claims/principal
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.Envelope'
-      security:
-      - BearerAuth: []
-      summary: Verify Session
       tags:
       - IAM
   /api/v1/iam/refresh:
@@ -211,14 +623,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/http.RefreshRequest'
+          $ref: '#/definitions/internal_iam_delivery_http.RefreshRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Envelope'
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
       summary: Refresh Access Token
       tags:
       - IAM
@@ -239,7 +651,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Envelope'
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
       security:
       - BearerAuth: []
       summary: Get Stock Balance
@@ -256,14 +668,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/http.ReserveStockRequest'
+          $ref: '#/definitions/internal_inventory_delivery_http.ReserveStockRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Envelope'
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
       security:
       - BearerAuth: []
       summary: Reserve Stock
@@ -293,7 +705,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Envelope'
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
       security:
       - BearerAuth: []
       summary: Get Orders
@@ -309,20 +721,201 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/http.CreateOrderRequest'
+          $ref: '#/definitions/internal_oms_delivery_http.CreateOrderRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/response.Envelope'
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
       security:
       - BearerAuth: []
       summary: Create Sales Order
       tags:
       - OMS
-  /api/v1/wms/inbound:
+  /api/v1/tasks/{id}/assign:
+    post:
+      consumes:
+      - application/json
+      description: Assigns a task to a specified user.
+      parameters:
+      - description: Task ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User ID to assign
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_task_delivery_http.AssignTaskRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      summary: Assign a task to a user
+      tags:
+      - Tasks
+  /api/v1/tasks/{id}/complete:
+    post:
+      consumes:
+      - application/json
+      description: Marks a task as completed and updates worker fatigue/productivity.
+      parameters:
+      - description: Task ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      summary: Complete task with labor tracking
+      tags:
+      - Tasks
+  /api/v1/tasks/{id}/fail:
+    post:
+      consumes:
+      - application/json
+      description: Marks a task as failed and logs the reason.
+      parameters:
+      - description: Task ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Failure reason
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_task_delivery_http.FailTaskRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      summary: Fail a task
+      tags:
+      - Tasks
+  /api/v1/tasks/{id}/start:
+    post:
+      consumes:
+      - application/json
+      description: Marks a task as in-progress.
+      parameters:
+      - description: Task ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      summary: Start a task
+      tags:
+      - Tasks
+  /api/v1/tasks/maintenance/scan-timeouts:
+    post:
+      consumes:
+      - application/json
+      description: Identifies tasks that have been assigned or in-progress for too
+        long and resets them to pending.
+      parameters:
+      - description: Timeout in minutes (default 30)
+        in: query
+        name: timeout_minutes
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      summary: Scan and reset timed-out tasks
+      tags:
+      - Maintenance
+  /api/v1/tasks/optimize:
+    post:
+      consumes:
+      - application/json
+      description: Forces a waveless engine optimization cycle for the warehouse.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      summary: Manually trigger task optimization
+      tags:
+      - Tasks
+  /api/v1/tasks/queue:
+    get:
+      consumes:
+      - application/json
+      description: Returns priority-sorted pending/assigned tasks for a warehouse.
+      parameters:
+      - description: Filter by Task Type
+        in: query
+        name: task_type
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.Task'
+                  type: array
+              type: object
+      summary: List tasks in queue
+      tags:
+      - Tasks
+  /api/v1/tasks/workers:
+    post:
+      consumes:
+      - application/json
+      description: Upserts a worker's skills, availability, and fatigue limits.
+      parameters:
+      - description: Worker profile data
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_rifqyar_wms-backend_internal_task_usecase.UpsertWorkerProfileInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      summary: Create or update worker profile
+      tags:
+      - Labor
+  /api/v1/wms/inbounds:
     get:
       consumes:
       - application/json
@@ -332,13 +925,13 @@ paths:
         in: query
         name: status
         type: integer
+      - description: Page
+        in: query
+        name: page
+        type: integer
       - description: Limit
         in: query
         name: limit
-        type: integer
-      - description: Offset
-        in: query
-        name: offset
         type: integer
       produces:
       - application/json
@@ -346,35 +939,138 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Envelope'
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
       security:
       - BearerAuth: []
-      summary: Get Inbounds
+      summary: List Inbounds
       tags:
-      - WMS
+      - WMS-Inbound
     post:
       consumes:
       - application/json
-      description: Creates a new inbound shipment.
+      description: Creates a new inbound shipment in DRAFT status.
       parameters:
       - description: Inbound creation data
         in: body
         name: body
         required: true
         schema:
-          $ref: '#/definitions/http.CreateInboundRequest'
+          $ref: '#/definitions/internal_wms_delivery_http.CreateInboundRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/response.Envelope'
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
       security:
       - BearerAuth: []
       summary: Create Inbound
       tags:
-      - WMS
+      - WMS-Inbound
+  /api/v1/wms/inbounds/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Get a single inbound shipment with all detail lines.
+      parameters:
+      - description: Inbound ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get Inbound Detail
+      tags:
+      - WMS-Inbound
+    put:
+      consumes:
+      - application/json
+      description: Updates an inbound shipment (only in DRAFT or OPEN status).
+      parameters:
+      - description: Inbound ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Inbound update data
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_wms_delivery_http.UpdateInboundRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Update Inbound
+      tags:
+      - WMS-Inbound
+  /api/v1/wms/inbounds/{id}/cancel:
+    post:
+      consumes:
+      - application/json
+      description: Cancels an inbound shipment if no goods have been received.
+      parameters:
+      - description: Inbound ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cancellation data
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_wms_delivery_http.CancelInboundRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Cancel Inbound
+      tags:
+      - WMS-Inbound
+  /api/v1/wms/inbounds/{id}/release:
+    post:
+      consumes:
+      - application/json
+      description: Transitions an inbound from DRAFT to OPEN status.
+      parameters:
+      - description: Inbound ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Release Inbound
+      tags:
+      - WMS-Inbound
 securityDefinitions:
   BearerAuth:
     in: header

@@ -24,6 +24,221 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/api/v1/analytics/abc-analysis": {
+            "get": {
+                "description": "Returns SKUs categorized by their movement frequency (A, B, or C).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Get SKU ABC analysis",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Result limit (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.ProductABCAnalysis"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/analytics/bin-heatmap": {
+            "get": {
+                "description": "Returns high-traffic bin locations ordered by heat score.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Get warehouse bin heatmap",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Result limit (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.BinHeatmap"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/analytics/inventory-aging": {
+            "get": {
+                "description": "Returns stock quantities categorized into temporal buckets (30/60/90+ days).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Get inventory aging report",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Result limit (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.InventoryAging"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/analytics/supplier-performance": {
+            "get": {
+                "description": "Returns on-time delivery rates and QC rejection percentages per supplier.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Get supplier performance KPIs",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Result limit (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.SupplierPerformance"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/analytics/worker-productivity": {
+            "get": {
+                "description": "Returns daily task completion counts and hours active for workers.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Get real-time worker productivity",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Result limit (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_projection_domain.WorkerDailyProductivity"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/iam/login": {
             "post": {
                 "description": "Authenticates a user and returns an access + refresh token pair.",
@@ -44,7 +259,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.LoginRequest"
+                            "$ref": "#/definitions/internal_iam_delivery_http.LoginRequest"
                         }
                     }
                 ],
@@ -52,7 +267,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Envelope"
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
                         }
                     }
                 }
@@ -60,6 +275,11 @@ const docTemplate = `{
         },
         "/api/v1/iam/logout": {
             "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "description": "Revokes user session. Requires auth token.",
                 "consumes": [
                     "application/json"
@@ -78,7 +298,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.LogoutRequest"
+                            "$ref": "#/definitions/internal_iam_delivery_http.LogoutRequest"
                         }
                     }
                 ],
@@ -86,37 +306,7 @@ const docTemplate = `{
                     "204": {
                         "description": "No Content"
                     }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ]
-            }
-        },
-        "/api/v1/iam/me": {
-            "get": {
-                "description": "Returns the current user's JWT claims/principal",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "IAM"
-                ],
-                "summary": "Verify Session",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ]
+                }
             }
         },
         "/api/v1/iam/refresh": {
@@ -139,7 +329,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.RefreshRequest"
+                            "$ref": "#/definitions/internal_iam_delivery_http.RefreshRequest"
                         }
                     }
                 ],
@@ -147,7 +337,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Envelope"
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
                         }
                     }
                 }
@@ -155,6 +345,11 @@ const docTemplate = `{
         },
         "/api/v1/inventory/balance/{product_id}": {
             "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "description": "Get aggregated stock balance for a product in the current warehouse.",
                 "consumes": [
                     "application/json"
@@ -179,19 +374,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Envelope"
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ]
+                }
             }
         },
         "/api/v1/inventory/reserve": {
             "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "description": "Reserves physical stock for a specific reference document.",
                 "consumes": [
                     "application/json"
@@ -210,7 +405,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.ReserveStockRequest"
+                            "$ref": "#/definitions/internal_inventory_delivery_http.ReserveStockRequest"
                         }
                     }
                 ],
@@ -218,19 +413,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Envelope"
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ]
+                }
             }
         },
         "/api/v1/oms/orders": {
             "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "description": "Get a paginated list of sales orders.",
                 "consumes": [
                     "application/json"
@@ -266,17 +461,17 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Envelope"
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
                         }
                     }
-                },
+                }
+            },
+            "post": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ]
-            },
-            "post": {
+                ],
                 "description": "Creates a new sales order.",
                 "consumes": [
                     "application/json"
@@ -295,7 +490,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.CreateOrderRequest"
+                            "$ref": "#/definitions/internal_oms_delivery_http.CreateOrderRequest"
                         }
                     }
                 ],
@@ -303,19 +498,299 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/response.Envelope"
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
                         }
                     }
-                },
+                }
+            }
+        },
+        "/api/v1/tasks/maintenance/scan-timeouts": {
+            "post": {
+                "description": "Identifies tasks that have been assigned or in-progress for too long and resets them to pending.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Maintenance"
+                ],
+                "summary": "Scan and reset timed-out tasks",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Timeout in minutes (default 30)",
+                        "name": "timeout_minutes",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/tasks/optimize": {
+            "post": {
+                "description": "Forces a waveless engine optimization cycle for the warehouse.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tasks"
+                ],
+                "summary": "Manually trigger task optimization",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/tasks/queue": {
+            "get": {
+                "description": "Returns priority-sorted pending/assigned tasks for a warehouse.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tasks"
+                ],
+                "summary": "List tasks in queue",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Filter by Task Type",
+                        "name": "task_type",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.Task"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/tasks/workers": {
+            "post": {
+                "description": "Upserts a worker's skills, availability, and fatigue limits.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Labor"
+                ],
+                "summary": "Create or update worker profile",
+                "parameters": [
+                    {
+                        "description": "Worker profile data",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_task_usecase.UpsertWorkerProfileInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/tasks/{id}/assign": {
+            "post": {
+                "description": "Assigns a task to a specified user.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tasks"
+                ],
+                "summary": "Assign a task to a user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Task ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "User ID to assign",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_task_delivery_http.AssignTaskRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/tasks/{id}/complete": {
+            "post": {
+                "description": "Marks a task as completed and updates worker fatigue/productivity.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tasks"
+                ],
+                "summary": "Complete task with labor tracking",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Task ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/tasks/{id}/fail": {
+            "post": {
+                "description": "Marks a task as failed and logs the reason.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tasks"
+                ],
+                "summary": "Fail a task",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Task ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Failure reason",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_task_delivery_http.FailTaskRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/tasks/{id}/start": {
+            "post": {
+                "description": "Marks a task as in-progress.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tasks"
+                ],
+                "summary": "Start a task",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Task ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/wms/inbounds": {
+            "get": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ]
-            }
-        },
-        "/api/v1/wms/inbound": {
-            "get": {
+                ],
                 "description": "Get a paginated list of inbound shipments.",
                 "consumes": [
                     "application/json"
@@ -324,9 +799,9 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "WMS"
+                    "WMS-Inbound"
                 ],
-                "summary": "Get Inbounds",
+                "summary": "List Inbounds",
                 "parameters": [
                     {
                         "type": "integer",
@@ -336,14 +811,14 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Limit",
-                        "name": "limit",
+                        "description": "Page",
+                        "name": "page",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Offset",
-                        "name": "offset",
+                        "description": "Limit",
+                        "name": "limit",
                         "in": "query"
                     }
                 ],
@@ -351,18 +826,18 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Envelope"
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
                         }
                     }
-                },
+                }
+            },
+            "post": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ]
-            },
-            "post": {
-                "description": "Creates a new inbound shipment.",
+                ],
+                "description": "Creates a new inbound shipment in DRAFT status.",
                 "consumes": [
                     "application/json"
                 ],
@@ -370,7 +845,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "WMS"
+                    "WMS-Inbound"
                 ],
                 "summary": "Create Inbound",
                 "parameters": [
@@ -380,7 +855,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.CreateInboundRequest"
+                            "$ref": "#/definitions/internal_wms_delivery_http.CreateInboundRequest"
                         }
                     }
                 ],
@@ -388,62 +863,620 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/response.Envelope"
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
                         }
                     }
-                },
+                }
+            }
+        },
+        "/api/v1/wms/inbounds/{id}": {
+            "get": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ]
+                ],
+                "description": "Get a single inbound shipment with all detail lines.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "WMS-Inbound"
+                ],
+                "summary": "Get Inbound Detail",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Inbound ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Updates an inbound shipment (only in DRAFT or OPEN status).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "WMS-Inbound"
+                ],
+                "summary": "Update Inbound",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Inbound ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Inbound update data",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_wms_delivery_http.UpdateInboundRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/wms/inbounds/{id}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Cancels an inbound shipment if no goods have been received.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "WMS-Inbound"
+                ],
+                "summary": "Cancel Inbound",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Inbound ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Cancellation data",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_wms_delivery_http.CancelInboundRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/wms/inbounds/{id}/release": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Transitions an inbound from DRAFT to OPEN status.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "WMS-Inbound"
+                ],
+                "summary": "Release Inbound",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Inbound ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
             }
         }
     },
     "definitions": {
-        "http.CreateInboundLineRequest": {
+        "github_com_rifqyar_wms-backend_internal_projection_domain.BinHeatmap": {
             "type": "object",
-            "required": [
-                "expected_qty",
-                "product_id"
-            ],
             "properties": {
-                "expected_qty": {
+                "binID": {
+                    "type": "string"
+                },
+                "heatScore": {
+                    "description": "Computed metric",
                     "type": "number"
                 },
-                "product_id": {
+                "lastActivityDate": {
+                    "type": "string"
+                },
+                "tenantID": {
+                    "type": "string"
+                },
+                "totalPicks": {
+                    "type": "integer"
+                },
+                "totalPutaways": {
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "warehouseID": {
                     "type": "string"
                 }
             }
         },
-        "http.CreateInboundRequest": {
+        "github_com_rifqyar_wms-backend_internal_projection_domain.InventoryAging": {
             "type": "object",
-            "required": [
-                "lines"
-            ],
             "properties": {
-                "dock_door_id": {
+                "calculatedAt": {
                     "type": "string"
                 },
-                "expected_date": {
+                "productID": {
                     "type": "string"
                 },
-                "lines": {
+                "qty0To30Days": {
+                    "type": "number"
+                },
+                "qty31To60Days": {
+                    "type": "number"
+                },
+                "qty61To90Days": {
+                    "type": "number"
+                },
+                "qtyOver90Days": {
+                    "type": "number"
+                },
+                "tenantID": {
+                    "type": "string"
+                },
+                "warehouseID": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_rifqyar_wms-backend_internal_projection_domain.ProductABCAnalysis": {
+            "type": "object",
+            "properties": {
+                "calculatedAt": {
+                    "type": "string"
+                },
+                "categoryClass": {
+                    "description": "A, B, or C",
+                    "type": "string"
+                },
+                "movementFrequency": {
+                    "type": "integer"
+                },
+                "productID": {
+                    "type": "string"
+                },
+                "tenantID": {
+                    "type": "string"
+                },
+                "volumeTurnover": {
+                    "type": "number"
+                },
+                "warehouseID": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_rifqyar_wms-backend_internal_projection_domain.SupplierPerformance": {
+            "type": "object",
+            "properties": {
+                "onTimeDeliveries": {
+                    "type": "integer"
+                },
+                "qcrejectionRatePct": {
+                    "type": "number"
+                },
+                "supplierID": {
+                    "type": "string"
+                },
+                "tenantID": {
+                    "type": "string"
+                },
+                "totalDeliveries": {
+                    "type": "integer"
+                },
+                "totalItemsReceived": {
+                    "type": "number"
+                },
+                "totalItemsRejected": {
+                    "type": "number"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_rifqyar_wms-backend_internal_projection_domain.WorkerDailyProductivity": {
+            "type": "object",
+            "properties": {
+                "avgTaskDurationSecs": {
+                    "type": "number"
+                },
+                "recordDate": {
+                    "type": "string"
+                },
+                "tasksCompleted": {
+                    "type": "integer"
+                },
+                "tenantID": {
+                    "type": "string"
+                },
+                "totalActiveHours": {
+                    "type": "number"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "userID": {
+                    "type": "string"
+                },
+                "warehouseID": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_rifqyar_wms-backend_internal_task_domain.Task": {
+            "type": "object",
+            "properties": {
+                "assignedDeviceID": {
+                    "type": "string"
+                },
+                "assignedUserID": {
+                    "type": "string"
+                },
+                "assignments": {
                     "type": "array",
-                    "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/http.CreateInboundLineRequest"
+                        "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.TaskAssignment"
                     }
                 },
-                "purchase_order_id": {
+                "completedAt": {
                     "type": "string"
                 },
-                "supplier_id": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "dynamicPriority": {
+                    "description": "Batch 15 AI Priority",
+                    "type": "number"
+                },
+                "extensionData": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "histories": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.TaskHistory"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "priorityLevel": {
+                    "type": "integer"
+                },
+                "resourceQueueID": {
+                    "description": "Batch 15 Queue",
+                    "type": "string"
+                },
+                "retryCount": {
+                    "type": "integer"
+                },
+                "sourceBinID": {
+                    "type": "string"
+                },
+                "sourceDocumentID": {
+                    "type": "string"
+                },
+                "sourceDocumentType": {
+                    "type": "integer"
+                },
+                "sourceZoneID": {
+                    "description": "Batch 15 Proximity",
+                    "type": "string"
+                },
+                "startedAt": {
+                    "type": "string"
+                },
+                "targetBinID": {
+                    "type": "string"
+                },
+                "targetZoneID": {
+                    "description": "Batch 15 Proximity",
+                    "type": "string"
+                },
+                "taskStatus": {
+                    "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.TaskStatus"
+                },
+                "taskType": {
+                    "$ref": "#/definitions/github_com_rifqyar_wms-backend_internal_task_domain.TaskType"
+                },
+                "tenantID": {
+                    "type": "string"
+                },
+                "warehouseID": {
                     "type": "string"
                 }
             }
         },
-        "http.CreateOrderLineRequest": {
+        "github_com_rifqyar_wms-backend_internal_task_domain.TaskAssignment": {
+            "type": "object",
+            "properties": {
+                "acceptedAt": {
+                    "type": "string"
+                },
+                "assignedAt": {
+                    "type": "string"
+                },
+                "assignedUserID": {
+                    "type": "string"
+                },
+                "completedAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "taskID": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_rifqyar_wms-backend_internal_task_domain.TaskHistory": {
+            "type": "object",
+            "properties": {
+                "changedAt": {
+                    "type": "string"
+                },
+                "changedBy": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "newStatus": {
+                    "type": "integer"
+                },
+                "oldStatus": {
+                    "type": "integer"
+                },
+                "remarks": {
+                    "type": "string"
+                },
+                "taskID": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_rifqyar_wms-backend_internal_task_domain.TaskStatus": {
+            "type": "integer",
+            "format": "int32",
+            "enum": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5
+            ],
+            "x-enum-varnames": [
+                "TaskStatusPending",
+                "TaskStatusAssigned",
+                "TaskStatusInProgress",
+                "TaskStatusCompleted",
+                "TaskStatusCancelled",
+                "TaskStatusFailed"
+            ]
+        },
+        "github_com_rifqyar_wms-backend_internal_task_domain.TaskType": {
+            "type": "integer",
+            "format": "int32",
+            "enum": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+            ],
+            "x-enum-varnames": [
+                "TaskTypePicking",
+                "TaskTypePutaway",
+                "TaskTypeReplenishment",
+                "TaskTypeCycleCount",
+                "TaskTypePacking",
+                "TaskTypeTransfer",
+                "TaskTypeLoading",
+                "TaskTypeQC",
+                "TaskTypeCrossDock",
+                "TaskTypeVAS"
+            ]
+        },
+        "github_com_rifqyar_wms-backend_internal_task_usecase.UpsertWorkerProfileInput": {
+            "type": "object",
+            "properties": {
+                "max_concurrent_tasks": {
+                    "type": "integer"
+                },
+                "skills_bitmap": {
+                    "type": "integer"
+                },
+                "tenantID": {
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "string"
+                },
+                "warehouseID": {
+                    "type": "string"
+                },
+                "zone_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_rifqyar_wms-backend_pkg_response.Envelope": {
+            "type": "object",
+            "properties": {
+                "data": {},
+                "errors": {},
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                },
+                "trace_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_iam_delivery_http.LoginRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "password",
+                "tenant_id"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string",
+                    "minLength": 8
+                },
+                "tenant_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_iam_delivery_http.LogoutRequest": {
+            "type": "object",
+            "required": [
+                "refresh_token"
+            ],
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_iam_delivery_http.RefreshRequest": {
+            "type": "object",
+            "required": [
+                "refresh_token",
+                "tenant_id"
+            ],
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_inventory_delivery_http.ReserveStockRequest": {
+            "type": "object",
+            "required": [
+                "product_id",
+                "quantity",
+                "reference_id",
+                "reference_type",
+                "strategy"
+            ],
+            "properties": {
+                "product_id": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "number"
+                },
+                "reference_id": {
+                    "type": "string"
+                },
+                "reference_type": {
+                    "type": "integer"
+                },
+                "strategy": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_oms_delivery_http.CreateOrderLineRequest": {
             "type": "object",
             "required": [
                 "product_id",
@@ -471,7 +1504,7 @@ const docTemplate = `{
                 }
             }
         },
-        "http.CreateOrderRequest": {
+        "internal_oms_delivery_http.CreateOrderRequest": {
             "type": "object",
             "required": [
                 "customer_id",
@@ -485,7 +1518,7 @@ const docTemplate = `{
                     "type": "array",
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/http.CreateOrderLineRequest"
+                        "$ref": "#/definitions/internal_oms_delivery_http.CreateOrderLineRequest"
                     }
                 },
                 "requested_ship_date": {
@@ -496,92 +1529,129 @@ const docTemplate = `{
                 }
             }
         },
-        "http.LoginRequest": {
+        "internal_task_delivery_http.AssignTaskRequest": {
             "type": "object",
             "required": [
-                "email",
-                "password",
-                "tenant_id"
+                "user_id"
             ],
             "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "password": {
-                    "type": "string",
-                    "minLength": 8
-                },
-                "tenant_id": {
+                "user_id": {
                     "type": "string"
                 }
             }
         },
-        "http.LogoutRequest": {
+        "internal_task_delivery_http.FailTaskRequest": {
             "type": "object",
             "required": [
-                "refresh_token"
+                "reason"
             ],
             "properties": {
-                "refresh_token": {
+                "reason": {
                     "type": "string"
                 }
             }
         },
-        "http.RefreshRequest": {
+        "internal_wms_delivery_http.CancelInboundRequest": {
             "type": "object",
             "required": [
-                "refresh_token",
-                "tenant_id"
+                "reason"
             ],
             "properties": {
-                "refresh_token": {
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_wms_delivery_http.CreateInboundLineRequest": {
+            "type": "object",
+            "required": [
+                "expected_qty",
+                "product_id"
+            ],
+            "properties": {
+                "batch_no": {
                     "type": "string"
                 },
-                "tenant_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "http.ReserveStockRequest": {
-            "type": "object",
-            "required": [
-                "product_id",
-                "quantity",
-                "reference_id",
-                "reference_type",
-                "strategy"
-            ],
-            "properties": {
+                "expected_qty": {
+                    "type": "number"
+                },
                 "product_id": {
                     "type": "string"
                 },
-                "quantity": {
-                    "type": "number"
-                },
-                "reference_id": {
+                "serial_no": {
                     "type": "string"
-                },
-                "reference_type": {
-                    "type": "integer"
-                },
-                "strategy": {
-                    "type": "integer"
                 }
             }
         },
-        "response.Envelope": {
+        "internal_wms_delivery_http.CreateInboundRequest": {
             "type": "object",
+            "required": [
+                "inbound_type",
+                "lines"
+            ],
             "properties": {
-                "data": {},
-                "errors": {},
-                "message": {
+                "dock_door_id": {
                     "type": "string"
                 },
-                "meta": {},
-                "success": {
-                    "type": "boolean"
+                "expected_date": {
+                    "type": "string"
                 },
-                "trace_id": {
+                "inbound_type": {
+                    "type": "integer"
+                },
+                "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/internal_wms_delivery_http.CreateInboundLineRequest"
+                    }
+                },
+                "purchase_order_id": {
+                    "type": "string"
+                },
+                "supplier_id": {
+                    "type": "string"
+                },
+                "warehouse_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_wms_delivery_http.UpdateInboundLineRequest": {
+            "type": "object",
+            "required": [
+                "expected_qty",
+                "product_id"
+            ],
+            "properties": {
+                "batch_no": {
+                    "type": "string"
+                },
+                "expected_qty": {
+                    "type": "number"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "serial_no": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_wms_delivery_http.UpdateInboundRequest": {
+            "type": "object",
+            "properties": {
+                "inbound_type": {
+                    "type": "integer"
+                },
+                "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/internal_wms_delivery_http.UpdateInboundLineRequest"
+                    }
+                },
+                "supplier_id": {
                     "type": "string"
                 }
             }
