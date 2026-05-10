@@ -26,6 +26,7 @@ type Handler struct {
 	upsertWorkerUC      *usecase.UpsertWorkerProfileUseCase
 	triggerOptUC        *usecase.TriggerOptimizationUseCase
 	completeTaskLaborUC *usecase.CompleteTaskWithLaborUseCase
+	timeoutScannerUC    *usecase.TaskTimeoutScannerUseCase
 }
 
 // NewHandler creates a new Task Handler.
@@ -38,6 +39,7 @@ func NewHandler(
 	upsertWorkerUC *usecase.UpsertWorkerProfileUseCase,
 	triggerOptUC *usecase.TriggerOptimizationUseCase,
 	completeTaskLaborUC *usecase.CompleteTaskWithLaborUseCase,
+	timeoutScannerUC *usecase.TaskTimeoutScannerUseCase,
 ) *Handler {
 	return &Handler{
 		getQueueUC:          getQueueUC,
@@ -48,6 +50,7 @@ func NewHandler(
 		upsertWorkerUC:      upsertWorkerUC,
 		triggerOptUC:        triggerOptUC,
 		completeTaskLaborUC: completeTaskLaborUC,
+		timeoutScannerUC:    timeoutScannerUC,
 	}
 }
 
@@ -83,6 +86,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		tasks.POST("/optimize",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
 			h.TriggerOptimization,
+		)
+		tasks.POST("/maintenance/scan-timeouts",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+			h.ScanTimeouts,
 		)
 	}
 }

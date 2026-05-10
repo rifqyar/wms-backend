@@ -392,6 +392,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	triggerOptUC := taskUC.NewTriggerOptimizationUseCase(taskBatchingEngine)
 	completeTaskLaborUC := taskUC.NewCompleteTaskWithLaborUseCase(baseTaskOrch, laborRepo)
 
+	// Phase 13.1 usecases
+	timeoutScannerUC := taskUC.NewTaskTimeoutScannerUseCase(baseTaskOrch, laborRepo)
+
 	taskHandler := taskHTTP.NewHandler(
 		getTaskQueueUC,
 		assignTaskUC,
@@ -401,6 +404,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		upsertWorkerUC,
 		triggerOptUC,
 		completeTaskLaborUC,
+		timeoutScannerUC,
 	)
 
 	// ---- System Observability Handler ----------------------------------

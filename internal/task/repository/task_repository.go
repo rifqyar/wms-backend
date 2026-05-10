@@ -20,6 +20,7 @@ type TaskRepository interface {
 	FindNextInterleaved(ctx context.Context, tenantID, warehouseID uuid.UUID, excludeType domain.TaskType) (*domain.Task, error)
 	SaveAssignment(ctx context.Context, assignment *domain.TaskAssignment) error
 	SaveHistory(ctx context.Context, history *domain.TaskHistory) error
+	FindTimedOutTasks(ctx context.Context, timeoutDuration time.Duration) ([]domain.Task, error)
 }
 
 type taskRepository struct {
@@ -106,5 +107,21 @@ func (r *taskRepository) SaveAssignment(ctx context.Context, assignment *domain.
 
 func (r *taskRepository) SaveHistory(ctx context.Context, history *domain.TaskHistory) error {
 	return r.db(ctx).WithContext(ctx).Create(history).Error
+}
+
+// FindTimedOutTasks returns tasks that are assigned or in progress and have exceeded the timeout.
+func (r *taskRepository) FindTimedOutTasks(ctx context.Context, timeoutDuration time.Duration) ([]domain.Task, error) {
+	var tasks []domain.Task
+	cutoff := time.Now().UTC().Add(-timeoutDuration)
+	
+	// A task is timed out if:
+	// 1. Status is Assigned and there is an assignment older than cutoff.
+	// 2. Status is InProgress and started_at is older than cutoff.
+	err := r.db(ctx).WithContext(ctx).
+		Where("task_status = ? AND started_at < ?", domain.TaskStatusInProgress, cutoff).
+		Or("task_status = ? AND id IN (SELECT task_id FROM task.task_assignments WHERE assigned_at < ? AND completed_at IS NULL)", domain.TaskStatusAssigned, cutoff).
+		Find(&tasks).Error
+
+	return tasks, err
 }
 
