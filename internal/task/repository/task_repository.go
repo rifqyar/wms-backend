@@ -72,7 +72,7 @@ func (r *taskRepository) FindQueuedTasks(ctx context.Context, tenantID, warehous
 	q := r.db(ctx).WithContext(ctx).
 		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID).
 		Where("task_status IN ?", []domain.TaskStatus{domain.TaskStatusPending, domain.TaskStatusAssigned}).
-		Order("priority_level DESC, created_at ASC")
+		Order("dynamic_priority DESC, priority_level DESC, created_at ASC")
 
 	if taskType != nil {
 		q = q.Where("task_type = ?", *taskType)
@@ -90,7 +90,7 @@ func (r *taskRepository) FindNextInterleaved(ctx context.Context, tenantID, ware
 		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID).
 		Where("task_status = ?", domain.TaskStatusPending).
 		Where("task_type != ?", excludeType).
-		Order("priority_level DESC, created_at ASC").
+		Order("dynamic_priority DESC, priority_level DESC, created_at ASC").
 		First(&task).Error
 
 	if err != nil {

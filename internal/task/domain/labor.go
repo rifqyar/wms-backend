@@ -13,6 +13,8 @@ type WorkerProfile struct {
 	TenantID           uuid.UUID  `gorm:"type:uuid;not null"`
 	WarehouseID        uuid.UUID  `gorm:"type:uuid;not null"`
 	ZoneID             *uuid.UUID `gorm:"type:uuid"`
+	CurrentZoneID      *uuid.UUID `gorm:"type:uuid"` // Batch 15 Proximity
+	AssignedQueueID    *uuid.UUID `gorm:"type:uuid"` // Batch 15 Queue
 	MaxConcurrentTasks int        `gorm:"type:int;not null;default:1"`
 	ActiveTasks        int        `gorm:"type:int;not null;default:0"`
 	SkillsBitmap       int        `gorm:"type:int;not null;default:0"` // Bitmask of capable TaskTypes
@@ -24,6 +26,20 @@ type WorkerProfile struct {
 }
 
 func (WorkerProfile) TableName() string { return "task.task_worker_profiles" }
+
+// ResourceQueue represents a queue of tasks for a specific equipment or area type.
+// Table: task.task_resource_queues
+type ResourceQueue struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID    uuid.UUID `gorm:"type:uuid;not null"`
+	WarehouseID uuid.UUID `gorm:"type:uuid;not null"`
+	QueueName   string    `gorm:"type:varchar(100);not null"`
+	IsActive    bool      `gorm:"default:true"`
+	CreatedAt   time.Time `gorm:"type:timestamptz;default:now()"`
+	UpdatedAt   time.Time `gorm:"type:timestamptz;default:now()"`
+}
+
+func (ResourceQueue) TableName() string { return "task.task_resource_queues" }
 
 // HasSkill checks if the worker is capable of performing a specific task type.
 func (w *WorkerProfile) HasSkill(taskType TaskType) bool {

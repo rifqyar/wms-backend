@@ -42,6 +42,7 @@ import (
 	omsRepo "github.com/rifqyar/wms-backend/internal/oms/repository"
 	omsUC "github.com/rifqyar/wms-backend/internal/oms/usecase"
 
+	taskWorker "github.com/rifqyar/wms-backend/internal/task/worker"
 	wmsHTTP "github.com/rifqyar/wms-backend/internal/wms/delivery/http"
 	wmsRepo "github.com/rifqyar/wms-backend/internal/wms/repository"
 	wmsUC "github.com/rifqyar/wms-backend/internal/wms/usecase"
@@ -407,6 +408,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	taskBatchingEngine := taskUC.NewTaskBatchingEngine(baseTaskOrch, laborRepo)
 	triggerOptUC := taskUC.NewTriggerOptimizationUseCase(taskBatchingEngine)
 	completeTaskLaborUC := taskUC.NewCompleteTaskWithLaborUseCase(baseTaskOrch, laborRepo)
+
+	// EWM Optimization Hook (Batch 15.3)
+	optWorker := taskWorker.NewOptimizationWorker(taskBatchingEngine, taskRepo, log)
+	outboxWorker.RegisterHandler("TaskCompleted", optWorker.HandleTaskCompleted)
 
 	// Phase 13.1 usecases
 	timeoutScannerUC := taskUC.NewTaskTimeoutScannerUseCase(baseTaskOrch, laborRepo)

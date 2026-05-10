@@ -40,15 +40,27 @@ func (e *TaskBatchingEngine) OptimizeQueue(ctx context.Context, tenantID, wareho
 			return nil
 		}
 
-		// 2. Get high priority queued tasks (Pending only)
+		// 2. Get high priority queued tasks (Pending and Assigned)
 		tasks, err := e.TaskRepo.FindQueuedTasks(txCtx, tenantID, warehouseID, nil)
 		if err != nil {
 			return err
 		}
 
-		// 3. Assign tasks to optimal workers
-		// In a true waveless engine, we would compute a distance matrix between workers' current locations
-		// and the tasks' source bins. For this implementation, we simulate it by matching skills and capacity.
+		// 3. Initialize Congestion Tracking
+		// Track how many tasks are active (Assigned) per zone. Limit is 5 per zone.
+		zoneActiveCount := make(map[uuid.UUID]int)
+		for i := range tasks {
+			if tasks[i].TaskStatus == domain.TaskStatusAssigned {
+				if tasks[i].SourceZoneID != nil {
+					zoneActiveCount[*tasks[i].SourceZoneID]++
+				}
+				if tasks[i].TargetZoneID != nil {
+					zoneActiveCount[*tasks[i].TargetZoneID]++
+				}
+			}
+		}
+
+		// 4. Assign pending tasks to optimal workers
 		assignmentsMade := 0
 
 		for i := range tasks {
@@ -57,16 +69,51 @@ func (e *TaskBatchingEngine) OptimizeQueue(ctx context.Context, tenantID, wareho
 				continue
 			}
 
-			// Find best worker for this task
+			// Congestion Avoidance: Skip task if source or target zone is congested (>= 5 active)
+			if task.SourceZoneID != nil && zoneActiveCount[*task.SourceZoneID] >= 5 {
+				e.Log.Debug("Congestion Avoidance: Skipping task due to SourceZone congestion", zap.String("task_id", task.ID.String()))
+				continue
+			}
+			if task.TargetZoneID != nil && zoneActiveCount[*task.TargetZoneID] >= 5 {
+				e.Log.Debug("Congestion Avoidance: Skipping task due to TargetZone congestion", zap.String("task_id", task.ID.String()))
+				continue
+			}
+
+			// Find best worker for this task (Proximity Routing / Interleaving)
 			var bestWorker *domain.WorkerProfile
 			var bestWorkerIdx int
-
+			
+			// Pass 1: Proximity match (worker's CurrentZoneID == task's SourceZoneID)
 			for j := range workers {
 				w := workers[j]
-				if w.CanAcceptTask() && w.HasSkill(task.TaskType) {
+				if !w.CanAcceptTask() || !w.HasSkill(task.TaskType) {
+					continue
+				}
+				// Check ResourceQueueID if task mandates a specific queue
+				if task.ResourceQueueID != nil && (w.AssignedQueueID == nil || *w.AssignedQueueID != *task.ResourceQueueID) {
+					continue
+				}
+				// Check proximity
+				if w.CurrentZoneID != nil && task.SourceZoneID != nil && *w.CurrentZoneID == *task.SourceZoneID {
 					bestWorker = w
 					bestWorkerIdx = j
-					break // Simplified: First capable worker with capacity
+					break
+				}
+			}
+
+			// Pass 2: Fallback to general availability if no proximity match found
+			if bestWorker == nil {
+				for j := range workers {
+					w := workers[j]
+					if !w.CanAcceptTask() || !w.HasSkill(task.TaskType) {
+						continue
+					}
+					if task.ResourceQueueID != nil && (w.AssignedQueueID == nil || *w.AssignedQueueID != *task.ResourceQueueID) {
+						continue
+					}
+					bestWorker = w
+					bestWorkerIdx = j
+					break 
 				}
 			}
 
@@ -92,7 +139,7 @@ func (e *TaskBatchingEngine) OptimizeQueue(ctx context.Context, tenantID, wareho
 					ID:        uuid.New(),
 					TaskID:    task.ID,
 					NewStatus: (*int16)(&task.TaskStatus),
-					Remarks:   "Assigned by Waveless Optimization Engine",
+					Remarks:   "Assigned by SAP EWM-Class Orchestration",
 					ChangedAt: now,
 				}
 				if err := e.TaskRepo.SaveHistory(txCtx, history); err != nil {
@@ -101,6 +148,8 @@ func (e *TaskBatchingEngine) OptimizeQueue(ctx context.Context, tenantID, wareho
 
 				// Update worker profile
 				bestWorker.ActiveTasks++
+				// Simulate worker moving to the target zone
+				bestWorker.CurrentZoneID = task.TargetZoneID
 				if err := e.LaborRepo.UpdateWorkerProfile(txCtx, bestWorker); err != nil {
 					return err
 				}
@@ -111,6 +160,14 @@ func (e *TaskBatchingEngine) OptimizeQueue(ctx context.Context, tenantID, wareho
 					workers = append(workers[:bestWorkerIdx], workers[bestWorkerIdx+1:]...)
 				}
 
+				// Update congestion tracking
+				if task.SourceZoneID != nil {
+					zoneActiveCount[*task.SourceZoneID]++
+				}
+				if task.TargetZoneID != nil {
+					zoneActiveCount[*task.TargetZoneID]++
+				}
+
 				assignmentsMade++
 				_ = e.emitOutboxEvent(txCtx, tenantID, task.ID, "Task", "TaskAssigned", map[string]any{
 					"task_id": task.ID, "user_id": bestWorker.UserID,
@@ -118,7 +175,7 @@ func (e *TaskBatchingEngine) OptimizeQueue(ctx context.Context, tenantID, wareho
 			}
 		}
 
-		e.Log.Info("Waveless Engine: Optimization cycle complete", zap.Int("assignments_made", assignmentsMade))
+		e.Log.Info("Waveless EWM Engine: Optimization cycle complete", zap.Int("assignments_made", assignmentsMade))
 		return nil
 	})
 }

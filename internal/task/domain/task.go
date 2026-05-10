@@ -46,10 +46,14 @@ type Task struct {
 	TaskType           TaskType   `gorm:"type:smallint;not null"`
 	TaskStatus         TaskStatus `gorm:"type:smallint;not null;default:0"`
 	PriorityLevel      int16      `gorm:"type:smallint;default:1"`
+	DynamicPriority    float64    `gorm:"type:numeric(10,2);default:0"` // Batch 15 AI Priority
+	ResourceQueueID    *uuid.UUID `gorm:"type:uuid"`                    // Batch 15 Queue
 	SourceDocumentType *int16     `gorm:"type:smallint"`
 	SourceDocumentID   *uuid.UUID `gorm:"type:uuid"`
 	SourceBinID        *uuid.UUID `gorm:"type:uuid"`
 	TargetBinID        *uuid.UUID `gorm:"type:uuid"`
+	SourceZoneID       *uuid.UUID `gorm:"type:uuid"`                    // Batch 15 Proximity
+	TargetZoneID       *uuid.UUID `gorm:"type:uuid"`                    // Batch 15 Proximity
 	AssignedUserID     *uuid.UUID `gorm:"type:uuid"`
 	AssignedDeviceID   *uuid.UUID `gorm:"type:uuid"`
 	StartedAt          *time.Time `gorm:"type:timestamptz"`
