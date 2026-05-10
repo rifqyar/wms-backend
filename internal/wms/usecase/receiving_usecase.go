@@ -292,7 +292,7 @@ func (uc *ConfirmReceivingUseCase) Execute(ctx context.Context, input ConfirmRec
 					TenantID:      input.TenantID,
 					AggregateType: "InventoryMovement",
 					AggregateID:   mov.ID,
-					EventType:     "InventoryReceiptCreated",
+					EventType:     "InventoryMovementCreated",
 					EventPayload:  payload,
 					PublishStatus: int_domain.PublishStatusPending,
 				}

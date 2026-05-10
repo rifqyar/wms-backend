@@ -14,8 +14,10 @@ const (
 	InventoryStatusDamaged   InventoryStatus = 5
 	InventoryStatusExpired   InventoryStatus = 6
 	InventoryStatusInTransit InventoryStatus = 7
-	InventoryStatusQCPending InventoryStatus = 8
-	InventoryStatusBlocked   InventoryStatus = 9
+	InventoryStatusQCPending  InventoryStatus = 8
+	InventoryStatusBlocked    InventoryStatus = 9
+	InventoryStatusQCHold     InventoryStatus = 10
+	InventoryStatusQuarantine InventoryStatus = 11
 )
 
 func (s InventoryStatus) String() string {
@@ -38,6 +40,10 @@ func (s InventoryStatus) String() string {
 		return "qc_pending"
 	case InventoryStatusBlocked:
 		return "blocked"
+	case InventoryStatusQCHold:
+		return "qc_hold"
+	case InventoryStatusQuarantine:
+		return "quarantine"
 	default:
 		return "unknown"
 	}
@@ -100,6 +106,7 @@ const (
 	ReferenceTypeInbound       ReferenceType = 8
 	ReferenceTypeOutbound      ReferenceType = 9
 	ReferenceTypePutaway       ReferenceType = 10
+	ReferenceTypeQC            ReferenceType = 11
 )
 
 func (m ReferenceType) String() string {
@@ -122,6 +129,10 @@ func (m ReferenceType) String() string {
 		return "Inbound"
 	case ReferenceTypeOutbound:
 		return "Outbound"
+	case ReferenceTypePutaway:
+		return "Putaway"
+	case ReferenceTypeQC:
+		return "QC"
 	default:
 		return "unknown"
 	}

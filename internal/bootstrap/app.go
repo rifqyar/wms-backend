@@ -140,8 +140,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	expiryWorker := invWorker.NewReservationExpiryWorker(reservationRepo, stockRepo, log, 1*time.Minute)
 
 	// Register CQRS Projection handler to Outbox Worker
-	inventoryReceiptProj := projection.NewInventoryReceiptProjection(dbManager.Core(), log)
-	outboxWorker.RegisterHandler("InventoryReceiptCreated", inventoryReceiptProj.Handle)
+	inventoryMovementProj := projection.NewInventoryMovementProjection(dbManager.Core(), log)
+	outboxWorker.RegisterHandler("InventoryMovementCreated", inventoryMovementProj.Handle)
 
 	// ---- OMS Module ----------------------------------------------------
 
@@ -186,6 +186,20 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	confirmReceivingUC := wmsUC.NewConfirmReceivingUseCase(baseReceiving)
 	listReceivingTasksUC := wmsUC.NewListReceivingTasksUseCase(baseReceiving)
 
+	baseQC := wmsUC.BaseQCUseCase{
+		InboundRepo:   inboundRepo,
+		ReceivingRepo: receivingRepo,
+		MovementRepo:  movementRepo,
+		TaskRepo:      taskRepo,
+		OutboxRepo:    outboxRepo,
+		Uow:           coreTxManager,
+		Log:           log,
+	}
+	startQCUC := wmsUC.NewStartQCUseCase(baseQC)
+	passQCUC := wmsUC.NewPassQCUseCase(baseQC)
+	failQCUC := wmsUC.NewFailQCUseCase(baseQC)
+	rejectQCUC := wmsUC.NewRejectQCUseCase(baseQC)
+
 	createPutawayUC := wmsUC.NewCreatePutawayUseCase(coreTxManager, inboundRepo, receivingRepo, putawayRepo, log)
 	confirmPutawayUC := wmsUC.NewConfirmPutawayUseCase(coreTxManager, inboundRepo, putawayRepo, stockRepo, movementRepo, log)
 
@@ -207,6 +221,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		scanReceivingUC,
 		confirmReceivingUC,
 		listReceivingTasksUC,
+		startQCUC,
+		passQCUC,
+		failQCUC,
+		rejectQCUC,
 		createPutawayUC,
 		confirmPutawayUC,
 		createASNUC,

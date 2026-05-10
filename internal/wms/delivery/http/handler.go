@@ -33,6 +33,12 @@ type Handler struct {
 	scanReceivingUC      *usecase.ScanReceivingUseCase
 	confirmReceivingUC   *usecase.ConfirmReceivingUseCase
 	listReceivingTasksUC *usecase.ListReceivingTasksUseCase
+	// Batch 4 — QC
+	startQCUC  *usecase.StartQCUseCase
+	passQCUC   *usecase.PassQCUseCase
+	failQCUC   *usecase.FailQCUseCase
+	rejectQCUC *usecase.RejectQCUseCase
+
 	createPutawayUC    *usecase.CreatePutawayUseCase
 	confirmPutawayUC   *usecase.ConfirmPutawayUseCase
 
@@ -56,6 +62,10 @@ func NewHandler(
 	scanReceivingUC *usecase.ScanReceivingUseCase,
 	confirmReceivingUC *usecase.ConfirmReceivingUseCase,
 	listReceivingTasksUC *usecase.ListReceivingTasksUseCase,
+	startQCUC *usecase.StartQCUseCase,
+	passQCUC *usecase.PassQCUseCase,
+	failQCUC *usecase.FailQCUseCase,
+	rejectQCUC *usecase.RejectQCUseCase,
 	createPutawayUC *usecase.CreatePutawayUseCase,
 	confirmPutawayUC *usecase.ConfirmPutawayUseCase,
 	createASNUC *usecase.CreateASNUseCase,
@@ -75,6 +85,10 @@ func NewHandler(
 		scanReceivingUC:      scanReceivingUC,
 		confirmReceivingUC:   confirmReceivingUC,
 		listReceivingTasksUC: listReceivingTasksUC,
+		startQCUC:            startQCUC,
+		passQCUC:             passQCUC,
+		failQCUC:             failQCUC,
+		rejectQCUC:           rejectQCUC,
 		createPutawayUC:    createPutawayUC,
 		confirmPutawayUC:   confirmPutawayUC,
 		createASNUC:      createASNUC,
@@ -563,6 +577,24 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			inbounds.GET("/:id/receiving-tasks",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
 				h.ListReceivingTasks,
+			)
+
+			// ---- QC Flow ----
+			inbounds.POST("/:id/qc/start",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.StartQC,
+			)
+			inbounds.POST("/:id/qc/pass",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.PassQC,
+			)
+			inbounds.POST("/:id/qc/fail",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.FailQC,
+			)
+			inbounds.POST("/:id/reject",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.RejectQC,
 			)
 		}
 

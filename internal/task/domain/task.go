@@ -19,6 +19,7 @@ const (
 	TaskTypePacking       TaskType = 5
 	TaskTypeTransfer      TaskType = 6
 	TaskTypeLoading       TaskType = 7
+	TaskTypeQC            TaskType = 8
 )
 
 type TaskStatus int16

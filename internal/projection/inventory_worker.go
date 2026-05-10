@@ -11,8 +11,8 @@ import (
 	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 )
 
-// InventoryReceiptEvent represents the payload of the InventoryReceiptCreated event.
-type InventoryReceiptEvent struct {
+// InventoryMovementEvent represents the payload of the InventoryMovementCreated event.
+type InventoryMovementEvent struct {
 	TenantID        uuid.UUID `json:"tenant_id"`
 	WarehouseID     uuid.UUID `json:"warehouse_id"`
 	ProductID       uuid.UUID `json:"product_id"`
@@ -23,29 +23,35 @@ type InventoryReceiptEvent struct {
 	Qty             float64   `json:"qty"`
 }
 
-// InventoryReceiptProjection handles updating the inventory balance when a receipt movement is created.
-type InventoryReceiptProjection struct {
+// InventoryMovementProjection handles updating the inventory balance when any inventory movement is created.
+type InventoryMovementProjection struct {
 	db  *gorm.DB
 	log *zap.Logger
 }
 
-func NewInventoryReceiptProjection(db *gorm.DB, log *zap.Logger) *InventoryReceiptProjection {
-	return &InventoryReceiptProjection{
+func NewInventoryMovementProjection(db *gorm.DB, log *zap.Logger) *InventoryMovementProjection {
+	return &InventoryMovementProjection{
 		db:  db,
 		log: log,
 	}
 }
 
 // Handle processes the outbox record and applies the CQRS projection.
-func (p *InventoryReceiptProjection) Handle(ctx context.Context, record *int_domain.IntegrationOutbox) error {
-	var event InventoryReceiptEvent
+func (p *InventoryMovementProjection) Handle(ctx context.Context, record *int_domain.IntegrationOutbox) error {
+	var event InventoryMovementEvent
 	if err := json.Unmarshal(record.EventPayload, &event); err != nil {
-		p.log.Error("failed to unmarshal InventoryReceiptEvent payload", zap.Error(err))
+		p.log.Error("failed to unmarshal InventoryMovementEvent payload", zap.Error(err))
 		return err
 	}
 
+	// Determine if this movement affects qty_available. Only AVAILABLE (1) stock affects qty_available.
+	qtyAvailableDelta := float64(0)
+	if event.InventoryStatus == 1 {
+		qtyAvailableDelta = event.Qty
+	}
+
 	// CQRS Projection: Update or Insert into inv_inventory_balance
-	// QtyOnHand and QtyAvailable are incremented.
+	// QtyOnHand is unconditionally updated with the event Qty (which can be negative for debit movements).
 	query := `
 		INSERT INTO inv_inventory_balance (
 			tenant_id, warehouse_id, product_id, bin_location_id,
@@ -72,7 +78,7 @@ func (p *InventoryReceiptProjection) Handle(ctx context.Context, record *int_dom
 		event.BatchNo,
 		event.SerialNo,
 		event.Qty,
-		event.Qty, // Both qty_on_hand and qty_available incremented
+		qtyAvailableDelta,
 	).Error
 
 	if err != nil {
