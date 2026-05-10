@@ -29,8 +29,10 @@ type Handler struct {
 	cancelInboundUC   *usecase.CancelInboundUseCase
 
 	// Batch 3 — Execution
-	createReceivingUC  *usecase.CreateReceivingUseCase
-	confirmReceivingUC *usecase.ConfirmReceivingUseCase
+	startReceivingUC     *usecase.StartReceivingUseCase
+	scanReceivingUC      *usecase.ScanReceivingUseCase
+	confirmReceivingUC   *usecase.ConfirmReceivingUseCase
+	listReceivingTasksUC *usecase.ListReceivingTasksUseCase
 	createPutawayUC    *usecase.CreatePutawayUseCase
 	confirmPutawayUC   *usecase.ConfirmPutawayUseCase
 
@@ -50,8 +52,10 @@ func NewHandler(
 	updateUC *usecase.UpdateInboundUseCase,
 	releaseUC *usecase.ReleaseInboundUseCase,
 	cancelUC *usecase.CancelInboundUseCase,
-	createReceivingUC *usecase.CreateReceivingUseCase,
+	startReceivingUC *usecase.StartReceivingUseCase,
+	scanReceivingUC *usecase.ScanReceivingUseCase,
 	confirmReceivingUC *usecase.ConfirmReceivingUseCase,
+	listReceivingTasksUC *usecase.ListReceivingTasksUseCase,
 	createPutawayUC *usecase.CreatePutawayUseCase,
 	confirmPutawayUC *usecase.ConfirmPutawayUseCase,
 	createASNUC *usecase.CreateASNUseCase,
@@ -67,8 +71,10 @@ func NewHandler(
 		updateInboundUC:    updateUC,
 		releaseInboundUC:   releaseUC,
 		cancelInboundUC:    cancelUC,
-		createReceivingUC:  createReceivingUC,
-		confirmReceivingUC: confirmReceivingUC,
+		startReceivingUC:     startReceivingUC,
+		scanReceivingUC:      scanReceivingUC,
+		confirmReceivingUC:   confirmReceivingUC,
+		listReceivingTasksUC: listReceivingTasksUC,
 		createPutawayUC:    createPutawayUC,
 		confirmPutawayUC:   confirmPutawayUC,
 		createASNUC:      createASNUC,
@@ -540,6 +546,24 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
 				h.CreateASN,
 			)
+
+			// Batch 3 — Scanner Execution
+			inbounds.POST("/:id/receive",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.StartReceiving,
+			)
+			inbounds.POST("/:id/receive/scan",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.ScanReceiving,
+			)
+			inbounds.POST("/:id/receive/confirm",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.ConfirmReceiving,
+			)
+			inbounds.GET("/:id/receiving-tasks",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.ListReceivingTasks,
+			)
 		}
 
 		// ---- Dock Appointments ----
@@ -578,19 +602,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			h.CreateInbound,
 		)
 
-		// ---- Execution (Receiving & Putaway) ----
-		receiving := wms.Group("/receiving")
-		{
-			receiving.POST("",
-				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
-				h.CreateReceiving,
-			)
-			receiving.POST("/:id/confirm",
-				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
-				h.ConfirmReceiving,
-			)
-		}
-
+		// ---- Execution (Putaway) ----
 		putaway := wms.Group("/putaway")
 		{
 			putaway.POST("",

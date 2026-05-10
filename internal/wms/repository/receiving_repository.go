@@ -20,6 +20,7 @@ type ReceivingRepository interface {
 	UpdateStatus(ctx context.Context, tenantID, warehouseID, receivingID uuid.UUID, status domain.ReceivingStatus) error
 	UpdateDetailReceivedQty(ctx context.Context, tenantID, detailID uuid.UUID, addedQty, damagedQty, rejectedQty float64) error
 	CountByTenantAndDate(ctx context.Context, tenantID uuid.UUID, date time.Time) (int64, error)
+	SaveDetail(ctx context.Context, detail *domain.ReceivingDetail) error
 }
 
 type receivingRepository struct {
@@ -101,4 +102,8 @@ func (r *receivingRepository) CountByTenantAndDate(ctx context.Context, tenantID
 		Count(&count).Error
 
 	return count, err
+}
+
+func (r *receivingRepository) SaveDetail(ctx context.Context, detail *domain.ReceivingDetail) error {
+	return r.db(ctx).WithContext(ctx).Create(detail).Error
 }

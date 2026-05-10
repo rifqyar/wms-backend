@@ -41,6 +41,10 @@ import (
 	wmsRepo "github.com/rifqyar/wms-backend/internal/wms/repository"
 	wmsUC "github.com/rifqyar/wms-backend/internal/wms/usecase"
 
+	"github.com/rifqyar/wms-backend/internal/forms/repository"
+	taskRepoPkg "github.com/rifqyar/wms-backend/internal/task/repository"
+	"github.com/rifqyar/wms-backend/internal/projection"
+
 	"github.com/rifqyar/wms-backend/internal/observability"
 	"github.com/rifqyar/wms-backend/internal/shared/event"
 	"github.com/rifqyar/wms-backend/pkg/csrf"
@@ -135,6 +139,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	projWorker := invWorker.NewProjectionWorker(stockRepo, projUpdater, log, 30*time.Second)
 	expiryWorker := invWorker.NewReservationExpiryWorker(reservationRepo, stockRepo, log, 1*time.Minute)
 
+	// Register CQRS Projection handler to Outbox Worker
+	inventoryReceiptProj := projection.NewInventoryReceiptProjection(dbManager.Core(), log)
+	outboxWorker.RegisterHandler("InventoryReceiptCreated", inventoryReceiptProj.Handle)
+
 	// ---- OMS Module ----------------------------------------------------
 
 	orderRepo := omsRepo.NewOrderRepository(dbManager.Core())
@@ -151,6 +159,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	receivingRepo := wmsRepo.NewReceivingRepository(dbManager.Core())
 	putawayRepo := wmsRepo.NewPutawayRepository(dbManager.Core())
 
+	taskRepo := taskRepoPkg.NewTaskRepository(dbManager.Core())
+	formRepo := repository.NewFormRepository(dbManager.Core())
+
 	// Batch 1 usecases
 	getInboundUC := wmsUC.NewGetInboundUseCase(inboundRepo)
 	getInboundByIDUC := wmsUC.NewGetInboundByIDUseCase(inboundRepo)
@@ -160,8 +171,21 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	cancelInboundUC := wmsUC.NewCancelInboundUseCase(coreTxManager, inboundRepo, log)
 
 	// Batch 3 usecases
-	createReceivingUC := wmsUC.NewCreateReceivingUseCase(coreTxManager, inboundRepo, receivingRepo, log)
-	confirmReceivingUC := wmsUC.NewConfirmReceivingUseCase(coreTxManager, inboundRepo, receivingRepo, stockRepo, movementRepo, log)
+	baseReceiving := wmsUC.BaseReceivingUseCase{
+		InboundRepo:   inboundRepo,
+		ReceivingRepo: receivingRepo,
+		TaskRepo:      taskRepo,
+		FormRepo:      formRepo,
+		MovementRepo:  movementRepo,
+		OutboxRepo:    outboxRepo,
+		Uow:           coreTxManager,
+		Log:           log,
+	}
+	startReceivingUC := wmsUC.NewStartReceivingUseCase(baseReceiving)
+	scanReceivingUC := wmsUC.NewScanReceivingUseCase(baseReceiving)
+	confirmReceivingUC := wmsUC.NewConfirmReceivingUseCase(baseReceiving)
+	listReceivingTasksUC := wmsUC.NewListReceivingTasksUseCase(baseReceiving)
+
 	createPutawayUC := wmsUC.NewCreatePutawayUseCase(coreTxManager, inboundRepo, receivingRepo, putawayRepo, log)
 	confirmPutawayUC := wmsUC.NewConfirmPutawayUseCase(coreTxManager, inboundRepo, putawayRepo, stockRepo, movementRepo, log)
 
@@ -179,8 +203,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		updateInboundUC,
 		releaseInboundUC,
 		cancelInboundUC,
-		createReceivingUC,
+		startReceivingUC,
+		scanReceivingUC,
 		confirmReceivingUC,
+		listReceivingTasksUC,
 		createPutawayUC,
 		confirmPutawayUC,
 		createASNUC,

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -11,15 +12,11 @@ import (
 	"github.com/rifqyar/wms-backend/pkg/response"
 )
 
-// ---- Create Receiving Task (POST /api/v1/wms/receiving) ----------------
+// ---- Start Receiving (POST /api/v1/wms/inbounds/:id/receive) -------------
 
-type CreateReceivingRequest struct {
-	InboundHeaderID string `json:"inbound_header_id" validate:"required,uuid"`
-}
-
-func (h *Handler) CreateReceiving(c *gin.Context) {
-	var req CreateReceivingRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+func (h *Handler) StartReceiving(c *gin.Context) {
+	inboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
 		response.Error(c, err)
 		return
 	}
@@ -29,48 +26,99 @@ func (h *Handler) CreateReceiving(c *gin.Context) {
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 	userID := uuid.UUID(shared.UserIDFrom(ctx))
 
-	inboundID, _ := uuid.Parse(req.InboundHeaderID)
-
-	out, err := h.createReceivingUC.Execute(ctx, usecase.CreateReceivingInput{
+	err = h.startReceivingUC.Execute(ctx, usecase.StartReceivingInput{
 		TenantID:        tenantID,
 		WarehouseID:     warehouseID,
 		InboundHeaderID: inboundID,
-		CreatedBy:       &userID,
+		UserID:          &userID,
 	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.Created(c, "receiving task created", gin.H{
-		"receiving_id": out.ReceivingID,
-		"receiving_no": out.ReceivingNo,
+	response.Created(c, "receiving started and tasks generated", nil)
+}
+
+// ---- Scan Receiving (POST /api/v1/wms/inbounds/:id/receive/scan) ---------
+
+type ScanReceivingRequest struct {
+	ReceivingID     string          `json:"receiving_id" validate:"required,uuid"`
+	InboundDetailID string          `json:"inbound_detail_id" validate:"required,uuid"`
+	ProductID       string          `json:"product_id" validate:"required,uuid"`
+	SourceBinID     *string         `json:"source_bin_id" validate:"omitempty,uuid"`
+	ReceivedQty     float64         `json:"received_qty" validate:"min=0"`
+	DamagedQty      float64         `json:"damaged_qty" validate:"min=0"`
+	RejectedQty     float64         `json:"rejected_qty" validate:"min=0"`
+	BatchNo         string          `json:"batch_no"`
+	SerialNo        string          `json:"serial_no"`
+	ExpiryDate      *string         `json:"expiry_date"`
+	FormVersionID   *string         `json:"form_version_id" validate:"omitempty,uuid"`
+	FormData        json.RawMessage `json:"form_data"` // Dynamic schema-driven data
+}
+
+func (h *Handler) ScanReceiving(c *gin.Context) {
+	var req ScanReceivingRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	rcvID, _ := uuid.Parse(req.ReceivingID)
+	inbDetID, _ := uuid.Parse(req.InboundDetailID)
+	prodID, _ := uuid.Parse(req.ProductID)
+	
+	var srcBinID *uuid.UUID
+	if req.SourceBinID != nil && *req.SourceBinID != "" {
+		uid, _ := uuid.Parse(*req.SourceBinID)
+		srcBinID = &uid
+	}
+
+	var formVerID *uuid.UUID
+	if req.FormVersionID != nil && *req.FormVersionID != "" {
+		uid, _ := uuid.Parse(*req.FormVersionID)
+		formVerID = &uid
+	}
+
+	var expDate *time.Time
+	if req.ExpiryDate != nil && *req.ExpiryDate != "" {
+		t, err := time.Parse("2006-01-02", *req.ExpiryDate)
+		if err == nil {
+			expDate = &t
+		}
+	}
+
+	err := h.scanReceivingUC.Execute(ctx, usecase.ScanReceivingInput{
+		TenantID:        tenantID,
+		ReceivingID:     rcvID,
+		InboundDetailID: inbDetID,
+		ProductID:       prodID,
+		SourceBinID:     srcBinID,
+		ReceivedQty:     req.ReceivedQty,
+		DamagedQty:      req.DamagedQty,
+		RejectedQty:     req.RejectedQty,
+		BatchNo:         req.BatchNo,
+		SerialNo:        req.SerialNo,
+		ExpiryDate:      expDate,
+		FormVersionID:   formVerID,
+		FormData:        req.FormData,
 	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "receiving scan recorded", nil)
 }
 
-// ---- Confirm Receiving Task (POST /api/v1/wms/receiving/:id/confirm) ---
-
-type ConfirmReceivingItemReq struct {
-	ReceivingDetailID string  `json:"receiving_detail_id" validate:"required,uuid"`
-	ReceivedQty       float64 `json:"received_qty" validate:"min=0"`
-	DamagedQty        float64 `json:"damaged_qty" validate:"min=0"`
-	RejectedQty       float64 `json:"rejected_qty" validate:"min=0"`
-	BatchNo           string  `json:"batch_no"`
-	SerialNo          string  `json:"serial_no"`
-	ExpiryDate        *string `json:"expiry_date"`
-	DockBinID         string  `json:"dock_bin_id" validate:"required,uuid"`
-}
+// ---- Confirm Receiving (POST /api/v1/wms/inbounds/:id/receive/confirm) ---
 
 type ConfirmReceivingRequest struct {
-	Items []ConfirmReceivingItemReq `json:"items" validate:"required,gt=0"`
+	ReceivingID string `json:"receiving_id" validate:"required,uuid"`
 }
 
 func (h *Handler) ConfirmReceiving(c *gin.Context) {
-	receivingID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-
 	var req ConfirmReceivingRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Error(c, err)
@@ -80,45 +128,19 @@ func (h *Handler) ConfirmReceiving(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
-	userID := uuid.UUID(shared.UserIDFrom(ctx))
 
-	var items []usecase.ConfirmReceivingItem
-	for _, it := range req.Items {
-		detailID, _ := uuid.Parse(it.ReceivingDetailID)
-		dockBinID, _ := uuid.Parse(it.DockBinID)
-		
-		var expDate *time.Time
-		if it.ExpiryDate != nil && *it.ExpiryDate != "" {
-			t, err := time.Parse("2006-01-02", *it.ExpiryDate)
-			if err == nil {
-				expDate = &t
-			}
-		}
+	rcvID, _ := uuid.Parse(req.ReceivingID)
 
-		items = append(items, usecase.ConfirmReceivingItem{
-			ReceivingDetailID: detailID,
-			ReceivedQty:       it.ReceivedQty,
-			DamagedQty:        it.DamagedQty,
-			RejectedQty:       it.RejectedQty,
-			BatchNo:           it.BatchNo,
-			SerialNo:          it.SerialNo,
-			ExpiryDate:        expDate,
-			DockBinID:         dockBinID,
-		})
-	}
-
-	err = h.confirmReceivingUC.Execute(ctx, usecase.ConfirmReceivingInput{
+	err := h.confirmReceivingUC.Execute(ctx, usecase.ConfirmReceivingInput{
 		TenantID:    tenantID,
 		WarehouseID: warehouseID,
-		ReceivingID: receivingID,
-		Items:       items,
-		ConfirmedBy: &userID,
+		ReceivingID: rcvID,
 	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "receiving task confirmed", nil)
+	response.OK(c, "receiving confirmed and ledger updated", nil)
 }
 
 // ---- Create Putaway Task (POST /api/v1/wms/putaway) --------------------
@@ -218,4 +240,28 @@ func (h *Handler) ConfirmPutaway(c *gin.Context) {
 		return
 	}
 	response.OK(c, "putaway task confirmed", nil)
+}
+
+// ---- List Receiving Tasks (GET /api/v1/wms/inbounds/:id/receiving-tasks) ---
+
+func (h *Handler) ListReceivingTasks(c *gin.Context) {
+	inboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	tasks, err := h.listReceivingTasksUC.Execute(ctx, usecase.ListReceivingTasksInput{
+		TenantID:        tenantID,
+		InboundHeaderID: inboundID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "receiving tasks retrieved", tasks)
 }
