@@ -21,6 +21,7 @@ const (
 	TaskTypeLoading       TaskType = 7
 	TaskTypeQC            TaskType = 8
 	TaskTypeCrossDock     TaskType = 9
+	TaskTypeVAS           TaskType = 10
 )
 
 type TaskStatus int16

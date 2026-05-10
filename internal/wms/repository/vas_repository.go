@@ -1,0 +1,81 @@
+package repository
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
+	"github.com/rifqyar/wms-backend/internal/wms/domain"
+)
+
+type VASRepository interface {
+	SaveOrder(ctx context.Context, order *domain.VASOrder) error
+	FindOrder(ctx context.Context, id uuid.UUID) (*domain.VASOrder, error)
+	FindTask(ctx context.Context, id uuid.UUID) (*domain.VASTask, error)
+	FindTaskByTaskID(ctx context.Context, orchestrationTaskID uuid.UUID) (*domain.VASTask, error)
+	UpdateTask(ctx context.Context, task *domain.VASTask) error
+	SaveMaterialConsumption(ctx context.Context, material *domain.VASMaterial) error
+}
+
+type vasRepository struct {
+	defaultDB *gorm.DB
+}
+
+func NewVASRepository(db *gorm.DB) VASRepository {
+	return &vasRepository{defaultDB: db}
+}
+
+func (r *vasRepository) db(ctx context.Context) *gorm.DB {
+	return transaction.GetTx(ctx, r.defaultDB)
+}
+
+func (r *vasRepository) SaveOrder(ctx context.Context, order *domain.VASOrder) error {
+	return r.db(ctx).WithContext(ctx).Create(order).Error
+}
+
+func (r *vasRepository) FindOrder(ctx context.Context, id uuid.UUID) (*domain.VASOrder, error) {
+	var order domain.VASOrder
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Tasks").
+		Preload("Tasks.Materials").
+		Where("id = ?", id).
+		First(&order).Error
+	if err != nil {
+		return nil, err
+	}
+	return &order, nil
+}
+
+func (r *vasRepository) FindTask(ctx context.Context, id uuid.UUID) (*domain.VASTask, error) {
+	var task domain.VASTask
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Materials").
+		Where("id = ?", id).
+		First(&task).Error
+	if err != nil {
+		return nil, err
+	}
+	return &task, nil
+}
+
+func (r *vasRepository) FindTaskByTaskID(ctx context.Context, orchestrationTaskID uuid.UUID) (*domain.VASTask, error) {
+	var task domain.VASTask
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Materials").
+		Where("task_id = ?", orchestrationTaskID).
+		First(&task).Error
+	if err != nil {
+		return nil, err
+	}
+	return &task, nil
+}
+
+func (r *vasRepository) UpdateTask(ctx context.Context, task *domain.VASTask) error {
+	return r.db(ctx).WithContext(ctx).Save(task).Error
+}
+
+func (r *vasRepository) SaveMaterialConsumption(ctx context.Context, material *domain.VASMaterial) error {
+	return r.db(ctx).WithContext(ctx).Create(material).Error
+}

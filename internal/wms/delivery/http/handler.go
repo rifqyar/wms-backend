@@ -59,6 +59,12 @@ type Handler struct {
 	reportBinDeniedUC    *usecase.ReportBinDeniedUseCase
 	recalculatePutawayUC *usecase.RecalculatePutawayUseCase
 	getAlternativeBinsUC *usecase.GetAlternativeBinsUseCase
+
+	// Batch 11 — VAS
+	createVASOrderUC  *usecase.CreateVASOrderUseCase
+	startVASTaskUC    *usecase.StartVASTaskUseCase
+	completeVASTaskUC *usecase.CompleteVASTaskUseCase
+	executeKittingUC  *usecase.ExecuteKittingUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -91,6 +97,10 @@ func NewHandler(
 	reportBinDeniedUC *usecase.ReportBinDeniedUseCase,
 	recalculatePutawayUC *usecase.RecalculatePutawayUseCase,
 	getAlternativeBinsUC *usecase.GetAlternativeBinsUseCase,
+	createVASOrderUC *usecase.CreateVASOrderUseCase,
+	startVASTaskUC *usecase.StartVASTaskUseCase,
+	completeVASTaskUC *usecase.CompleteVASTaskUseCase,
+	executeKittingUC *usecase.ExecuteKittingUseCase,
 ) *Handler {
 	return &Handler{
 		getInboundUC:       getUC,
@@ -121,6 +131,10 @@ func NewHandler(
 		reportBinDeniedUC:    reportBinDeniedUC,
 		recalculatePutawayUC: recalculatePutawayUC,
 		getAlternativeBinsUC: getAlternativeBinsUC,
+		createVASOrderUC:  createVASOrderUC,
+		startVASTaskUC:    startVASTaskUC,
+		completeVASTaskUC: completeVASTaskUC,
+		executeKittingUC:  executeKittingUC,
 	}
 }
 
@@ -672,6 +686,27 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			putaway.GET("/tasks/:id/alternatives",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
 				h.GetAlternativeBins,
+			)
+		}
+
+		// ---- VAS ----
+		vas := wms.Group("/vas")
+		{
+			vas.POST("/orders",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.CreateVASOrder,
+			)
+			vas.POST("/tasks/:id/start",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.StartVASTask,
+			)
+			vas.POST("/tasks/:id/complete",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.CompleteVASTask,
+			)
+			vas.POST("/kitting/execute",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.ExecuteKitting,
 			)
 		}
 

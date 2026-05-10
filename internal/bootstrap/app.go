@@ -169,6 +169,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	putawayRepo := wmsRepo.NewPutawayRepository(dbManager.Core())
 	crossDockRepo := wmsRepo.NewCrossDockRepository(dbManager.Core())
 	putawayExceptionRepo := wmsRepo.NewPutawayExceptionRepository(dbManager.Core())
+	vasRepo := wmsRepo.NewVASRepository(dbManager.Core())
 
 	taskRepo := taskRepoPkg.NewTaskRepository(dbManager.Core())
 	formRepo := repository.NewFormRepository(dbManager.Core())
@@ -264,6 +265,20 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	recalculatePutawayUC := wmsUC.NewRecalculatePutawayUseCase(basePutawayException)
 	getAlternativeBinsUC := wmsUC.NewGetAlternativeBinsUseCase(basePutawayException)
 
+	// Batch 11 usecases (VAS)
+	baseVAS := wmsUC.BaseVASUseCase{
+		VASRepo:      vasRepo,
+		TaskRepo:     taskRepo,
+		MovementRepo: movementRepo,
+		OutboxRepo:   outboxRepo,
+		Uow:          coreTxManager,
+		Log:          log,
+	}
+	createVASOrderUC := wmsUC.NewCreateVASOrderUseCase(baseVAS)
+	startVASTaskUC := wmsUC.NewStartVASTaskUseCase(baseVAS)
+	completeVASTaskUC := wmsUC.NewCompleteVASTaskUseCase(baseVAS)
+	executeKittingUC := wmsUC.NewExecuteKittingUseCase(baseVAS)
+
 	wmsHandler := wmsHTTP.NewHandler(
 		getInboundUC,
 		getInboundByIDUC,
@@ -293,6 +308,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		reportBinDeniedUC,
 		recalculatePutawayUC,
 		getAlternativeBinsUC,
+		createVASOrderUC,
+		startVASTaskUC,
+		completeVASTaskUC,
+		executeKittingUC,
 	)
 
 	// ---- Task Orchestration Module -------------------------------------
