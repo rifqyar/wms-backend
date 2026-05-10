@@ -43,9 +43,12 @@ import (
 
 	"github.com/rifqyar/wms-backend/internal/forms/repository"
 	taskRepoPkg "github.com/rifqyar/wms-backend/internal/task/repository"
+	taskUC "github.com/rifqyar/wms-backend/internal/task/usecase"
+	taskHTTP "github.com/rifqyar/wms-backend/internal/task/delivery/http"
 	"github.com/rifqyar/wms-backend/internal/projection"
 
 	"github.com/rifqyar/wms-backend/internal/observability"
+	obsHTTP "github.com/rifqyar/wms-backend/internal/observability/delivery/http"
 	"github.com/rifqyar/wms-backend/internal/shared/event"
 	"github.com/rifqyar/wms-backend/pkg/csrf"
 	"github.com/rifqyar/wms-backend/pkg/jwtutil"
@@ -255,6 +258,25 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		truckArrivalUC,
 	)
 
+	// ---- Task Orchestration Module -------------------------------------
+
+	baseTaskOrch := taskUC.BaseTaskOrchestration{
+		TaskRepo:   taskRepo,
+		OutboxRepo: outboxRepo,
+		Uow:        coreTxManager,
+		Log:        log,
+	}
+	getTaskQueueUC := taskUC.NewGetTaskQueueUseCase(baseTaskOrch)
+	assignTaskUC := taskUC.NewAssignTaskUseCase(baseTaskOrch)
+	startTaskUC := taskUC.NewStartTaskUseCase(baseTaskOrch)
+	completeTaskUC := taskUC.NewCompleteTaskUseCase(baseTaskOrch)
+	failTaskUC := taskUC.NewFailTaskUseCase(baseTaskOrch)
+	taskHandler := taskHTTP.NewHandler(getTaskQueueUC, assignTaskUC, startTaskUC, completeTaskUC, failTaskUC)
+
+	// ---- System Observability Handler ----------------------------------
+
+	systemHandler := obsHTTP.NewHandler(outboxRepo)
+
 	// ---- Health Checker ------------------------------------------------
 
 	healthChecker := observability.NewHealthChecker(dbManager)
@@ -288,6 +310,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	invHTTP.RegisterRoutes(v1, invHandler, authMw)
 	omsHTTP.RegisterRoutes(v1, omsHandler, authMw)
 	wmsHTTP.RegisterRoutes(v1, wmsHandler, authMw)
+	taskHTTP.RegisterRoutes(v1, taskHandler, authMw)
+	obsHTTP.RegisterRoutes(v1, systemHandler, authMw)
 
 	// ---- HTTP Server ---------------------------------------------------
 

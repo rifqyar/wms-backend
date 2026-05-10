@@ -65,6 +65,36 @@ var (
 			Help:      "Number of active user sessions",
 		},
 	)
+
+	// TasksCompletedTotal counts completed tasks by type.
+	TasksCompletedTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "wms",
+			Name:      "tasks_completed_total",
+			Help:      "Total number of warehouse tasks completed",
+		},
+		[]string{"task_type"},
+	)
+
+	// TasksFailedTotal counts permanently failed tasks by type.
+	TasksFailedTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "wms",
+			Name:      "tasks_failed_total",
+			Help:      "Total number of warehouse tasks permanently failed",
+		},
+		[]string{"task_type"},
+	)
+
+	// WorkerHeartbeatAge tracks how long ago each worker last reported.
+	WorkerHeartbeatAge = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "worker_heartbeat_age_seconds",
+			Help:      "Seconds since last worker heartbeat",
+		},
+		[]string{"worker_name"},
+	)
 )
 
 // ---- Health Checks -----------------------------------------------------

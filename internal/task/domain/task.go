@@ -52,6 +52,7 @@ type Task struct {
 	AssignedDeviceID   *uuid.UUID `gorm:"type:uuid"`
 	StartedAt          *time.Time `gorm:"type:timestamptz"`
 	CompletedAt        *time.Time `gorm:"type:timestamptz"`
+	RetryCount         int        `gorm:"default:0"`
 	ExtensionData      []byte     `gorm:"type:jsonb"`
 	CreatedAt          time.Time  `gorm:"type:timestamptz;default:now()"`
 
@@ -79,6 +80,21 @@ func (t *Task) Complete() {
 	t.TaskStatus = TaskStatusCompleted
 	now := time.Now().UTC()
 	t.CompletedAt = &now
+}
+
+// Fail handles task failure with retry logic.
+// Returns true if the task was permanently failed (max retries exceeded).
+func (t *Task) Fail(maxRetries int) bool {
+	t.RetryCount++
+	if t.RetryCount >= maxRetries {
+		t.TaskStatus = TaskStatusFailed
+		return true
+	}
+	// Re-queue for retry
+	t.TaskStatus = TaskStatusPending
+	t.AssignedUserID = nil
+	t.StartedAt = nil
+	return false
 }
 
 // ---- Task Assignment (task.task_assignments) ----------------------------
