@@ -432,7 +432,6 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		middleware.RateLimiter(cfg.RateLimit.RPS, cfg.RateLimit.Burst, log),
 	)
 
-	// Register Swagger Endpoint
 	engine.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Register observability routes (no auth).
@@ -440,6 +439,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	// Register API routes under /api/v1.
 	v1 := engine.Group("/api/v1")
+	v1.Use(middleware.Idempotency(redisClient, 24*time.Hour))
+	
 	iamHTTP.RegisterRoutes(v1, iamHandler, authMw)
 	invHTTP.RegisterRoutes(v1, invHandler, authMw)
 	omsHTTP.RegisterRoutes(v1, omsHandler, authMw)

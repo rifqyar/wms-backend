@@ -3,6 +3,8 @@ package transaction
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -29,22 +31,45 @@ func NewGormUnitOfWork(db *gorm.DB) UnitOfWork {
 	return &gormUnitOfWork{db: db}
 }
 
-// Do mengeksekusi function `fn` di dalam sebuah database transaction.
+// Do mengeksekusi function `fn` di dalam sebuah database transaction dengan auto-retry.
 func (u *gormUnitOfWork) Do(ctx context.Context, fn func(ctx context.Context) error) error {
-	// Memulai GORM Transaction
-	return u.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Simpan object transaction (tx) ke dalam context dengan key baru
-		txCtx := context.WithValue(ctx, uowTxKey, tx)
+	const maxRetries = 3
+	var err error
 
-		// Eksekusi fungsi bisnis lu
-		if err := fn(txCtx); err != nil {
-			// Jika error, GORM akan otomatis melakukan Rollback
-			return fmt.Errorf("transaction failed, rolling back: %w", err)
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		err = u.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			// Simpan object transaction (tx) ke dalam context dengan key baru
+			txCtx := context.WithValue(ctx, uowTxKey, tx)
+
+			// Eksekusi fungsi bisnis lu
+			if txErr := fn(txCtx); txErr != nil {
+				return txErr
+			}
+
+			// Jika sukses, GORM akan otomatis melakukan Commit
+			return nil
+		})
+
+		if err == nil {
+			return nil // Success
 		}
 
-		// Jika sukses, GORM akan otomatis melakukan Commit
-		return nil
-	})
+		// Check for serialization (40001) or deadlock (40P01) errors
+		errStr := err.Error()
+		if strings.Contains(errStr, "SQLSTATE 40001") || strings.Contains(errStr, "SQLSTATE 40P01") || strings.Contains(errStr, "deadlock detected") || strings.Contains(errStr, "could not serialize access") {
+			if attempt < maxRetries {
+				// Exponential backoff: 50ms, 100ms, 200ms
+				backoff := time.Duration(50*(1<<attempt)) * time.Millisecond
+				time.Sleep(backoff)
+				continue
+			}
+		}
+
+		// If it's not a retryable error or max retries exceeded, break and return
+		return fmt.Errorf("transaction failed: %w", err)
+	}
+
+	return err
 }
 
 // GetTx mengekstrak instance GORM db/transaction dari context.
