@@ -168,6 +168,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	receivingRepo := wmsRepo.NewReceivingRepository(dbManager.Core())
 	putawayRepo := wmsRepo.NewPutawayRepository(dbManager.Core())
 	crossDockRepo := wmsRepo.NewCrossDockRepository(dbManager.Core())
+	putawayExceptionRepo := wmsRepo.NewPutawayExceptionRepository(dbManager.Core())
 
 	taskRepo := taskRepoPkg.NewTaskRepository(dbManager.Core())
 	formRepo := repository.NewFormRepository(dbManager.Core())
@@ -249,6 +250,20 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	evaluateCrossDockUC := wmsUC.NewEvaluateCrossDockUseCase(baseCrossDock)
 	executeCrossDockUC := wmsUC.NewExecuteCrossDockUseCase(baseCrossDock)
 
+	// Batch 10 usecases (Putaway Exceptions)
+	basePutawayException := wmsUC.BasePutawayExceptionUseCase{
+		PutawayRepo:   putawayRepo,
+		ExceptionRepo: putawayExceptionRepo,
+		TaskRepo:      taskRepo,
+		RuleEngine:    ruleEngine,
+		OutboxRepo:    outboxRepo,
+		Uow:           coreTxManager,
+		Log:           log,
+	}
+	reportBinDeniedUC := wmsUC.NewReportBinDeniedUseCase(basePutawayException)
+	recalculatePutawayUC := wmsUC.NewRecalculatePutawayUseCase(basePutawayException)
+	getAlternativeBinsUC := wmsUC.NewGetAlternativeBinsUseCase(basePutawayException)
+
 	wmsHandler := wmsHTTP.NewHandler(
 		getInboundUC,
 		getInboundByIDUC,
@@ -275,6 +290,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		truckArrivalUC,
 		evaluateCrossDockUC,
 		executeCrossDockUC,
+		reportBinDeniedUC,
+		recalculatePutawayUC,
+		getAlternativeBinsUC,
 	)
 
 	// ---- Task Orchestration Module -------------------------------------

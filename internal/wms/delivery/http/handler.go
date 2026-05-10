@@ -54,6 +54,11 @@ type Handler struct {
 	// Batch 9 — Cross-Docking
 	evaluateCrossDockUC *usecase.EvaluateCrossDockUseCase
 	executeCrossDockUC  *usecase.ExecuteCrossDockUseCase
+
+	// Batch 10 — Putaway Exception Handling
+	reportBinDeniedUC    *usecase.ReportBinDeniedUseCase
+	recalculatePutawayUC *usecase.RecalculatePutawayUseCase
+	getAlternativeBinsUC *usecase.GetAlternativeBinsUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -83,6 +88,9 @@ func NewHandler(
 	truckArrivalUC *usecase.TruckArrivalUseCase,
 	evaluateCrossDockUC *usecase.EvaluateCrossDockUseCase,
 	executeCrossDockUC *usecase.ExecuteCrossDockUseCase,
+	reportBinDeniedUC *usecase.ReportBinDeniedUseCase,
+	recalculatePutawayUC *usecase.RecalculatePutawayUseCase,
+	getAlternativeBinsUC *usecase.GetAlternativeBinsUseCase,
 ) *Handler {
 	return &Handler{
 		getInboundUC:       getUC,
@@ -108,8 +116,11 @@ func NewHandler(
 		listDockAptsUC:      listDockAptsUC,
 		truckCheckinUC:      truckCheckinUC,
 		truckArrivalUC:      truckArrivalUC,
-		evaluateCrossDockUC: evaluateCrossDockUC,
-		executeCrossDockUC:  executeCrossDockUC,
+		evaluateCrossDockUC:  evaluateCrossDockUC,
+		executeCrossDockUC:   executeCrossDockUC,
+		reportBinDeniedUC:    reportBinDeniedUC,
+		recalculatePutawayUC: recalculatePutawayUC,
+		getAlternativeBinsUC: getAlternativeBinsUC,
 	}
 }
 
@@ -647,6 +658,20 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			putaway.GET("/tasks",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
 				h.ListPutawayTasks,
+			)
+
+			// ---- Putaway Exceptions ----
+			putaway.POST("/tasks/:id/bin-denied",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.BinDenied,
+			)
+			putaway.POST("/tasks/:id/recalculate",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.RecalculatePutaway,
+			)
+			putaway.GET("/tasks/:id/alternatives",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.GetAlternativeBins,
 			)
 		}
 

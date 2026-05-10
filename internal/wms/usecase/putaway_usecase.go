@@ -137,7 +137,7 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 
 			if putawayQty > 0 {
 				// 1. Invoke Rule Engine to suggest Bin!
-				targetBin, err := uc.RuleEngine.SuggestBin(txCtx, input.TenantID, input.WarehouseID, d.ProductID, putawayQty)
+				targetBin, err := uc.RuleEngine.SuggestBin(txCtx, input.TenantID, input.WarehouseID, d.ProductID, putawayQty, nil)
 				if err != nil {
 					// Fallback to nil target bin for manual assignment later
 					targetBin = nil

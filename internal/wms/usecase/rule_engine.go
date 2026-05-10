@@ -17,7 +17,8 @@ var (
 
 // PutawayRuleEngine determines the optimal target bin for putaway operations.
 type PutawayRuleEngine interface {
-	SuggestBin(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, qty float64) (*shared_domain.BinLocation, error)
+	SuggestBin(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, qty float64, excludedBinIDs []uuid.UUID) (*shared_domain.BinLocation, error)
+	SuggestAlternatives(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, qty float64, limit int, excludedBinIDs []uuid.UUID) ([]*shared_domain.BinLocation, error)
 }
 
 // DefaultPutawayRuleEngine implements the enterprise putaway rules:
@@ -33,24 +34,19 @@ func NewPutawayRuleEngine(db *gorm.DB) PutawayRuleEngine {
 	return &DefaultPutawayRuleEngine{db: db}
 }
 
-func (e *DefaultPutawayRuleEngine) SuggestBin(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, qty float64) (*shared_domain.BinLocation, error) {
+func (e *DefaultPutawayRuleEngine) SuggestBin(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, qty float64, excludedBinIDs []uuid.UUID) (*shared_domain.BinLocation, error) {
 	var bin shared_domain.BinLocation
 
-	// Enterprise Concurrency Rule:
-	// We use `FOR UPDATE SKIP LOCKED` to ensure that multiple concurrent 
-	// putaway generations do not attempt to reserve the exact same bin if capacity is limited.
-	// 
-	// In a full implementation, we would join `master.ms_products` to check weight per unit,
-	// and sum existing `inv_inventory_balance` to calculate remaining capacity.
-	// For this simulation, we check that IsActive=true, CapacityVolume > 0, etc.
-	// and we order by PutawayPriority to simulate Zone Restrictions & FIFO/FEFO proximity.
-	
-	err := e.db.WithContext(ctx).
+	q := e.db.WithContext(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 		Where("tenant_id = ? AND warehouse_id = ? AND is_active = true", tenantID, warehouseID).
-		Where("bin_type = ?", 2). // Assuming 2 = Storage Bin
-		Order("putaway_priority DESC, aisle ASC").
-		First(&bin).Error
+		Where("bin_type = ?", 2) // Assuming 2 = Storage Bin
+
+	if len(excludedBinIDs) > 0 {
+		q = q.Where("id NOT IN ?", excludedBinIDs)
+	}
+
+	err := q.Order("putaway_priority DESC, aisle ASC").First(&bin).Error
 
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -60,4 +56,23 @@ func (e *DefaultPutawayRuleEngine) SuggestBin(ctx context.Context, tenantID, war
 	}
 
 	return &bin, nil
+}
+
+func (e *DefaultPutawayRuleEngine) SuggestAlternatives(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, qty float64, limit int, excludedBinIDs []uuid.UUID) ([]*shared_domain.BinLocation, error) {
+	var bins []*shared_domain.BinLocation
+
+	q := e.db.WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND is_active = true", tenantID, warehouseID).
+		Where("bin_type = ?", 2)
+
+	if len(excludedBinIDs) > 0 {
+		q = q.Where("id NOT IN ?", excludedBinIDs)
+	}
+
+	err := q.Order("putaway_priority DESC, aisle ASC").Limit(limit).Find(&bins).Error
+	if err != nil {
+		return nil, err
+	}
+
+	return bins, nil
 }
