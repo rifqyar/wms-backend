@@ -1,15 +1,11 @@
-// Package http contains IAM HTTP handlers and route registration.
-// Handlers ONLY handle HTTP concerns — they delegate all business logic to usecases.
 package http
 
 import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/rifqyar/wms-backend/internal/iam/usecase"
-	"github.com/rifqyar/wms-backend/internal/shared"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
 )
@@ -34,7 +30,6 @@ func NewHandler(
 type LoginRequest struct {
 	Email    string `json:"email"    validate:"required,email"`
 	Password string `json:"password" validate:"required,min=8"`
-	TenantID string `json:"tenant_id" validate:"required,uuid"`
 }
 
 // Login handles POST /api/v1/iam/login
@@ -58,13 +53,7 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 
-	tenantUUID, err := uuid.Parse(req.TenantID)
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-
-	ctx := shared.WithTenantID(c.Request.Context(), shared.TenantID(tenantUUID))
+	ctx := c.Request.Context()
 
 	out, err := h.loginUC.Execute(ctx, usecase.LoginInput{
 		Email:     req.Email,
@@ -92,7 +81,6 @@ func (h *Handler) Login(c *gin.Context) {
 
 // RefreshRequest is the POST /iam/refresh request body.
 type RefreshRequest struct {
-	TenantID     string `json:"tenant_id" validate:"required,uuid"`
 	RefreshToken string `json:"refresh_token" validate:"required"`
 }
 
@@ -116,13 +104,7 @@ func (h *Handler) Refresh(c *gin.Context) {
 		return
 	}
 
-	tenantUUID, err := uuid.Parse(req.TenantID)
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-
-	tokenPair, err := h.refreshUC.Execute(c.Request.Context(), tenantUUID, req.RefreshToken)
+	tokenPair, err := h.refreshUC.Execute(c.Request.Context(), req.RefreshToken)
 	if err != nil {
 		response.Error(c, err)
 		return

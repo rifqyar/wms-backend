@@ -262,12 +262,9 @@ definitions:
       password:
         minLength: 8
         type: string
-      tenant_id:
-        type: string
     required:
     - email
     - password
-    - tenant_id
     type: object
   internal_iam_delivery_http.LogoutRequest:
     properties:
@@ -280,11 +277,8 @@ definitions:
     properties:
       refresh_token:
         type: string
-      tenant_id:
-        type: string
     required:
     - refresh_token
-    - tenant_id
     type: object
   internal_inventory_delivery_http.ReserveStockRequest:
     properties:

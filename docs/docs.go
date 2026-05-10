@@ -1407,8 +1407,7 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "email",
-                "password",
-                "tenant_id"
+                "password"
             ],
             "properties": {
                 "email": {
@@ -1417,9 +1416,6 @@ const docTemplate = `{
                 "password": {
                     "type": "string",
                     "minLength": 8
-                },
-                "tenant_id": {
-                    "type": "string"
                 }
             }
         },
@@ -1437,14 +1433,10 @@ const docTemplate = `{
         "internal_iam_delivery_http.RefreshRequest": {
             "type": "object",
             "required": [
-                "refresh_token",
-                "tenant_id"
+                "refresh_token"
             ],
             "properties": {
                 "refresh_token": {
-                    "type": "string"
-                },
-                "tenant_id": {
                     "type": "string"
                 }
             }

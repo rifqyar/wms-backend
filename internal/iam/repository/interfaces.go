@@ -10,8 +10,8 @@ import (
 
 // UserRepository defines the persistence contract for User aggregates.
 type UserRepository interface {
-	FindByEmail(ctx context.Context, tenantID uuid.UUID, email string) (*domain.User, error)
-	FindByID(ctx context.Context, tenantID, userID uuid.UUID) (*domain.User, error)
+	FindByEmail(ctx context.Context, email string) (*domain.User, error)
+	FindByID(ctx context.Context, userID uuid.UUID) (*domain.User, error)
 	Save(ctx context.Context, user *domain.User) error
 	Update(ctx context.Context, user *domain.User) error
 }

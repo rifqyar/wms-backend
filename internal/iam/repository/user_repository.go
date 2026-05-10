@@ -23,11 +23,11 @@ func (r *userRepository) db(ctx context.Context) *gorm.DB {
 	return transaction.GetTx(ctx, r.defaultDB)
 }
 
-func (r *userRepository) FindByEmail(ctx context.Context, tenantID uuid.UUID, email string) (*domain.User, error) {
+func (r *userRepository) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
 	var user domain.User
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Roles.Permissions"). // Otomatis narik data dari schema auth
-		Where("tenant_id = ? AND email = ? AND user_status != ?", tenantID, email, domain.UserStatusInactive).
+		Where("email = ? AND user_status != ?", email, domain.UserStatusInactive).
 		First(&user).Error
 
 	if err != nil {
@@ -39,11 +39,11 @@ func (r *userRepository) FindByEmail(ctx context.Context, tenantID uuid.UUID, em
 	return &user, nil
 }
 
-func (r *userRepository) FindByID(ctx context.Context, tenantID, userID uuid.UUID) (*domain.User, error) {
+func (r *userRepository) FindByID(ctx context.Context, userID uuid.UUID) (*domain.User, error) {
 	var user domain.User
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Roles.Permissions").
-		Where("tenant_id = ? AND id = ?", tenantID, userID).
+		Where("id = ?", userID).
 		First(&user).Error
 
 	if err != nil {

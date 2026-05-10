@@ -11,7 +11,6 @@ import (
 	"github.com/rifqyar/wms-backend/internal/iam/domain"
 	"github.com/rifqyar/wms-backend/internal/iam/repository"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/security"
-	"github.com/rifqyar/wms-backend/internal/shared"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 	"github.com/rifqyar/wms-backend/pkg/jwtutil"
 )
@@ -60,10 +59,8 @@ func NewLoginUseCase(
 }
 
 func (uc *LoginUseCase) Execute(ctx context.Context, input LoginInput) (*LoginOutput, error) {
-	tenantID := uuid.UUID(shared.MustTenantID(ctx))
-
-	// 1. Resolve user by email
-	user, err := uc.userRepo.FindByEmail(ctx, tenantID, input.Email)
+	// 1. Resolve user by email across all tenants
+	user, err := uc.userRepo.FindByEmail(ctx, input.Email)
 	if err != nil {
 		return nil, apperr.ErrUnauthorized("invalid credentials")
 	}
@@ -75,6 +72,8 @@ func (uc *LoginUseCase) Execute(ctx context.Context, input LoginInput) (*LoginOu
 		)
 		return nil, apperr.ErrUnauthorized("account is not available")
 	}
+
+	tenantID := user.TenantID
 
 	// 2. Fetch credentials
 	cred, err := uc.credRepo.FindByUserID(ctx, tenantID, user.ID)

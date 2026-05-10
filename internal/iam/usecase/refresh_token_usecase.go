@@ -33,17 +33,19 @@ func NewRefreshTokenUseCase(
 		jwtManager: jwtManager, log: log, refreshTTL: refreshTTL}
 }
 
-func (uc *RefreshTokenUseCase) Execute(ctx context.Context, tenantID uuid.UUID, rawRefreshToken string) (*jwtutil.TokenPair, error) {
+func (uc *RefreshTokenUseCase) Execute(ctx context.Context, rawRefreshToken string) (*jwtutil.TokenPair, error) {
 	hash := jwtutil.HashRefreshToken(rawRefreshToken)
 	session, err := uc.sessionRepo.FindByTokenHash(ctx, hash)
 	if err != nil || !session.IsValid() {
 		return nil, apperr.ErrUnauthorized("invalid or expired refresh token")
 	}
 
-	user, err := uc.userRepo.FindByID(ctx, tenantID, session.UserID)
+	user, err := uc.userRepo.FindByID(ctx, session.UserID)
 	if err != nil || !user.IsActive() {
 		return nil, apperr.ErrUnauthorized("user account unavailable")
 	}
+
+	tenantID := user.TenantID
 
 	roles := make([]string, 0, len(user.Roles))
 	for _, r := range user.Roles {
