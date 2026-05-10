@@ -84,6 +84,7 @@ type InboundDetail struct {
 	ProductID       uuid.UUID  `gorm:"type:uuid;not null"`
 	ExpectedQty     float64    `gorm:"type:numeric(18,4);not null"`
 	ReceivedQty     float64    `gorm:"type:numeric(18,4);default:0"`
+	CrossDockQty    float64    `gorm:"type:numeric(18,4);default:0"`
 	BatchNo         string     `gorm:"type:varchar(50)"`
 	SerialNo        string     `gorm:"type:varchar(100)"`
 	ExpiryDate      *time.Time `gorm:"type:date"`

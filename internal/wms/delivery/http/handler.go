@@ -50,6 +50,10 @@ type Handler struct {
 	listDockAptsUC   *usecase.ListDockAppointmentsUseCase
 	truckCheckinUC   *usecase.TruckCheckinUseCase
 	truckArrivalUC   *usecase.TruckArrivalUseCase
+
+	// Batch 9 — Cross-Docking
+	evaluateCrossDockUC *usecase.EvaluateCrossDockUseCase
+	executeCrossDockUC  *usecase.ExecuteCrossDockUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -77,6 +81,8 @@ func NewHandler(
 	listDockAptsUC *usecase.ListDockAppointmentsUseCase,
 	truckCheckinUC *usecase.TruckCheckinUseCase,
 	truckArrivalUC *usecase.TruckArrivalUseCase,
+	evaluateCrossDockUC *usecase.EvaluateCrossDockUseCase,
+	executeCrossDockUC *usecase.ExecuteCrossDockUseCase,
 ) *Handler {
 	return &Handler{
 		getInboundUC:       getUC,
@@ -98,10 +104,12 @@ func NewHandler(
 		confirmPutawayUC:     confirmPutawayUC,
 		listPutawayTasksUC:   listPutawayTasksUC,
 		createASNUC:      createASNUC,
-		createDockAptUC:  createDockAptUC,
-		listDockAptsUC:   listDockAptsUC,
-		truckCheckinUC:   truckCheckinUC,
-		truckArrivalUC:   truckArrivalUC,
+		createDockAptUC:     createDockAptUC,
+		listDockAptsUC:      listDockAptsUC,
+		truckCheckinUC:      truckCheckinUC,
+		truckArrivalUC:      truckArrivalUC,
+		evaluateCrossDockUC: evaluateCrossDockUC,
+		executeCrossDockUC:  executeCrossDockUC,
 	}
 }
 
@@ -607,6 +615,21 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			inbounds.POST("/:id/putaway/generate",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
 				h.GeneratePutaway,
+			)
+
+			// ---- Cross-Dock Entry ----
+			inbounds.POST("/:id/crossdock/evaluate",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.EvaluateCrossDock,
+			)
+		}
+
+		// ---- Cross-Dock Execution ----
+		crossdock := wms.Group("/crossdock")
+		{
+			crossdock.POST("/tasks/:id/execute",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.ExecuteCrossDock,
 			)
 		}
 

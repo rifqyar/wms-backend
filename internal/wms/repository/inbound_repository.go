@@ -25,6 +25,7 @@ type InboundRepository interface {
 	CountByTenantAndDate(ctx context.Context, tenantID uuid.UUID, date time.Time) (int64, error)
 	DeleteDetails(ctx context.Context, inboundHeaderID uuid.UUID) error
 	UpdateDetailReceivedQty(ctx context.Context, tenantID, detailID uuid.UUID, addedQty float64) error
+	UpdateDetail(ctx context.Context, detail *domain.InboundDetail) error
 }
 
 // inboundRepository implements InboundRepository using GORM.
@@ -158,4 +159,10 @@ func (r *inboundRepository) UpdateDetailReceivedQty(ctx context.Context, tenantI
 		return apperr.ErrNotFound("inbound detail")
 	}
 	return nil
+}
+
+func (r *inboundRepository) UpdateDetail(ctx context.Context, detail *domain.InboundDetail) error {
+	return r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", detail.TenantID, detail.ID).
+		Save(detail).Error
 }

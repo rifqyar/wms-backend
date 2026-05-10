@@ -108,10 +108,36 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 
 		docType := int16(1) // Inbound
 
+		// Map Inbound Details by ID to access CrossDockQty
+		inboundDetailMap := make(map[uuid.UUID]*domain.InboundDetail)
+		for i := range inbound.Details {
+			inboundDetailMap[inbound.Details[i].ID] = &inbound.Details[i]
+		}
+
 		for _, d := range rcv.Details {
-			if d.ReceivedQty > 0 {
+			// Calculate standard putaway qty by subtracting any qty that was diverted to cross-dock
+			putawayQty := d.ReceivedQty
+			if id, ok := inboundDetailMap[d.InboundDetailID]; ok {
+				// We assume cross-dock qty was already deducted logically from the total received at the inbound line level.
+				// Since receiving detail doesn't track cross-dock separately, we subtract the header line's cross-dock.
+				// Actually, a more precise way is needed if multiple receipts occur.
+				// For now, if the inbound detail has cross-dock qty, we reduce the putaway qty.
+				// To be safe, we just use:
+				if id.CrossDockQty > 0 {
+					putawayQty -= id.CrossDockQty
+					// Decrement from map so we don't double-subtract on next receipt lines (naive approach)
+					if putawayQty < 0 {
+						id.CrossDockQty = -putawayQty // remaining cross-dock to subtract from next receipt line
+						putawayQty = 0
+					} else {
+						id.CrossDockQty = 0
+					}
+				}
+			}
+
+			if putawayQty > 0 {
 				// 1. Invoke Rule Engine to suggest Bin!
-				targetBin, err := uc.RuleEngine.SuggestBin(txCtx, input.TenantID, input.WarehouseID, d.ProductID, d.ReceivedQty)
+				targetBin, err := uc.RuleEngine.SuggestBin(txCtx, input.TenantID, input.WarehouseID, d.ProductID, putawayQty)
 				if err != nil {
 					// Fallback to nil target bin for manual assignment later
 					targetBin = nil
@@ -129,7 +155,7 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 					ProductID:     d.ProductID,
 					SourceBinID:   *d.SourceBinID, // Items are currently in the dock/staging bin
 					TargetBinID:   targetBinID,
-					Qty:           d.ReceivedQty,
+					Qty:           putawayQty,
 					BatchNo:       d.BatchNo,
 					SerialNo:      d.SerialNo,
 					PutawayStatus: domain.PutawayStatusPending,
@@ -150,7 +176,7 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 				if targetBin != nil {
 					task.TargetBinID = &targetBin.ID
 				}
-				task.ExtensionData = []byte(fmt.Sprintf(`{"putaway_detail_id": "%s", "product_id": "%s", "qty": %f}`, ptwDetail.ID, d.ProductID, d.ReceivedQty))
+				task.ExtensionData = []byte(fmt.Sprintf(`{"putaway_detail_id": "%s", "product_id": "%s", "qty": %f}`, ptwDetail.ID, d.ProductID, putawayQty))
 				
 				if err := uc.TaskRepo.Save(txCtx, task); err != nil {
 					return err
@@ -159,7 +185,7 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 		}
 
 		if len(ptw.Details) == 0 {
-			return apperr.ErrConflict("No received quantities to putaway.")
+			return apperr.ErrConflict("No received quantities to putaway (may be fully cross-docked).")
 		}
 
 		if err := uc.PutawayRepo.Save(txCtx, ptw); err != nil {

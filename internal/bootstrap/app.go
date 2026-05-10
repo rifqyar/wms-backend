@@ -153,8 +153,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// ---- OMS Module ----------------------------------------------------
 
 	orderRepo := omsRepo.NewOrderRepository(dbManager.Core())
+	demandRepo := omsRepo.NewDemandRepository(dbManager.Core())
 	getOrdersUC := omsUC.NewGetOrdersUseCase(orderRepo)
 	createOrderUC := omsUC.NewCreateSalesOrderUseCase(coreTxManager, orderRepo, log)
+	demandQueryUC := omsUC.NewDemandQueryUseCase(demandRepo)
 	omsHandler := omsHTTP.NewHandler(getOrdersUC, createOrderUC)
 
 	// ---- WMS Module ----------------------------------------------------
@@ -165,6 +167,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	truckCheckinRepo := wmsRepo.NewTruckCheckinRepository(dbManager.Core())
 	receivingRepo := wmsRepo.NewReceivingRepository(dbManager.Core())
 	putawayRepo := wmsRepo.NewPutawayRepository(dbManager.Core())
+	crossDockRepo := wmsRepo.NewCrossDockRepository(dbManager.Core())
 
 	taskRepo := taskRepoPkg.NewTaskRepository(dbManager.Core())
 	formRepo := repository.NewFormRepository(dbManager.Core())
@@ -232,6 +235,20 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	truckCheckinUC := wmsUC.NewTruckCheckinUseCase(coreTxManager, truckCheckinRepo, dockAptRepo, log)
 	truckArrivalUC := wmsUC.NewTruckArrivalUseCase(coreTxManager, inboundRepo, truckCheckinRepo, log)
 
+	// Batch 9 usecases (Cross-Docking)
+	baseCrossDock := wmsUC.BaseCrossDockUseCase{
+		InboundRepo:   inboundRepo,
+		CrossDockRepo: crossDockRepo,
+		MovementRepo:  movementRepo,
+		TaskRepo:      taskRepo,
+		OutboxRepo:    outboxRepo,
+		DemandService: demandQueryUC,
+		Uow:           coreTxManager,
+		Log:           log,
+	}
+	evaluateCrossDockUC := wmsUC.NewEvaluateCrossDockUseCase(baseCrossDock)
+	executeCrossDockUC := wmsUC.NewExecuteCrossDockUseCase(baseCrossDock)
+
 	wmsHandler := wmsHTTP.NewHandler(
 		getInboundUC,
 		getInboundByIDUC,
@@ -256,6 +273,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		listDockAptsUC,
 		truckCheckinUC,
 		truckArrivalUC,
+		evaluateCrossDockUC,
+		executeCrossDockUC,
 	)
 
 	// ---- Task Orchestration Module -------------------------------------

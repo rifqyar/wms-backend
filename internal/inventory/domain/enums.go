@@ -107,6 +107,7 @@ const (
 	ReferenceTypeOutbound      ReferenceType = 9
 	ReferenceTypePutaway       ReferenceType = 10
 	ReferenceTypeQC            ReferenceType = 11
+	ReferenceTypeCrossDock     ReferenceType = 12
 )
 
 func (m ReferenceType) String() string {
@@ -133,6 +134,8 @@ func (m ReferenceType) String() string {
 		return "Putaway"
 	case ReferenceTypeQC:
 		return "QC"
+	case ReferenceTypeCrossDock:
+		return "Cross Dock"
 	default:
 		return "unknown"
 	}
