@@ -32,6 +32,10 @@ import (
 	analyticsRepo "github.com/rifqyar/wms-backend/internal/analytics/repository"
 	analyticsUC "github.com/rifqyar/wms-backend/internal/analytics/usecase"
 
+	masterHTTP "github.com/rifqyar/wms-backend/internal/master/delivery/http"
+	masterRepo "github.com/rifqyar/wms-backend/internal/master/repository"
+	masterUC "github.com/rifqyar/wms-backend/internal/master/usecase"
+
 	invHTTP "github.com/rifqyar/wms-backend/internal/inventory/delivery/http"
 	invProjection "github.com/rifqyar/wms-backend/internal/inventory/projection"
 	invRepo "github.com/rifqyar/wms-backend/internal/inventory/repository"
@@ -132,6 +136,12 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	refreshUC := iamUC.NewRefreshTokenUseCase(sessionRepo, userRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
 	logoutUC := iamUC.NewLogoutUseCase(sessionRepo, log)
 	iamHandler := iamHTTP.NewHandler(loginUC, refreshUC, logoutUC)
+
+	// ---- Master Module -------------------------------------------------
+
+	warehouseRepo := masterRepo.NewWarehouseRepository(dbManager.Core())
+	getWarehousesUC := masterUC.NewGetWarehousesUseCase(warehouseRepo, log)
+	masterHandler := masterHTTP.NewHandler(getWarehousesUC)
 
 	// ---- Inventory Module ----------------------------------------------
 
@@ -463,6 +473,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	v1.Use(middleware.Idempotency(redisClient, 24*time.Hour))
 	
 	iamHTTP.RegisterRoutes(v1, iamHandler, authMw)
+	masterHTTP.RegisterRoutes(v1, masterHandler, authMw)
 	invHTTP.RegisterRoutes(v1, invHandler, authMw)
 	omsHTTP.RegisterRoutes(v1, omsHandler, authMw)
 	wmsHTTP.RegisterRoutes(v1, wmsHandler, authMw)

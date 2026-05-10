@@ -419,6 +419,46 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/master/warehouses": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get all active warehouses for the logged-in user's tenant",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Master"
+                ],
+                "summary": "Get warehouses",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/oms/orders": {
             "get": {
                 "security": [

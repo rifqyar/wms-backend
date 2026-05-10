@@ -675,6 +675,31 @@ paths:
       summary: Reserve Stock
       tags:
       - Inventory
+  /api/v1/master/warehouses:
+    get:
+      consumes:
+      - application/json
+      description: Get all active warehouses for the logged-in user's tenant
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get warehouses
+      tags:
+      - Master
   /api/v1/oms/orders:
     get:
       consumes:
