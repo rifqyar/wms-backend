@@ -42,6 +42,17 @@ func (r *sessionRepository) FindByTokenHash(ctx context.Context, hash string) (*
 	return &session, nil
 }
 
+func (r *sessionRepository) FindByUserID(ctx context.Context, userID uuid.UUID) ([]*domain.UserSession, error) {
+	var sessions []*domain.UserSession
+	err := r.db(ctx).WithContext(ctx).
+		Where("user_id = ? AND revoked_at IS NULL AND expires_at > NOW()", userID).
+		Find(&sessions).Error
+	if err != nil {
+		return nil, err
+	}
+	return sessions, nil
+}
+
 func (r *sessionRepository) Revoke(ctx context.Context, sessionID uuid.UUID) error {
 	return r.db(ctx).WithContext(ctx).
 		Model(&domain.UserSession{}).

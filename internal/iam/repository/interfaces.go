@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/rifqyar/wms-backend/internal/iam/domain"
+	shared_domain "github.com/rifqyar/wms-backend/internal/shared/domain"
 )
 
 // UserRepository defines the persistence contract for User aggregates.
@@ -20,6 +21,7 @@ type UserRepository interface {
 type SessionRepository interface {
 	Save(ctx context.Context, session *domain.UserSession) error
 	FindByTokenHash(ctx context.Context, hash string) (*domain.UserSession, error)
+	FindByUserID(ctx context.Context, userID uuid.UUID) ([]*domain.UserSession, error)
 	Revoke(ctx context.Context, sessionID uuid.UUID) error
 	RevokeAllByUser(ctx context.Context, userID uuid.UUID) error
 }
@@ -28,4 +30,9 @@ type SessionRepository interface {
 type RoleRepository interface {
 	FindByCode(ctx context.Context, tenantID uuid.UUID, roleCode string) (*domain.Role, error)
 	FindAllByTenant(ctx context.Context, tenantID uuid.UUID) ([]domain.Role, error)
+}
+
+// TenantRepository defines the contract for fetching Tenants for superadmins.
+type TenantRepository interface {
+	FindAll(ctx context.Context) ([]*shared_domain.Tenant, error)
 }

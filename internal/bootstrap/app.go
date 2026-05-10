@@ -131,11 +131,14 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	sessionRepo := iamRepo.NewSessionRepository(dbManager.IAM())
 	credRepo := iamRepo.NewCredentialRepository(dbManager.IAM())
 	_ = iamRepo.NewRoleRepository(dbManager.IAM())
+	tenantRepo := iamRepo.NewTenantRepository(dbManager.Core())
 
 	loginUC := iamUC.NewLoginUseCase(userRepo, credRepo, sessionRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
 	refreshUC := iamUC.NewRefreshTokenUseCase(sessionRepo, userRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
 	logoutUC := iamUC.NewLogoutUseCase(sessionRepo, log)
-	iamHandler := iamHTTP.NewHandler(loginUC, refreshUC, logoutUC)
+	sessionUC := iamUC.NewSessionUseCase(sessionRepo, log)
+	tenantUC := iamUC.NewTenantUseCase(tenantRepo, log)
+	iamHandler := iamHTTP.NewHandler(loginUC, refreshUC, logoutUC, sessionUC, tenantUC)
 
 	// ---- Master Module -------------------------------------------------
 

@@ -628,6 +628,61 @@ paths:
       summary: Refresh Access Token
       tags:
       - IAM
+  /api/v1/iam/sessions:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve all active sessions for the authenticated user
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get active sessions
+      tags:
+      - IAM
+  /api/v1/iam/sessions/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Revoke a specific session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Revoke session
+      tags:
+      - IAM
+  /api/v1/iam/tenants:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve all active tenants (superadmin only)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get all tenants
+      tags:
+      - IAM
   /api/v1/inventory/balance/{product_id}:
     get:
       consumes:

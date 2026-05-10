@@ -1,11 +1,14 @@
 package http
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/rifqyar/wms-backend/internal/iam/usecase"
+	"github.com/rifqyar/wms-backend/pkg/middleware"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
 )
@@ -15,6 +18,8 @@ type Handler struct {
 	loginUC   *usecase.LoginUseCase
 	refreshUC *usecase.RefreshTokenUseCase
 	logoutUC  *usecase.LogoutUseCase
+	sessionUC usecase.SessionUseCase
+	tenantUC  usecase.TenantUseCase
 }
 
 // NewHandler creates a new IAM HTTP handler.
@@ -22,8 +27,16 @@ func NewHandler(
 	loginUC *usecase.LoginUseCase,
 	refreshUC *usecase.RefreshTokenUseCase,
 	logoutUC *usecase.LogoutUseCase,
+	sessionUC usecase.SessionUseCase,
+	tenantUC usecase.TenantUseCase,
 ) *Handler {
-	return &Handler{loginUC: loginUC, refreshUC: refreshUC, logoutUC: logoutUC}
+	return &Handler{
+		loginUC:   loginUC,
+		refreshUC: refreshUC,
+		logoutUC:  logoutUC,
+		sessionUC: sessionUC,
+		tenantUC:  tenantUC,
+	}
 }
 
 // LoginRequest is the POST /iam/login request body.
@@ -153,8 +166,101 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 	{
 		iam.POST("/login", h.Login)
 		iam.POST("/refresh", h.Refresh)
-		// Logout requires a valid access token to prevent anonymous calls.
-		// Note: passing authMw here ensures only authenticated requests can hit logout
-		iam.POST("/logout", authMw, h.Logout)
+		
+		secured := iam.Group("")
+		secured.Use(authMw)
+		{
+			secured.POST("/logout", h.Logout)
+			secured.GET("/sessions", h.GetSessions)
+			secured.DELETE("/sessions/:id", h.RevokeSession)
+			secured.GET("/tenants", h.GetTenants)
+		}
 	}
+}
+
+// GetSessions handles GET /api/v1/iam/sessions
+// @Summary      Get active sessions
+// @Description  Retrieve all active sessions for the authenticated user
+// @Tags         IAM
+// @Accept       json
+// @Produce      json
+// @Success      200   {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/iam/sessions [get]
+func (h *Handler) GetSessions(c *gin.Context) {
+	principal := middleware.GetPrincipal(c)
+	userID, err := uuid.Parse(principal.UserID)
+	if err != nil {
+		response.Error(c, errors.New("unauthorized"))
+		return
+	}
+
+	sessions, err := h.sessionUC.ListActiveSessions(c.Request.Context(), userID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "active sessions retrieved", sessions)
+}
+
+// RevokeSession handles DELETE /api/v1/iam/sessions/:id
+// @Summary      Revoke session
+// @Description  Revoke a specific session
+// @Tags         IAM
+// @Accept       json
+// @Produce      json
+// @Param        id   path      string  true  "Session ID"
+// @Success      204   "No Content"
+// @Security     BearerAuth
+// @Router       /api/v1/iam/sessions/{id} [delete]
+func (h *Handler) RevokeSession(c *gin.Context) {
+	principal := middleware.GetPrincipal(c)
+	userID, err := uuid.Parse(principal.UserID)
+	if err != nil {
+		response.Error(c, errors.New("unauthorized"))
+		return
+	}
+
+	sessionIDStr := c.Param("id")
+	sessionID, err := uuid.Parse(sessionIDStr)
+	if err != nil {
+		response.Error(c, errors.New("invalid session ID"))
+		return
+	}
+
+	if err := h.sessionUC.RevokeSession(c.Request.Context(), sessionID, userID); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// GetTenants handles GET /api/v1/iam/tenants
+// @Summary      Get all tenants
+// @Description  Retrieve all active tenants (superadmin only)
+// @Tags         IAM
+// @Accept       json
+// @Produce      json
+// @Success      200   {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/iam/tenants [get]
+func (h *Handler) GetTenants(c *gin.Context) {
+	principal := middleware.GetPrincipal(c)
+	isSuperAdmin := false
+	for _, role := range principal.Roles {
+		if role == "SUPERADMIN" {
+			isSuperAdmin = true
+			break
+		}
+	}
+	
+	tenants, err := h.tenantUC.ListTenants(c.Request.Context(), isSuperAdmin)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "tenants retrieved", tenants)
 }
