@@ -78,6 +78,14 @@ type Handler struct {
 	listTrailersUC       *usecase.ListTrailersUseCase
 	createTransportUC    *usecase.CreateTransportUseCase
 	updateTransportETAUC *usecase.UpdateTransportETAUseCase
+
+	// Phase 12.3 — Advanced QC & Partial Pallet
+	createQCRuleUC          *usecase.CreateQCRuleUseCase
+	generateQCSampleUC      *usecase.GenerateQCSampleUseCase
+	recordQCSampleResultUC  *usecase.RecordQCSampleResultUseCase
+	createHandlingUnitUC    *usecase.CreateHandlingUnitUseCase
+	consolidatePalletsUC    *usecase.ConsolidatePalletsUseCase
+	splitPalletUC           *usecase.SplitPalletUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -123,6 +131,12 @@ func NewHandler(
 	listTrailersUC *usecase.ListTrailersUseCase,
 	createTransportUC *usecase.CreateTransportUseCase,
 	updateTransportETAUC *usecase.UpdateTransportETAUseCase,
+	createQCRuleUC *usecase.CreateQCRuleUseCase,
+	generateQCSampleUC *usecase.GenerateQCSampleUseCase,
+	recordQCSampleResultUC *usecase.RecordQCSampleResultUseCase,
+	createHandlingUnitUC *usecase.CreateHandlingUnitUseCase,
+	consolidatePalletsUC *usecase.ConsolidatePalletsUseCase,
+	splitPalletUC *usecase.SplitPalletUseCase,
 ) *Handler {
 	return &Handler{
 		getInboundUC:       getUC,
@@ -166,6 +180,12 @@ func NewHandler(
 		listTrailersUC:       listTrailersUC,
 		createTransportUC:    createTransportUC,
 		updateTransportETAUC: updateTransportETAUC,
+		createQCRuleUC:         createQCRuleUC,
+		generateQCSampleUC:     generateQCSampleUC,
+		recordQCSampleResultUC: recordQCSampleResultUC,
+		createHandlingUnitUC:   createHandlingUnitUC,
+		consolidatePalletsUC:   consolidatePalletsUC,
+		splitPalletUC:          splitPalletUC,
 	}
 }
 
@@ -815,6 +835,40 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			transports.POST("/eta",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
 				h.UpdateTransportETA,
+			)
+		}
+
+		// ---- Advanced QC Sampling ----
+		qc := wms.Group("/qc")
+		{
+			qc.POST("/rules",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.CreateQCRule,
+			)
+			qc.POST("/samples/generate",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.GenerateQCSample,
+			)
+			qc.POST("/samples/:id/result",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.RecordQCSampleResult,
+			)
+		}
+
+		// ---- Pallet / Handling Unit Management ----
+		pallets := wms.Group("/pallets")
+		{
+			pallets.POST("",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.CreateHandlingUnit,
+			)
+			pallets.POST("/consolidate",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.ConsolidatePallets,
+			)
+			pallets.POST("/:id/split",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.SplitPallet,
 			)
 		}
 

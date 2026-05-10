@@ -77,17 +77,22 @@ func NewASNNo(seq int64) string {
 	return fmt.Sprintf("ASN-%s-%05d", time.Now().UTC().Format("20060102"), seq)
 }
 
-// HandlingUnit represents a pallet, carton, or tote.
+// HandlingUnit represents a pallet, carton, or tote (LPN tracked).
 // Table: wms.wms_handling_units
 type HandlingUnit struct {
 	ID           uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	TenantID     uuid.UUID  `gorm:"type:uuid;not null"`
 	WarehouseID  uuid.UUID  `gorm:"type:uuid;not null"`
 	HUNo         string     `gorm:"type:varchar(50);not null"`
+	LPNCode      string     `gorm:"type:varchar(50);not null"`
 	HUType       *HUType    `gorm:"type:smallint"`
+	Status       HUStatus   `gorm:"type:smallint;not null;default:0"`
 	ParentHUID   *uuid.UUID `gorm:"type:uuid"`
 	CurrentBinID *uuid.UUID `gorm:"type:uuid"`
 	CreatedAt    time.Time  `gorm:"type:timestamptz;default:now()"`
+	UpdatedAt    time.Time  `gorm:"type:timestamptz;default:now()"`
+
+	Contents []HUContent `gorm:"foreignKey:HUID"`
 }
 
 func (HandlingUnit) TableName() string { return "wms.wms_handling_units" }

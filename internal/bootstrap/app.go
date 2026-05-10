@@ -306,6 +306,21 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	createTransportUC := wmsUC.NewCreateTransportUseCase(baseYard)
 	updateTransportETAUC := wmsUC.NewUpdateTransportETAUseCase(baseYard)
 
+	// Phase 12.3 usecases (Advanced QC & Partial Pallet)
+	qcPalletRepo := wmsRepo.NewQCPalletRepository(dbManager.Core())
+	baseQCPallet := wmsUC.BaseQCPalletUseCase{
+		QCPalletRepo: qcPalletRepo,
+		OutboxRepo:   outboxRepo,
+		Uow:          coreTxManager,
+		Log:          log,
+	}
+	createQCRuleUC := wmsUC.NewCreateQCRuleUseCase(baseQCPallet)
+	generateQCSampleUC := wmsUC.NewGenerateQCSampleUseCase(baseQCPallet)
+	recordQCSampleResultUC := wmsUC.NewRecordQCSampleResultUseCase(baseQCPallet)
+	createHandlingUnitUC := wmsUC.NewCreateHandlingUnitUseCase(baseQCPallet)
+	consolidatePalletsUC := wmsUC.NewConsolidatePalletsUseCase(baseQCPallet)
+	splitPalletUC := wmsUC.NewSplitPalletUseCase(baseQCPallet)
+
 	wmsHandler := wmsHTTP.NewHandler(
 		getInboundUC,
 		getInboundByIDUC,
@@ -348,6 +363,12 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		listTrailersUC,
 		createTransportUC,
 		updateTransportETAUC,
+		createQCRuleUC,
+		generateQCSampleUC,
+		recordQCSampleResultUC,
+		createHandlingUnitUC,
+		consolidatePalletsUC,
+		splitPalletUC,
 	)
 
 	// ---- Task Orchestration Module -------------------------------------

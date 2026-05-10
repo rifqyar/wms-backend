@@ -243,6 +243,17 @@ const (
 	HUTypeTote   HUType = 3
 )
 
+// ---- HU Status ---------------------------------------------------------
+
+type HUStatus int16
+
+const (
+	HUStatusActive       HUStatus = 0
+	HUStatusConsolidated HUStatus = 1
+	HUStatusSplit        HUStatus = 2
+	HUStatusArchived     HUStatus = 3
+)
+
 // ---- Hold Status -------------------------------------------------------
 
 type HoldStatus int16
