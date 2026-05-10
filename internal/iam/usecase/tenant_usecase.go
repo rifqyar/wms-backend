@@ -2,12 +2,12 @@ package usecase
 
 import (
 	"context"
-	"errors"
 
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/iam/repository"
 	shared_domain "github.com/rifqyar/wms-backend/internal/shared/domain"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
 type TenantUseCase interface {
@@ -28,7 +28,7 @@ func NewTenantUseCase(tenantRepo repository.TenantRepository, log *zap.Logger) T
 
 func (uc *tenantUseCase) ListTenants(ctx context.Context, isSuperAdmin bool) ([]*shared_domain.Tenant, error) {
 	if !isSuperAdmin {
-		return nil, errors.New("unauthorized: only superadmins can list all tenants")
+		return nil, apperr.ErrForbidden("unauthorized: only superadmins can list all tenants")
 	}
 
 	tenants, err := uc.tenantRepo.FindAll(ctx)
