@@ -21,6 +21,11 @@ type Handler struct {
 	startTaskUC  *usecase.StartTaskUseCase
 	completeUC   *usecase.CompleteTaskUseCase
 	failTaskUC   *usecase.FailTaskUseCase
+
+	// Phase 12.4
+	upsertWorkerUC      *usecase.UpsertWorkerProfileUseCase
+	triggerOptUC        *usecase.TriggerOptimizationUseCase
+	completeTaskLaborUC *usecase.CompleteTaskWithLaborUseCase
 }
 
 // NewHandler creates a new Task Handler.
@@ -30,13 +35,19 @@ func NewHandler(
 	startTaskUC *usecase.StartTaskUseCase,
 	completeUC *usecase.CompleteTaskUseCase,
 	failTaskUC *usecase.FailTaskUseCase,
+	upsertWorkerUC *usecase.UpsertWorkerProfileUseCase,
+	triggerOptUC *usecase.TriggerOptimizationUseCase,
+	completeTaskLaborUC *usecase.CompleteTaskWithLaborUseCase,
 ) *Handler {
 	return &Handler{
-		getQueueUC:   getQueueUC,
-		assignTaskUC: assignTaskUC,
-		startTaskUC:  startTaskUC,
-		completeUC:   completeUC,
-		failTaskUC:   failTaskUC,
+		getQueueUC:          getQueueUC,
+		assignTaskUC:        assignTaskUC,
+		startTaskUC:         startTaskUC,
+		completeUC:          completeUC,
+		failTaskUC:          failTaskUC,
+		upsertWorkerUC:      upsertWorkerUC,
+		triggerOptUC:        triggerOptUC,
+		completeTaskLaborUC: completeTaskLaborUC,
 	}
 }
 
@@ -59,11 +70,19 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		tasks.POST("/:id/complete",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
-			h.CompleteTask,
+			h.CompleteTaskWithLabor, // Overrides legacy CompleteTask
 		)
 		tasks.POST("/:id/fail",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
 			h.FailTask,
+		)
+		tasks.POST("/workers",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+			h.UpsertWorkerProfile,
+		)
+		tasks.POST("/optimize",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+			h.TriggerOptimization,
 		)
 	}
 }

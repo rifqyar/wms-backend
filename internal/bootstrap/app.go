@@ -373,6 +373,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	// ---- Task Orchestration Module -------------------------------------
 
+	laborRepo := taskRepoPkg.NewLaborRepository(dbManager.Core())
 	baseTaskOrch := taskUC.BaseTaskOrchestration{
 		TaskRepo:   taskRepo,
 		OutboxRepo: outboxRepo,
@@ -384,7 +385,23 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	startTaskUC := taskUC.NewStartTaskUseCase(baseTaskOrch)
 	completeTaskUC := taskUC.NewCompleteTaskUseCase(baseTaskOrch)
 	failTaskUC := taskUC.NewFailTaskUseCase(baseTaskOrch)
-	taskHandler := taskHTTP.NewHandler(getTaskQueueUC, assignTaskUC, startTaskUC, completeTaskUC, failTaskUC)
+
+	// Phase 12.4 usecases
+	upsertWorkerUC := taskUC.NewUpsertWorkerProfileUseCase(baseTaskOrch, laborRepo)
+	taskBatchingEngine := taskUC.NewTaskBatchingEngine(baseTaskOrch, laborRepo)
+	triggerOptUC := taskUC.NewTriggerOptimizationUseCase(taskBatchingEngine)
+	completeTaskLaborUC := taskUC.NewCompleteTaskWithLaborUseCase(baseTaskOrch, laborRepo)
+
+	taskHandler := taskHTTP.NewHandler(
+		getTaskQueueUC,
+		assignTaskUC,
+		startTaskUC,
+		completeTaskUC,
+		failTaskUC,
+		upsertWorkerUC,
+		triggerOptUC,
+		completeTaskLaborUC,
+	)
 
 	// ---- System Observability Handler ----------------------------------
 

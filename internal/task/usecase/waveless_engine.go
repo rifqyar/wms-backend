@@ -1,0 +1,265 @@
+package usecase
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+
+	"github.com/rifqyar/wms-backend/internal/task/domain"
+	"github.com/rifqyar/wms-backend/internal/task/repository"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
+)
+
+// TaskBatchingEngine implements Waveless Task Optimization.
+// It continuously re-evaluates the queue to assign tasks to the optimal workers.
+type TaskBatchingEngine struct {
+	BaseTaskOrchestration
+	LaborRepo repository.LaborRepository
+}
+
+func NewTaskBatchingEngine(base BaseTaskOrchestration, laborRepo repository.LaborRepository) *TaskBatchingEngine {
+	return &TaskBatchingEngine{
+		BaseTaskOrchestration: base,
+		LaborRepo:             laborRepo,
+	}
+}
+
+// OptimizeQueue evaluates pending tasks and available workers to create optimal assignments.
+func (e *TaskBatchingEngine) OptimizeQueue(ctx context.Context, tenantID, warehouseID uuid.UUID) error {
+	return e.Uow.Do(ctx, func(txCtx context.Context) error {
+		// 1. Get all available workers (not fatigued, active)
+		workers, err := e.LaborRepo.ListAvailableWorkers(txCtx, tenantID, warehouseID, nil, nil)
+		if err != nil {
+			return err
+		}
+
+		if len(workers) == 0 {
+			e.Log.Info("Waveless Engine: No available workers to assign tasks")
+			return nil
+		}
+
+		// 2. Get high priority queued tasks (Pending only)
+		tasks, err := e.TaskRepo.FindQueuedTasks(txCtx, tenantID, warehouseID, nil)
+		if err != nil {
+			return err
+		}
+
+		// 3. Assign tasks to optimal workers
+		// In a true waveless engine, we would compute a distance matrix between workers' current locations
+		// and the tasks' source bins. For this implementation, we simulate it by matching skills and capacity.
+		assignmentsMade := 0
+
+		for i := range tasks {
+			task := &tasks[i]
+			if task.TaskStatus != domain.TaskStatusPending {
+				continue
+			}
+
+			// Find best worker for this task
+			var bestWorker *domain.WorkerProfile
+			var bestWorkerIdx int
+
+			for j := range workers {
+				w := workers[j]
+				if w.CanAcceptTask() && w.HasSkill(task.TaskType) {
+					bestWorker = w
+					bestWorkerIdx = j
+					break // Simplified: First capable worker with capacity
+				}
+			}
+
+			if bestWorker != nil {
+				// Assign task
+				task.Assign(bestWorker.UserID)
+				if err := e.TaskRepo.Update(txCtx, task); err != nil {
+					return err
+				}
+
+				now := time.Now().UTC()
+				assignment := &domain.TaskAssignment{
+					ID:             uuid.New(),
+					TaskID:         task.ID,
+					AssignedUserID: bestWorker.UserID,
+					AssignedAt:     now,
+				}
+				if err := e.TaskRepo.SaveAssignment(txCtx, assignment); err != nil {
+					return err
+				}
+
+				history := &domain.TaskHistory{
+					ID:        uuid.New(),
+					TaskID:    task.ID,
+					NewStatus: (*int16)(&task.TaskStatus),
+					Remarks:   "Assigned by Waveless Optimization Engine",
+					ChangedAt: now,
+				}
+				if err := e.TaskRepo.SaveHistory(txCtx, history); err != nil {
+					return err
+				}
+
+				// Update worker profile
+				bestWorker.ActiveTasks++
+				if err := e.LaborRepo.UpdateWorkerProfile(txCtx, bestWorker); err != nil {
+					return err
+				}
+
+				// Re-insert updated worker into slice or remove if full
+				if !bestWorker.CanAcceptTask() {
+					// Remove from available pool
+					workers = append(workers[:bestWorkerIdx], workers[bestWorkerIdx+1:]...)
+				}
+
+				assignmentsMade++
+				_ = e.emitOutboxEvent(txCtx, tenantID, task.ID, "Task", "TaskAssigned", map[string]any{
+					"task_id": task.ID, "user_id": bestWorker.UserID,
+				})
+			}
+		}
+
+		e.Log.Info("Waveless Engine: Optimization cycle complete", zap.Int("assignments_made", assignmentsMade))
+		return nil
+	})
+}
+
+// ==============================================================================
+// Manage Worker Profiles & Forecasts
+// ==============================================================================
+
+type UpsertWorkerProfileInput struct {
+	UserID             uuid.UUID `json:"user_id"`
+	TenantID           uuid.UUID
+	WarehouseID        uuid.UUID
+	ZoneID             *uuid.UUID `json:"zone_id"`
+	MaxConcurrentTasks int        `json:"max_concurrent_tasks"`
+	SkillsBitmap       int        `json:"skills_bitmap"`
+}
+
+type UpsertWorkerProfileUseCase struct {
+	BaseTaskOrchestration
+	LaborRepo repository.LaborRepository
+}
+
+func NewUpsertWorkerProfileUseCase(base BaseTaskOrchestration, laborRepo repository.LaborRepository) *UpsertWorkerProfileUseCase {
+	return &UpsertWorkerProfileUseCase{BaseTaskOrchestration: base, LaborRepo: laborRepo}
+}
+
+func (uc *UpsertWorkerProfileUseCase) Execute(ctx context.Context, input UpsertWorkerProfileInput) error {
+	profile, err := uc.LaborRepo.FindWorkerProfile(ctx, input.UserID)
+
+	if err != nil {
+		// Create new
+		profile = &domain.WorkerProfile{
+			UserID:             input.UserID,
+			TenantID:           input.TenantID,
+			WarehouseID:        input.WarehouseID,
+			ZoneID:             input.ZoneID,
+			MaxConcurrentTasks: input.MaxConcurrentTasks,
+			SkillsBitmap:       input.SkillsBitmap,
+			IsActive:           true,
+			CreatedAt:          time.Now().UTC(),
+			UpdatedAt:          time.Now().UTC(),
+		}
+		return uc.LaborRepo.SaveWorkerProfile(ctx, profile)
+	}
+
+	// Update existing
+	profile.ZoneID = input.ZoneID
+	profile.MaxConcurrentTasks = input.MaxConcurrentTasks
+	profile.SkillsBitmap = input.SkillsBitmap
+	profile.UpdatedAt = time.Now().UTC()
+	return uc.LaborRepo.UpdateWorkerProfile(ctx, profile)
+}
+
+// ==============================================================================
+
+type OptimizeQueueInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+}
+
+type TriggerOptimizationUseCase struct {
+	Engine *TaskBatchingEngine
+}
+
+func NewTriggerOptimizationUseCase(engine *TaskBatchingEngine) *TriggerOptimizationUseCase {
+	return &TriggerOptimizationUseCase{Engine: engine}
+}
+
+func (uc *TriggerOptimizationUseCase) Execute(ctx context.Context, input OptimizeQueueInput) error {
+	// In a real scenario, this might trigger a background job.
+	// For API response purposes, we run it synchronously here.
+	return uc.Engine.OptimizeQueue(ctx, input.TenantID, input.WarehouseID)
+}
+
+// ==============================================================================
+// Task Completion Hook to free up worker capacity
+// ==============================================================================
+
+// CompleteTaskWithLabor implements task completion and frees the worker's capacity.
+type CompleteTaskWithLaborUseCase struct {
+	BaseTaskOrchestration
+	LaborRepo repository.LaborRepository
+}
+
+func NewCompleteTaskWithLaborUseCase(base BaseTaskOrchestration, laborRepo repository.LaborRepository) *CompleteTaskWithLaborUseCase {
+	return &CompleteTaskWithLaborUseCase{BaseTaskOrchestration: base, LaborRepo: laborRepo}
+}
+
+func (uc *CompleteTaskWithLaborUseCase) Execute(ctx context.Context, taskID uuid.UUID, userID uuid.UUID) error {
+	return uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		task, err := uc.TaskRepo.FindByID(txCtx, taskID)
+		if err != nil {
+			return err
+		}
+
+		if task.TaskStatus != domain.TaskStatusInProgress {
+			return apperr.ErrConflict("Task is not in progress")
+		}
+		if task.AssignedUserID == nil || *task.AssignedUserID != userID {
+			return apperr.ErrConflict("Task is not assigned to you")
+		}
+
+		// Complete the task
+		oldStatus := int16(task.TaskStatus)
+		task.Complete()
+		if err := uc.TaskRepo.Update(txCtx, task); err != nil {
+			return err
+		}
+
+		// Save history
+		now := time.Now().UTC()
+		history := &domain.TaskHistory{
+			ID:        uuid.New(),
+			TaskID:    task.ID,
+			OldStatus: &oldStatus,
+			NewStatus: (*int16)(&task.TaskStatus),
+			ChangedBy: &userID,
+			ChangedAt: now,
+		}
+		if err := uc.TaskRepo.SaveHistory(txCtx, history); err != nil {
+			return err
+		}
+
+		// Free worker capacity
+		worker, err := uc.LaborRepo.FindWorkerProfile(txCtx, userID)
+		if err == nil && worker != nil {
+			if worker.ActiveTasks > 0 {
+				worker.ActiveTasks--
+			}
+			worker.FatigueLevel += 0.5 // Arbitrary fatigue increment per task
+			worker.LastActiveAt = now
+			worker.UpdatedAt = now
+			if err := uc.LaborRepo.UpdateWorkerProfile(txCtx, worker); err != nil {
+				return err
+			}
+		}
+
+		_ = uc.emitOutboxEvent(txCtx, task.TenantID, task.ID, "Task", "TaskCompleted", map[string]any{
+			"task_id": task.ID, "user_id": userID,
+		})
+
+		return nil
+	})
+}
