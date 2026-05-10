@@ -200,8 +200,23 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	failQCUC := wmsUC.NewFailQCUseCase(baseQC)
 	rejectQCUC := wmsUC.NewRejectQCUseCase(baseQC)
 
-	createPutawayUC := wmsUC.NewCreatePutawayUseCase(coreTxManager, inboundRepo, receivingRepo, putawayRepo, log)
-	confirmPutawayUC := wmsUC.NewConfirmPutawayUseCase(coreTxManager, inboundRepo, putawayRepo, stockRepo, movementRepo, log)
+	ruleEngine := wmsUC.NewPutawayRuleEngine(dbManager.Core())
+	basePutaway := wmsUC.BasePutawayUseCase{
+		InboundRepo:   inboundRepo,
+		ReceivingRepo: receivingRepo,
+		PutawayRepo:   putawayRepo,
+		MovementRepo:  movementRepo,
+		TaskRepo:      taskRepo,
+		OutboxRepo:    outboxRepo,
+		RuleEngine:    ruleEngine,
+		Uow:           coreTxManager,
+		Log:           log,
+	}
+
+	generatePutawayUC := wmsUC.NewGeneratePutawayUseCase(basePutaway)
+	startPutawayUC := wmsUC.NewStartPutawayUseCase(basePutaway)
+	confirmPutawayUC := wmsUC.NewConfirmPutawayUseCase(basePutaway)
+	listPutawayTasksUC := wmsUC.NewListPutawayTasksUseCase(basePutaway)
 
 	// Batch 2 usecases
 	createASNUC := wmsUC.NewCreateASNUseCase(coreTxManager, asnRepo, inboundRepo, log)
@@ -225,8 +240,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		passQCUC,
 		failQCUC,
 		rejectQCUC,
-		createPutawayUC,
+		generatePutawayUC,
+		startPutawayUC,
 		confirmPutawayUC,
+		listPutawayTasksUC,
 		createASNUC,
 		createDockAptUC,
 		listDockAptsUC,

@@ -39,8 +39,10 @@ type Handler struct {
 	failQCUC   *usecase.FailQCUseCase
 	rejectQCUC *usecase.RejectQCUseCase
 
-	createPutawayUC    *usecase.CreatePutawayUseCase
-	confirmPutawayUC   *usecase.ConfirmPutawayUseCase
+	generatePutawayUC    *usecase.GeneratePutawayUseCase
+	startPutawayUC       *usecase.StartPutawayUseCase
+	confirmPutawayUC     *usecase.ConfirmPutawayUseCase
+	listPutawayTasksUC   *usecase.ListPutawayTasksUseCase
 
 	// Batch 2 — ASN & Dock Scheduling
 	createASNUC      *usecase.CreateASNUseCase
@@ -66,8 +68,10 @@ func NewHandler(
 	passQCUC *usecase.PassQCUseCase,
 	failQCUC *usecase.FailQCUseCase,
 	rejectQCUC *usecase.RejectQCUseCase,
-	createPutawayUC *usecase.CreatePutawayUseCase,
+	generatePutawayUC *usecase.GeneratePutawayUseCase,
+	startPutawayUC *usecase.StartPutawayUseCase,
 	confirmPutawayUC *usecase.ConfirmPutawayUseCase,
+	listPutawayTasksUC *usecase.ListPutawayTasksUseCase,
 	createASNUC *usecase.CreateASNUseCase,
 	createDockAptUC *usecase.CreateDockAppointmentUseCase,
 	listDockAptsUC *usecase.ListDockAppointmentsUseCase,
@@ -89,8 +93,10 @@ func NewHandler(
 		passQCUC:             passQCUC,
 		failQCUC:             failQCUC,
 		rejectQCUC:           rejectQCUC,
-		createPutawayUC:    createPutawayUC,
-		confirmPutawayUC:   confirmPutawayUC,
+		generatePutawayUC:    generatePutawayUC,
+		startPutawayUC:       startPutawayUC,
+		confirmPutawayUC:     confirmPutawayUC,
+		listPutawayTasksUC:   listPutawayTasksUC,
 		createASNUC:      createASNUC,
 		createDockAptUC:  createDockAptUC,
 		listDockAptsUC:   listDockAptsUC,
@@ -596,6 +602,29 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
 				h.RejectQC,
 			)
+
+			// ---- Putaway Entry ----
+			inbounds.POST("/:id/putaway/generate",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.GeneratePutaway,
+			)
+		}
+
+		// ---- Putaway Execution ----
+		putaway := wms.Group("/putaway")
+		{
+			putaway.POST("/tasks/:id/start",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.StartPutawayTask,
+			)
+			putaway.POST("/tasks/:id/confirm",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.ConfirmPutawayTask,
+			)
+			putaway.GET("/tasks",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.ListPutawayTasks,
+			)
 		}
 
 		// ---- Dock Appointments ----
@@ -634,17 +663,5 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			h.CreateInbound,
 		)
 
-		// ---- Execution (Putaway) ----
-		putaway := wms.Group("/putaway")
-		{
-			putaway.POST("",
-				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
-				h.CreatePutaway,
-			)
-			putaway.POST("/:id/confirm",
-				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
-				h.ConfirmPutaway,
-			)
-		}
 	}
 }

@@ -17,6 +17,7 @@ import (
 type ReceivingRepository interface {
 	Save(ctx context.Context, receiving *domain.Receiving) error
 	FindByID(ctx context.Context, tenantID, warehouseID, receivingID uuid.UUID) (*domain.Receiving, error)
+	FindByInboundID(ctx context.Context, tenantID, warehouseID, inboundID uuid.UUID) (*domain.Receiving, error)
 	UpdateStatus(ctx context.Context, tenantID, warehouseID, receivingID uuid.UUID, status domain.ReceivingStatus) error
 	UpdateDetailReceivedQty(ctx context.Context, tenantID, detailID uuid.UUID, addedQty, damagedQty, rejectedQty float64) error
 	CountByTenantAndDate(ctx context.Context, tenantID uuid.UUID, date time.Time) (int64, error)
@@ -44,6 +45,19 @@ func (r *receivingRepository) FindByID(ctx context.Context, tenantID, warehouseI
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Details").
 		Where("tenant_id = ? AND warehouse_id = ? AND id = ?", tenantID, warehouseID, receivingID).
+		First(&receiving).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("receiving document")
+	}
+	return &receiving, err
+}
+
+func (r *receivingRepository) FindByInboundID(ctx context.Context, tenantID, warehouseID, inboundID uuid.UUID) (*domain.Receiving, error) {
+	var receiving domain.Receiving
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND warehouse_id = ? AND inbound_id = ?", tenantID, warehouseID, inboundID).
 		First(&receiving).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
