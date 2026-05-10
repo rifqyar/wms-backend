@@ -433,6 +433,34 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/iam/warehouse": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieve all active warehouses allowed for the authenticated user in the current tenant",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "IAM"
+                ],
+                "summary": "Get user warehouses",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/inventory/balance/{product_id}": {
             "get": {
                 "security": [

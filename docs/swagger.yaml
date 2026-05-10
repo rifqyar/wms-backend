@@ -683,6 +683,24 @@ paths:
       summary: Get all tenants
       tags:
       - IAM
+  /api/v1/iam/warehouse:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve all active warehouses allowed for the authenticated user
+        in the current tenant
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_rifqyar_wms-backend_pkg_response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get user warehouses
+      tags:
+      - IAM
   /api/v1/inventory/balance/{product_id}:
     get:
       consumes:

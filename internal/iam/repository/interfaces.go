@@ -36,3 +36,8 @@ type RoleRepository interface {
 type TenantRepository interface {
 	FindAll(ctx context.Context) ([]*shared_domain.Tenant, error)
 }
+
+// WarehouseRepository defines the contract for fetching Warehouses for a tenant.
+type WarehouseRepository interface {
+	FindByTenant(ctx context.Context, tenantID uuid.UUID) ([]*shared_domain.Warehouse, error)
+}

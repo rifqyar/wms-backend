@@ -18,8 +18,9 @@ type Handler struct {
 	loginUC   *usecase.LoginUseCase
 	refreshUC *usecase.RefreshTokenUseCase
 	logoutUC  *usecase.LogoutUseCase
-	sessionUC usecase.SessionUseCase
-	tenantUC  usecase.TenantUseCase
+	sessionUC   usecase.SessionUseCase
+	tenantUC    usecase.TenantUseCase
+	warehouseUC usecase.WarehouseUseCase
 }
 
 // NewHandler creates a new IAM HTTP handler.
@@ -29,13 +30,15 @@ func NewHandler(
 	logoutUC *usecase.LogoutUseCase,
 	sessionUC usecase.SessionUseCase,
 	tenantUC usecase.TenantUseCase,
+	warehouseUC usecase.WarehouseUseCase,
 ) *Handler {
 	return &Handler{
-		loginUC:   loginUC,
-		refreshUC: refreshUC,
-		logoutUC:  logoutUC,
-		sessionUC: sessionUC,
-		tenantUC:  tenantUC,
+		loginUC:     loginUC,
+		refreshUC:   refreshUC,
+		logoutUC:    logoutUC,
+		sessionUC:   sessionUC,
+		tenantUC:    tenantUC,
+		warehouseUC: warehouseUC,
 	}
 }
 
@@ -174,6 +177,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 			secured.GET("/sessions", h.GetSessions)
 			secured.DELETE("/sessions/:id", h.RevokeSession)
 			secured.GET("/tenants", h.GetTenants)
+			secured.GET("/warehouse", h.GetWarehouses)
 		}
 	}
 }
@@ -263,4 +267,30 @@ func (h *Handler) GetTenants(c *gin.Context) {
 	}
 
 	response.OK(c, "tenants retrieved", tenants)
+}
+
+// GetWarehouses handles GET /api/v1/iam/warehouse
+// @Summary      Get user warehouses
+// @Description  Retrieve all active warehouses allowed for the authenticated user in the current tenant
+// @Tags         IAM
+// @Accept       json
+// @Produce      json
+// @Success      200   {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/iam/warehouse [get]
+func (h *Handler) GetWarehouses(c *gin.Context) {
+	principal := middleware.GetPrincipal(c)
+	tenantID, err := uuid.Parse(principal.TenantID)
+	if err != nil {
+		response.Error(c, errors.New("invalid tenant ID in token"))
+		return
+	}
+	
+	warehouses, err := h.warehouseUC.ListWarehouses(c.Request.Context(), tenantID, principal.WarehouseIDs)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "warehouses retrieved", warehouses)
 }
