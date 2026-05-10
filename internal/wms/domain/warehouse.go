@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -64,9 +65,17 @@ type ASN struct {
 	ExpectedArrival *time.Time `gorm:"type:timestamptz"`
 	ASNStatus       ASNStatus  `gorm:"type:smallint;default:0"`
 	CreatedAt       time.Time  `gorm:"type:timestamptz;default:now()"`
+
+	// Application-level link (not in original DDL but stored via extension or join)
+	InboundHeaderID *uuid.UUID `gorm:"-"` // transient, used in usecase orchestration
 }
 
 func (ASN) TableName() string { return "wms.wms_asn" }
+
+// NewASNNo generates a sequential ASN number.
+func NewASNNo(seq int64) string {
+	return fmt.Sprintf("ASN-%s-%05d", time.Now().UTC().Format("20060102"), seq)
+}
 
 // HandlingUnit represents a pallet, carton, or tote.
 // Table: wms.wms_handling_units

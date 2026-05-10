@@ -225,3 +225,72 @@ const (
 	HoldStatusActive   HoldStatus = 1
 	HoldStatusReleased HoldStatus = 2
 )
+
+// ---- Appointment Status ------------------------------------------------
+
+type AppointmentStatus int16
+
+const (
+	AppointmentStatusScheduled AppointmentStatus = 0
+	AppointmentStatusConfirmed AppointmentStatus = 1
+	AppointmentStatusArrived   AppointmentStatus = 2
+	AppointmentStatusCompleted AppointmentStatus = 3
+	AppointmentStatusCancelled AppointmentStatus = 4
+	AppointmentStatusNoShow    AppointmentStatus = 5
+)
+
+// String returns a human-readable name for the appointment status.
+func (s AppointmentStatus) String() string {
+	switch s {
+	case AppointmentStatusScheduled:
+		return "SCHEDULED"
+	case AppointmentStatusConfirmed:
+		return "CONFIRMED"
+	case AppointmentStatusArrived:
+		return "ARRIVED"
+	case AppointmentStatusCompleted:
+		return "COMPLETED"
+	case AppointmentStatusCancelled:
+		return "CANCELLED"
+	case AppointmentStatusNoShow:
+		return "NO_SHOW"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+// ---- Appointment Type --------------------------------------------------
+
+type AppointmentType int16
+
+const (
+	AppointmentTypeInbound  AppointmentType = 1
+	AppointmentTypeOutbound AppointmentType = 2
+)
+
+// ---- Checkin Status ----------------------------------------------------
+
+type CheckinStatus int16
+
+const (
+	CheckinStatusPending    CheckinStatus = 0
+	CheckinStatusCheckedIn  CheckinStatus = 1
+	CheckinStatusAtDock     CheckinStatus = 2
+	CheckinStatusCheckedOut CheckinStatus = 3
+)
+
+// String returns a human-readable name for the checkin status.
+func (s CheckinStatus) String() string {
+	switch s {
+	case CheckinStatusPending:
+		return "PENDING"
+	case CheckinStatusCheckedIn:
+		return "CHECKED_IN"
+	case CheckinStatusAtDock:
+		return "AT_DOCK"
+	case CheckinStatusCheckedOut:
+		return "CHECKED_OUT"
+	default:
+		return "UNKNOWN"
+	}
+}

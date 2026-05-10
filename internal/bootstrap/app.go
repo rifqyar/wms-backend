@@ -145,6 +145,11 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// ---- WMS Module ----------------------------------------------------
 
 	inboundRepo := wmsRepo.NewInboundRepository(dbManager.Core())
+	asnRepo := wmsRepo.NewASNRepository(dbManager.Core())
+	dockAptRepo := wmsRepo.NewDockAppointmentRepository(dbManager.Core())
+	truckCheckinRepo := wmsRepo.NewTruckCheckinRepository(dbManager.Core())
+
+	// Batch 1 usecases
 	getInboundUC := wmsUC.NewGetInboundUseCase(inboundRepo)
 	getInboundByIDUC := wmsUC.NewGetInboundByIDUseCase(inboundRepo)
 	createInboundUC := wmsUC.NewCreateInboundUseCase(coreTxManager, inboundRepo, log)
@@ -152,6 +157,14 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	releaseInboundUC := wmsUC.NewReleaseInboundUseCase(coreTxManager, inboundRepo, log)
 	cancelInboundUC := wmsUC.NewCancelInboundUseCase(coreTxManager, inboundRepo, log)
 	createPutawayUC := wmsUC.NewPutawayUseCase(inboundRepo, stockRepo, movementRepo, coreTxManager, log)
+
+	// Batch 2 usecases
+	createASNUC := wmsUC.NewCreateASNUseCase(coreTxManager, asnRepo, inboundRepo, log)
+	createDockAptUC := wmsUC.NewCreateDockAppointmentUseCase(coreTxManager, dockAptRepo, log)
+	listDockAptsUC := wmsUC.NewListDockAppointmentsUseCase(dockAptRepo)
+	truckCheckinUC := wmsUC.NewTruckCheckinUseCase(coreTxManager, truckCheckinRepo, dockAptRepo, log)
+	truckArrivalUC := wmsUC.NewTruckArrivalUseCase(coreTxManager, inboundRepo, truckCheckinRepo, log)
+
 	wmsHandler := wmsHTTP.NewHandler(
 		getInboundUC,
 		getInboundByIDUC,
@@ -160,6 +173,11 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		releaseInboundUC,
 		cancelInboundUC,
 		createPutawayUC,
+		createASNUC,
+		createDockAptUC,
+		listDockAptsUC,
+		truckCheckinUC,
+		truckArrivalUC,
 	)
 
 	// ---- Health Checker ------------------------------------------------

@@ -20,6 +20,7 @@ import (
 
 // Handler holds all WMS HTTP handlers.
 type Handler struct {
+	// Batch 1 — Inbound Foundation
 	getInboundUC      *usecase.GetInboundUseCase
 	getInboundByIDUC  *usecase.GetInboundByIDUseCase
 	createInboundUC   *usecase.CreateInboundUseCase
@@ -27,6 +28,13 @@ type Handler struct {
 	releaseInboundUC  *usecase.ReleaseInboundUseCase
 	cancelInboundUC   *usecase.CancelInboundUseCase
 	putawayUC         *usecase.PutawayUseCase
+
+	// Batch 2 — ASN & Dock Scheduling
+	createASNUC      *usecase.CreateASNUseCase
+	createDockAptUC  *usecase.CreateDockAppointmentUseCase
+	listDockAptsUC   *usecase.ListDockAppointmentsUseCase
+	truckCheckinUC   *usecase.TruckCheckinUseCase
+	truckArrivalUC   *usecase.TruckArrivalUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -38,6 +46,11 @@ func NewHandler(
 	releaseUC *usecase.ReleaseInboundUseCase,
 	cancelUC *usecase.CancelInboundUseCase,
 	putawayUC *usecase.PutawayUseCase,
+	createASNUC *usecase.CreateASNUseCase,
+	createDockAptUC *usecase.CreateDockAppointmentUseCase,
+	listDockAptsUC *usecase.ListDockAppointmentsUseCase,
+	truckCheckinUC *usecase.TruckCheckinUseCase,
+	truckArrivalUC *usecase.TruckArrivalUseCase,
 ) *Handler {
 	return &Handler{
 		getInboundUC:     getUC,
@@ -47,6 +60,11 @@ func NewHandler(
 		releaseInboundUC: releaseUC,
 		cancelInboundUC:  cancelUC,
 		putawayUC:        putawayUC,
+		createASNUC:      createASNUC,
+		createDockAptUC:  createDockAptUC,
+		listDockAptsUC:   listDockAptsUC,
+		truckCheckinUC:   truckCheckinUC,
+		truckArrivalUC:   truckArrivalUC,
 	}
 }
 
@@ -530,6 +548,36 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			inbounds.POST("/:id/cancel",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
 				h.CancelInbound,
+			)
+			inbounds.POST("/:id/asn",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.CreateASN,
+			)
+		}
+
+		// ---- Dock Appointments ----
+		dock := wms.Group("/dock")
+		{
+			dock.POST("/appointments",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.CreateDockAppointment,
+			)
+			dock.GET("/appointments",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.ListDockAppointments,
+			)
+		}
+
+		// ---- Truck Operations ----
+		truck := wms.Group("/truck")
+		{
+			truck.POST("/checkin",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.TruckCheckin,
+			)
+			truck.POST("/arrival",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.TruckArrival,
 			)
 		}
 
