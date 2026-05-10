@@ -63,5 +63,9 @@ func main() {
 	log_.Info("--- Seeding OMS & WMS ---")
 	SeedOrders(tenants, warehouses, products)
 
+	// 7. Seed Forms Master Data
+	log_.Info("--- Seeding Forms ---")
+	SeedForms(tenants)
+
 	log_.Info("Seeding completed successfully!")
 }

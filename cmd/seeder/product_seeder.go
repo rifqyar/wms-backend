@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -26,6 +27,11 @@ func SeedProducts(tenants map[string]*shared.Tenant) map[string]*domain.Product 
 	catFrozen := createCategory(db, tenants["FROZEN"].ID, "CAT-FROZEN", "Frozen Foods")
 	catSteel := createCategory(db, tenants["STEEL"].ID, "CAT-STEEL", "Raw Steel")
 
+	catIndofood := createCategory(db, tenants["INDOFOOD"].ID, "CAT-NOODLE", "Instant Noodles")
+	catUnilever := createCategory(db, tenants["UNILEVER"].ID, "CAT-CARE", "Personal Care")
+	catKalbe := createCategory(db, tenants["KALBE"].ID, "CAT-PHARMA", "Pharmaceuticals")
+	catGgrm := createCategory(db, tenants["GGRM"].ID, "CAT-TOBACCO", "Tobacco Products")
+
 	// --- Products ---
 
 	// Frozen Products
@@ -39,12 +45,48 @@ func SeedProducts(tenants map[string]*shared.Tenant) map[string]*domain.Product 
 	beamAttrs, _ := json.Marshal(map[string]any{"weight_kg": 500, "length_mm": 6000})
 	steelBeam := createProduct(db, tenants["STEEL"].ID, catSteel.ID, "STEEL-BEAM-H500", "H-Beam Steel 500x200", "PCS", 3, 2, beamAttrs) // Serial tracked, FIFO
 
-	log_.Info("seeded 3 products and related master data")
+	// Indofood Products
+	noodleAttrs, _ := json.Marshal(map[string]any{"flavor": "Soto", "shelf_life_days": 365})
+	indofoodNoodle := createProduct(db, tenants["INDOFOOD"].ID, catIndofood.ID, "INDO-MIE-SOTO", "Indomie Rasa Soto", "CTN", 2, 1, noodleAttrs) // Batch tracked, FEFO
+
+	// Unilever Products
+	soapAttrs, _ := json.Marshal(map[string]any{"fragrance": "Rose", "volume_ml": 400})
+	unileverSoap := createProduct(db, tenants["UNILEVER"].ID, catUnilever.ID, "UNI-SOAP-ROSE", "Lux Body Wash Rose 400ml", "BTL", 2, 1, soapAttrs)
+
+	// Kalbe Products
+	medAttrs, _ := json.Marshal(map[string]any{"dosage_mg": 500, "prescription_required": false})
+	kalbeMed := createProduct(db, tenants["KALBE"].ID, catKalbe.ID, "KLB-PCT-500", "Paracetamol 500mg", "BOX", 2, 1, medAttrs)
+
+	// Gudang Garam Products
+	cigarAttrs, _ := json.Marshal(map[string]any{"tar_mg": 30, "nicotine_mg": 1.8})
+	ggrmCigar := createProduct(db, tenants["GGRM"].ID, catGgrm.ID, "GGRM-S-12", "Gudang Garam Surya 12", "SLP", 2, 2, cigarAttrs) // Batch, FIFO
+
+	// Extra dozens of products for each tenant
+	for code, tenant := range tenants {
+		if code == "PLATFORM" {
+			continue
+		}
+
+		cat := createCategory(db, tenant.ID, fmt.Sprintf("CAT-GEN-%s", code), "General Merchandise")
+		attrs, _ := json.Marshal(map[string]any{"general_attr": "default"})
+
+		for i := 1; i <= 24; i++ {
+			sku := fmt.Sprintf("SKU-%s-%03d", code, i)
+			name := fmt.Sprintf("%s Generic Product %03d", tenant.TenantName, i)
+			createProduct(db, tenant.ID, cat.ID, sku, name, "PCS", 1, 1, attrs) // Standard tracking
+		}
+	}
+
+	log_.Info("seeded products and related master data for all tenants")
 
 	return map[string]*domain.Product{
 		"CHICKEN":    chicken,
 		"BEEF":       beef,
 		"STEEL_BEAM": steelBeam,
+		"INDOMIE":    indofoodNoodle,
+		"LUX_SOAP":   unileverSoap,
+		"PARACETAMOL": kalbeMed,
+		"GGRM_SURYA": ggrmCigar,
 	}
 }
 

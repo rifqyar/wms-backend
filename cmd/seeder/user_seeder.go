@@ -65,6 +65,18 @@ func SeedUsersAndAuth(tenants map[string]*shared_domain.Tenant) {
 	superAdminRole := createRole(db, tenants["PLATFORM"].ID, "SUPER_ADMIN", "Super Administrator", true)
 	tenantAdminRole := createRole(db, tenants["FROZEN"].ID, "TENANT_ADMIN", "Tenant Administrator", false)
 	warehouseOpRole := createRole(db, tenants["FROZEN"].ID, "WAREHOUSE_OPERATOR", "Warehouse Operator", false)
+	
+	indofoodAdminRole := createRole(db, tenants["INDOFOOD"].ID, "TENANT_ADMIN", "Tenant Administrator", false)
+	indofoodOpRole := createRole(db, tenants["INDOFOOD"].ID, "WAREHOUSE_OPERATOR", "Warehouse Operator", false)
+
+	unileverAdminRole := createRole(db, tenants["UNILEVER"].ID, "TENANT_ADMIN", "Tenant Administrator", false)
+	unileverOpRole := createRole(db, tenants["UNILEVER"].ID, "WAREHOUSE_OPERATOR", "Warehouse Operator", false)
+
+	kalbeAdminRole := createRole(db, tenants["KALBE"].ID, "TENANT_ADMIN", "Tenant Administrator", false)
+	kalbeOpRole := createRole(db, tenants["KALBE"].ID, "WAREHOUSE_OPERATOR", "Warehouse Operator", false)
+
+	ggrmAdminRole := createRole(db, tenants["GGRM"].ID, "TENANT_ADMIN", "Tenant Administrator", false)
+	ggrmOpRole := createRole(db, tenants["GGRM"].ID, "WAREHOUSE_OPERATOR", "Warehouse Operator", false)
 
 	// 3. Mapping Permissions to Roles
 	for _, perm := range allPerms {
@@ -74,6 +86,10 @@ func SeedUsersAndAuth(tenants map[string]*shared_domain.Tenant) {
 		// Tenant Admin dapet semua KECUALI create platform/master data
 		if perm.PermissionCode != string(rbac.Of(rbac.ModulePlatform, rbac.ActionCreate)) {
 			assignPermissionToRole(db, tenantAdminRole.ID, perm.ID)
+			assignPermissionToRole(db, indofoodAdminRole.ID, perm.ID)
+			assignPermissionToRole(db, unileverAdminRole.ID, perm.ID)
+			assignPermissionToRole(db, kalbeAdminRole.ID, perm.ID)
+			assignPermissionToRole(db, ggrmAdminRole.ID, perm.ID)
 		}
 
 		// Warehouse Operator cuma dapet akses baca + eksekusi fisik gudang (WMS & Inventory Execute)
@@ -81,6 +97,10 @@ func SeedUsersAndAuth(tenants map[string]*shared_domain.Tenant) {
 			perm.PermissionCode == string(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)) ||
 			perm.PermissionCode == string(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)) {
 			assignPermissionToRole(db, warehouseOpRole.ID, perm.ID)
+			assignPermissionToRole(db, indofoodOpRole.ID, perm.ID)
+			assignPermissionToRole(db, unileverOpRole.ID, perm.ID)
+			assignPermissionToRole(db, kalbeOpRole.ID, perm.ID)
+			assignPermissionToRole(db, ggrmOpRole.ID, perm.ID)
 		}
 	}
 
@@ -93,6 +113,22 @@ func SeedUsersAndAuth(tenants map[string]*shared_domain.Tenant) {
 
 	// 6. Setup Steel Tenant Users
 	createUser(db, tenants["STEEL"].ID, "Steel Admin", "steeladmin", "admin@steel.local", "Admin123!", tenantAdminRole.ID, false)
+
+	// 7. Setup Indofood Users
+	createUser(db, tenants["INDOFOOD"].ID, "Indofood Admin", "indofoodadmin", "admin@indofood.co.id", "Admin123!", indofoodAdminRole.ID, false)
+	createUser(db, tenants["INDOFOOD"].ID, "Indofood Operator", "indofoodop", "op@indofood.co.id", "Operator123!", indofoodOpRole.ID, false)
+
+	// 8. Setup Unilever Users
+	createUser(db, tenants["UNILEVER"].ID, "Unilever Admin", "unileveradmin", "admin@unilever.co.id", "Admin123!", unileverAdminRole.ID, false)
+	createUser(db, tenants["UNILEVER"].ID, "Unilever Operator", "unileverop", "op@unilever.co.id", "Operator123!", unileverOpRole.ID, false)
+
+	// 9. Setup Kalbe Users
+	createUser(db, tenants["KALBE"].ID, "Kalbe Admin", "kalbeadmin", "admin@kalbe.co.id", "Admin123!", kalbeAdminRole.ID, false)
+	createUser(db, tenants["KALBE"].ID, "Kalbe Operator", "kalbeop", "op@kalbe.co.id", "Operator123!", kalbeOpRole.ID, false)
+
+	// 10. Setup Gudang Garam Users
+	createUser(db, tenants["GGRM"].ID, "Gudang Garam Admin", "ggrmadmin", "admin@gudanggaramtbk.com", "Admin123!", ggrmAdminRole.ID, false)
+	createUser(db, tenants["GGRM"].ID, "Gudang Garam Operator", "ggrmop", "op@gudanggaramtbk.com", "Operator123!", ggrmOpRole.ID, false)
 
 	log_.Info("seeded users, roles, and permissions safely")
 }
