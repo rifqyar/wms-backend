@@ -24,6 +24,7 @@ type InboundRepository interface {
 	UpdateStatus(ctx context.Context, tenantID, warehouseID, inboundID uuid.UUID, newStatus domain.InboundStatus) error
 	CountByTenantAndDate(ctx context.Context, tenantID uuid.UUID, date time.Time) (int64, error)
 	DeleteDetails(ctx context.Context, inboundHeaderID uuid.UUID) error
+	UpdateDetailReceivedQty(ctx context.Context, tenantID, detailID uuid.UUID, addedQty float64) error
 }
 
 // inboundRepository implements InboundRepository using GORM.
@@ -141,4 +142,20 @@ func (r *inboundRepository) DeleteDetails(ctx context.Context, inboundHeaderID u
 	return r.db(ctx).WithContext(ctx).
 		Where("inbound_header_id = ?", inboundHeaderID).
 		Delete(&domain.InboundDetail{}).Error
+}
+
+// UpdateDetailReceivedQty atomically increments the received_qty for a specific inbound detail line.
+func (r *inboundRepository) UpdateDetailReceivedQty(ctx context.Context, tenantID, detailID uuid.UUID, addedQty float64) error {
+	result := r.db(ctx).WithContext(ctx).
+		Model(&domain.InboundDetail{}).
+		Where("tenant_id = ? AND id = ?", tenantID, detailID).
+		UpdateColumn("received_qty", gorm.Expr("received_qty + ?", addedQty))
+
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return apperr.ErrNotFound("inbound detail")
+	}
+	return nil
 }

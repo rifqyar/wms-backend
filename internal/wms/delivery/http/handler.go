@@ -27,7 +27,12 @@ type Handler struct {
 	updateInboundUC   *usecase.UpdateInboundUseCase
 	releaseInboundUC  *usecase.ReleaseInboundUseCase
 	cancelInboundUC   *usecase.CancelInboundUseCase
-	putawayUC         *usecase.PutawayUseCase
+
+	// Batch 3 — Execution
+	createReceivingUC  *usecase.CreateReceivingUseCase
+	confirmReceivingUC *usecase.ConfirmReceivingUseCase
+	createPutawayUC    *usecase.CreatePutawayUseCase
+	confirmPutawayUC   *usecase.ConfirmPutawayUseCase
 
 	// Batch 2 — ASN & Dock Scheduling
 	createASNUC      *usecase.CreateASNUseCase
@@ -45,7 +50,10 @@ func NewHandler(
 	updateUC *usecase.UpdateInboundUseCase,
 	releaseUC *usecase.ReleaseInboundUseCase,
 	cancelUC *usecase.CancelInboundUseCase,
-	putawayUC *usecase.PutawayUseCase,
+	createReceivingUC *usecase.CreateReceivingUseCase,
+	confirmReceivingUC *usecase.ConfirmReceivingUseCase,
+	createPutawayUC *usecase.CreatePutawayUseCase,
+	confirmPutawayUC *usecase.ConfirmPutawayUseCase,
 	createASNUC *usecase.CreateASNUseCase,
 	createDockAptUC *usecase.CreateDockAppointmentUseCase,
 	listDockAptsUC *usecase.ListDockAppointmentsUseCase,
@@ -53,13 +61,16 @@ func NewHandler(
 	truckArrivalUC *usecase.TruckArrivalUseCase,
 ) *Handler {
 	return &Handler{
-		getInboundUC:     getUC,
-		getInboundByIDUC: getByIDUC,
-		createInboundUC:  createUC,
-		updateInboundUC:  updateUC,
-		releaseInboundUC: releaseUC,
-		cancelInboundUC:  cancelUC,
-		putawayUC:        putawayUC,
+		getInboundUC:       getUC,
+		getInboundByIDUC:   getByIDUC,
+		createInboundUC:    createUC,
+		updateInboundUC:    updateUC,
+		releaseInboundUC:   releaseUC,
+		cancelInboundUC:    cancelUC,
+		createReceivingUC:  createReceivingUC,
+		confirmReceivingUC: confirmReceivingUC,
+		createPutawayUC:    createPutawayUC,
+		confirmPutawayUC:   confirmPutawayUC,
 		createASNUC:      createASNUC,
 		createDockAptUC:  createDockAptUC,
 		listDockAptsUC:   listDockAptsUC,
@@ -490,30 +501,6 @@ func (h *Handler) CancelInbound(c *gin.Context) {
 	})
 }
 
-// ---- Putaway (POST /api/v1/wms/putaway) ----------------------------------
-
-func (h *Handler) ExecutePutaway(c *gin.Context) {
-	var req usecase.PutawayInput
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, err)
-		return
-	}
-
-	// Extract tenant from context via middleware auth
-	tenantID, _ := uuid.Parse(c.GetString("tenant_id"))
-	userID, _ := uuid.Parse(c.GetString("user_id"))
-
-	req.TenantID = tenantID
-	req.ExecutedBy = userID.String()
-
-	err := h.putawayUC.Execute(c.Request.Context(), req)
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-
-	response.Created(c, "putaway completed and stock updated", nil)
-}
 
 // ---- Route Registration --------------------------------------------------
 
@@ -591,10 +578,29 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			h.CreateInbound,
 		)
 
-		// ---- Putaway ----
-		wms.POST("/putaway",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
-			h.ExecutePutaway,
-		)
+		// ---- Execution (Receiving & Putaway) ----
+		receiving := wms.Group("/receiving")
+		{
+			receiving.POST("",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.CreateReceiving,
+			)
+			receiving.POST("/:id/confirm",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.ConfirmReceiving,
+			)
+		}
+
+		putaway := wms.Group("/putaway")
+		{
+			putaway.POST("",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				h.CreatePutaway,
+			)
+			putaway.POST("/:id/confirm",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.ConfirmPutaway,
+			)
+		}
 	}
 }

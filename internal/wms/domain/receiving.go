@@ -1,12 +1,13 @@
 package domain
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// Receiving represents a goods receipt transaction.
+// Receiving represents a receiving document.
 // Table: wms.wms_receiving
 type Receiving struct {
 	ID              uuid.UUID       `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
@@ -19,12 +20,18 @@ type Receiving struct {
 	ReceivedAt      *time.Time      `gorm:"type:timestamptz"`
 	CreatedAt       time.Time       `gorm:"type:timestamptz;default:now()"`
 
-	Details []ReceivingDetail `gorm:"foreignKey:ReceivingID"`
+	InboundHeader *InboundHeader    `gorm:"foreignKey:InboundHeaderID"`
+	Details       []ReceivingDetail `gorm:"foreignKey:ReceivingID"`
 }
 
 func (Receiving) TableName() string { return "wms.wms_receiving" }
 
-// ReceivingDetail represents a line in a receiving transaction.
+// NewReceivingNo generates a sequential receiving number.
+func NewReceivingNo(seq int64) string {
+	return fmt.Sprintf("RCV-%s-%05d", time.Now().UTC().Format("20060102"), seq)
+}
+
+// ReceivingDetail represents a line item in a receiving document.
 // Table: wms.wms_receiving_details
 type ReceivingDetail struct {
 	ID              uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
@@ -43,3 +50,23 @@ type ReceivingDetail struct {
 }
 
 func (ReceivingDetail) TableName() string { return "wms.wms_receiving_details" }
+
+// TransitionTo validates and applies a status transition.
+func (r *Receiving) TransitionTo(target ReceivingStatus) error {
+	// Simple state machine: Pending -> Partial -> Completed
+	if r.ReceivingStatus == ReceivingStatusCompleted {
+		return fmt.Errorf("cannot transition from completed receiving task")
+	}
+	r.ReceivingStatus = target
+	return nil
+}
+
+// Complete marks the receiving document as completed.
+func (r *Receiving) Complete() error {
+	return r.TransitionTo(ReceivingStatusCompleted)
+}
+
+// IsCompleted returns true if the receiving document is fully completed.
+func (r *Receiving) IsCompleted() bool {
+	return r.ReceivingStatus == ReceivingStatusCompleted
+}

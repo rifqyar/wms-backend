@@ -148,6 +148,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	asnRepo := wmsRepo.NewASNRepository(dbManager.Core())
 	dockAptRepo := wmsRepo.NewDockAppointmentRepository(dbManager.Core())
 	truckCheckinRepo := wmsRepo.NewTruckCheckinRepository(dbManager.Core())
+	receivingRepo := wmsRepo.NewReceivingRepository(dbManager.Core())
+	putawayRepo := wmsRepo.NewPutawayRepository(dbManager.Core())
 
 	// Batch 1 usecases
 	getInboundUC := wmsUC.NewGetInboundUseCase(inboundRepo)
@@ -156,7 +158,12 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	updateInboundUC := wmsUC.NewUpdateInboundUseCase(coreTxManager, inboundRepo, log)
 	releaseInboundUC := wmsUC.NewReleaseInboundUseCase(coreTxManager, inboundRepo, log)
 	cancelInboundUC := wmsUC.NewCancelInboundUseCase(coreTxManager, inboundRepo, log)
-	createPutawayUC := wmsUC.NewPutawayUseCase(inboundRepo, stockRepo, movementRepo, coreTxManager, log)
+
+	// Batch 3 usecases
+	createReceivingUC := wmsUC.NewCreateReceivingUseCase(coreTxManager, inboundRepo, receivingRepo, log)
+	confirmReceivingUC := wmsUC.NewConfirmReceivingUseCase(coreTxManager, inboundRepo, receivingRepo, stockRepo, movementRepo, log)
+	createPutawayUC := wmsUC.NewCreatePutawayUseCase(coreTxManager, inboundRepo, receivingRepo, putawayRepo, log)
+	confirmPutawayUC := wmsUC.NewConfirmPutawayUseCase(coreTxManager, inboundRepo, putawayRepo, stockRepo, movementRepo, log)
 
 	// Batch 2 usecases
 	createASNUC := wmsUC.NewCreateASNUseCase(coreTxManager, asnRepo, inboundRepo, log)
@@ -172,7 +179,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		updateInboundUC,
 		releaseInboundUC,
 		cancelInboundUC,
+		createReceivingUC,
+		confirmReceivingUC,
 		createPutawayUC,
+		confirmPutawayUC,
 		createASNUC,
 		createDockAptUC,
 		listDockAptsUC,

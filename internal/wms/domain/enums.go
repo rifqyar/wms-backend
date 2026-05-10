@@ -105,6 +105,19 @@ const (
 	ReceivingStatusCompleted ReceivingStatus = 2
 )
 
+func (s ReceivingStatus) String() string {
+	switch s {
+	case ReceivingStatusPending:
+		return "PENDING"
+	case ReceivingStatusPartial:
+		return "PARTIAL"
+	case ReceivingStatusCompleted:
+		return "COMPLETED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
 // ---- Putaway Status ----------------------------------------------------
 
 type PutawayStatus int16
@@ -114,6 +127,19 @@ const (
 	PutawayStatusInProgress PutawayStatus = 1
 	PutawayStatusCompleted  PutawayStatus = 2
 )
+
+func (s PutawayStatus) String() string {
+	switch s {
+	case PutawayStatusPending:
+		return "PENDING"
+	case PutawayStatusInProgress:
+		return "IN_PROGRESS"
+	case PutawayStatusCompleted:
+		return "COMPLETED"
+	default:
+		return "UNKNOWN"
+	}
+}
 
 // ---- Picking Status ----------------------------------------------------
 
