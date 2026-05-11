@@ -21,12 +21,12 @@ import (
 // Handler holds all WMS HTTP handlers.
 type Handler struct {
 	// Batch 1 — Inbound Foundation
-	getInboundUC      *usecase.GetInboundUseCase
-	getInboundByIDUC  *usecase.GetInboundByIDUseCase
-	createInboundUC   *usecase.CreateInboundUseCase
-	updateInboundUC   *usecase.UpdateInboundUseCase
-	releaseInboundUC  *usecase.ReleaseInboundUseCase
-	cancelInboundUC   *usecase.CancelInboundUseCase
+	getInboundUC     *usecase.GetInboundUseCase
+	getInboundByIDUC *usecase.GetInboundByIDUseCase
+	createInboundUC  *usecase.CreateInboundUseCase
+	updateInboundUC  *usecase.UpdateInboundUseCase
+	releaseInboundUC *usecase.ReleaseInboundUseCase
+	cancelInboundUC  *usecase.CancelInboundUseCase
 
 	// Batch 3 — Execution
 	startReceivingUC     *usecase.StartReceivingUseCase
@@ -39,17 +39,17 @@ type Handler struct {
 	failQCUC   *usecase.FailQCUseCase
 	rejectQCUC *usecase.RejectQCUseCase
 
-	generatePutawayUC    *usecase.GeneratePutawayUseCase
-	startPutawayUC       *usecase.StartPutawayUseCase
-	confirmPutawayUC     *usecase.ConfirmPutawayUseCase
-	listPutawayTasksUC   *usecase.ListPutawayTasksUseCase
+	generatePutawayUC  *usecase.GeneratePutawayUseCase
+	startPutawayUC     *usecase.StartPutawayUseCase
+	confirmPutawayUC   *usecase.ConfirmPutawayUseCase
+	listPutawayTasksUC *usecase.ListPutawayTasksUseCase
 
 	// Batch 2 — ASN & Dock Scheduling
-	createASNUC      *usecase.CreateASNUseCase
-	createDockAptUC  *usecase.CreateDockAppointmentUseCase
-	listDockAptsUC   *usecase.ListDockAppointmentsUseCase
-	truckCheckinUC   *usecase.TruckCheckinUseCase
-	truckArrivalUC   *usecase.TruckArrivalUseCase
+	createASNUC     *usecase.CreateASNUseCase
+	createDockAptUC *usecase.CreateDockAppointmentUseCase
+	listDockAptsUC  *usecase.ListDockAppointmentsUseCase
+	truckCheckinUC  *usecase.TruckCheckinUseCase
+	truckArrivalUC  *usecase.TruckArrivalUseCase
 
 	// Batch 9 — Cross-Docking
 	evaluateCrossDockUC *usecase.EvaluateCrossDockUseCase
@@ -67,9 +67,9 @@ type Handler struct {
 	executeKittingUC  *usecase.ExecuteKittingUseCase
 
 	// Phase 12.1 — Dynamic Slotting & Congestion
-	updateCongestionUC       *usecase.UpdateCongestionUseCase
-	getCongestionUC          *usecase.GetCongestionUseCase
-	upsertProductSlottingUC  *usecase.UpsertProductSlottingUseCase
+	updateCongestionUC      *usecase.UpdateCongestionUseCase
+	getCongestionUC         *usecase.GetCongestionUseCase
+	upsertProductSlottingUC *usecase.UpsertProductSlottingUseCase
 
 	// Phase 12.2 — Yard Management & Carrier Integration
 	assignTrailerUC      *usecase.AssignTrailerUseCase
@@ -80,12 +80,12 @@ type Handler struct {
 	updateTransportETAUC *usecase.UpdateTransportETAUseCase
 
 	// Phase 12.3 — Advanced QC & Partial Pallet
-	createQCRuleUC          *usecase.CreateQCRuleUseCase
-	generateQCSampleUC      *usecase.GenerateQCSampleUseCase
-	recordQCSampleResultUC  *usecase.RecordQCSampleResultUseCase
-	createHandlingUnitUC    *usecase.CreateHandlingUnitUseCase
-	consolidatePalletsUC    *usecase.ConsolidatePalletsUseCase
-	splitPalletUC           *usecase.SplitPalletUseCase
+	createQCRuleUC         *usecase.CreateQCRuleUseCase
+	generateQCSampleUC     *usecase.GenerateQCSampleUseCase
+	recordQCSampleResultUC *usecase.RecordQCSampleResultUseCase
+	createHandlingUnitUC   *usecase.CreateHandlingUnitUseCase
+	consolidatePalletsUC   *usecase.ConsolidatePalletsUseCase
+	splitPalletUC          *usecase.SplitPalletUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -139,53 +139,53 @@ func NewHandler(
 	splitPalletUC *usecase.SplitPalletUseCase,
 ) *Handler {
 	return &Handler{
-		getInboundUC:       getUC,
-		getInboundByIDUC:   getByIDUC,
-		createInboundUC:    createUC,
-		updateInboundUC:    updateUC,
-		releaseInboundUC:   releaseUC,
-		cancelInboundUC:    cancelUC,
-		startReceivingUC:     startReceivingUC,
-		scanReceivingUC:      scanReceivingUC,
-		confirmReceivingUC:   confirmReceivingUC,
-		listReceivingTasksUC: listReceivingTasksUC,
-		startQCUC:            startQCUC,
-		passQCUC:             passQCUC,
-		failQCUC:             failQCUC,
-		rejectQCUC:           rejectQCUC,
-		generatePutawayUC:    generatePutawayUC,
-		startPutawayUC:       startPutawayUC,
-		confirmPutawayUC:     confirmPutawayUC,
-		listPutawayTasksUC:   listPutawayTasksUC,
-		createASNUC:      createASNUC,
-		createDockAptUC:     createDockAptUC,
-		listDockAptsUC:      listDockAptsUC,
-		truckCheckinUC:      truckCheckinUC,
-		truckArrivalUC:      truckArrivalUC,
-		evaluateCrossDockUC:  evaluateCrossDockUC,
-		executeCrossDockUC:   executeCrossDockUC,
-		reportBinDeniedUC:    reportBinDeniedUC,
-		recalculatePutawayUC: recalculatePutawayUC,
-		getAlternativeBinsUC: getAlternativeBinsUC,
-		createVASOrderUC:  createVASOrderUC,
-		startVASTaskUC:    startVASTaskUC,
-		completeVASTaskUC: completeVASTaskUC,
-		executeKittingUC:  executeKittingUC,
+		getInboundUC:            getUC,
+		getInboundByIDUC:        getByIDUC,
+		createInboundUC:         createUC,
+		updateInboundUC:         updateUC,
+		releaseInboundUC:        releaseUC,
+		cancelInboundUC:         cancelUC,
+		startReceivingUC:        startReceivingUC,
+		scanReceivingUC:         scanReceivingUC,
+		confirmReceivingUC:      confirmReceivingUC,
+		listReceivingTasksUC:    listReceivingTasksUC,
+		startQCUC:               startQCUC,
+		passQCUC:                passQCUC,
+		failQCUC:                failQCUC,
+		rejectQCUC:              rejectQCUC,
+		generatePutawayUC:       generatePutawayUC,
+		startPutawayUC:          startPutawayUC,
+		confirmPutawayUC:        confirmPutawayUC,
+		listPutawayTasksUC:      listPutawayTasksUC,
+		createASNUC:             createASNUC,
+		createDockAptUC:         createDockAptUC,
+		listDockAptsUC:          listDockAptsUC,
+		truckCheckinUC:          truckCheckinUC,
+		truckArrivalUC:          truckArrivalUC,
+		evaluateCrossDockUC:     evaluateCrossDockUC,
+		executeCrossDockUC:      executeCrossDockUC,
+		reportBinDeniedUC:       reportBinDeniedUC,
+		recalculatePutawayUC:    recalculatePutawayUC,
+		getAlternativeBinsUC:    getAlternativeBinsUC,
+		createVASOrderUC:        createVASOrderUC,
+		startVASTaskUC:          startVASTaskUC,
+		completeVASTaskUC:       completeVASTaskUC,
+		executeKittingUC:        executeKittingUC,
 		updateCongestionUC:      updateCongestionUC,
 		getCongestionUC:         getCongestionUC,
 		upsertProductSlottingUC: upsertProductSlottingUC,
-		assignTrailerUC:      assignTrailerUC,
-		moveTrailerToDockUC:  moveTrailerToDockUC,
-		departTrailerUC:      departTrailerUC,
-		listTrailersUC:       listTrailersUC,
-		createTransportUC:    createTransportUC,
-		updateTransportETAUC: updateTransportETAUC,
-		createQCRuleUC:         createQCRuleUC,
-		generateQCSampleUC:     generateQCSampleUC,
-		recordQCSampleResultUC: recordQCSampleResultUC,
-		createHandlingUnitUC:   createHandlingUnitUC,
-		consolidatePalletsUC:   consolidatePalletsUC,
-		splitPalletUC:          splitPalletUC,
+		assignTrailerUC:         assignTrailerUC,
+		moveTrailerToDockUC:     moveTrailerToDockUC,
+		departTrailerUC:         departTrailerUC,
+		listTrailersUC:          listTrailersUC,
+		createTransportUC:       createTransportUC,
+		updateTransportETAUC:    updateTransportETAUC,
+		createQCRuleUC:          createQCRuleUC,
+		generateQCSampleUC:      generateQCSampleUC,
+		recordQCSampleResultUC:  recordQCSampleResultUC,
+		createHandlingUnitUC:    createHandlingUnitUC,
+		consolidatePalletsUC:    consolidatePalletsUC,
+		splitPalletUC:           splitPalletUC,
 	}
 }
 
@@ -193,15 +193,15 @@ func NewHandler(
 
 // InboundDetailResponse is the API response shape for an inbound detail line.
 type InboundDetailResponse struct {
-	ID              uuid.UUID  `json:"id"`
-	LineNo          int        `json:"line_no"`
-	ProductID       uuid.UUID  `json:"product_id"`
-	ExpectedQty     float64    `json:"expected_qty"`
-	ReceivedQty     float64    `json:"received_qty"`
-	Variance        float64    `json:"variance"`
-	BatchNo         string     `json:"batch_no,omitempty"`
-	SerialNo        string     `json:"serial_no,omitempty"`
-	ExpiryDate      *time.Time `json:"expiry_date,omitempty"`
+	ID          uuid.UUID  `json:"id"`
+	LineNo      int        `json:"line_no"`
+	ProductID   uuid.UUID  `json:"product_id"`
+	ExpectedQty float64    `json:"expected_qty"`
+	ReceivedQty float64    `json:"received_qty"`
+	Variance    float64    `json:"variance"`
+	BatchNo     string     `json:"batch_no,omitempty"`
+	SerialNo    string     `json:"serial_no,omitempty"`
+	ExpiryDate  *time.Time `json:"expiry_date,omitempty"`
 }
 
 // InboundResponse is the API response shape for an inbound header.
@@ -375,7 +375,8 @@ type CreateInboundRequest struct {
 func (h *Handler) CreateInbound(c *gin.Context) {
 	var req CreateInboundRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, err)
+		c.Error(err)
+		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 	if errs := validator.ValidateStruct(req); errs != nil {
@@ -610,7 +611,6 @@ func (h *Handler) CancelInbound(c *gin.Context) {
 		"status":     out.Status,
 	})
 }
-
 
 // ---- Route Registration --------------------------------------------------
 

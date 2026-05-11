@@ -20,13 +20,25 @@ import (
 
 // Handler holds all OMS HTTP handlers.
 type Handler struct {
-	getOrdersUC   *usecase.GetOrdersUseCase
-	createOrderUC *usecase.CreateSalesOrderUseCase
+	getOrdersUC          *usecase.GetOrdersUseCase
+	createOrderUC        *usecase.CreateSalesOrderUseCase
+	getPurchaseOrdersUC  *usecase.GetPurchaseOrdersUseCase
+	createPurchaseOrderUC *usecase.CreatePurchaseOrderUseCase
 }
 
 // NewHandler creates a new OMS Handler.
-func NewHandler(getUC *usecase.GetOrdersUseCase, createUC *usecase.CreateSalesOrderUseCase) *Handler {
-	return &Handler{getOrdersUC: getUC, createOrderUC: createUC}
+func NewHandler(
+	getUC *usecase.GetOrdersUseCase,
+	createUC *usecase.CreateSalesOrderUseCase,
+	getPurchaseOrdersUC *usecase.GetPurchaseOrdersUseCase,
+	createPurchaseOrderUC *usecase.CreatePurchaseOrderUseCase,
+) *Handler {
+	return &Handler{
+		getOrdersUC:           getUC,
+		createOrderUC:         createUC,
+		getPurchaseOrdersUC:   getPurchaseOrdersUC,
+		createPurchaseOrderUC: createPurchaseOrderUC,
+	}
 }
 
 // GetOrders handles GET /api/v1/oms/orders
@@ -138,6 +150,82 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 	response.Created(c, "order created", gin.H{"order_id": out.OrderID})
 }
 
+type CreatePurchaseOrderLineRequest struct {
+	ProductID string  `json:"product_id" validate:"required,uuid"`
+	Quantity  float64 `json:"quantity"   validate:"required,positive_qty"`
+}
+
+type CreatePurchaseOrderRequest struct {
+	SupplierID          string                           `json:"supplier_id"            validate:"required,uuid"`
+	ExpectedArrivalDate *time.Time                       `json:"expected_arrival_date"  validate:"omitempty"`
+	Lines               []CreatePurchaseOrderLineRequest `json:"lines"                  validate:"required,min=1,dive"`
+}
+
+func (h *Handler) GetPurchaseOrders(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	page := pagination.FromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	var statusPtr *domain.POStatus
+	if s := c.Query("status"); s != "" {
+		if parsed, err := strconv.Atoi(s); err == nil {
+			status := domain.POStatus(parsed)
+			statusPtr = &status
+		}
+	}
+
+	out, err := h.getPurchaseOrdersUC.Execute(ctx, usecase.GetPurchaseOrdersInput{
+		TenantID: tenantID,
+		Limit:    page.Limit,
+		Offset:   page.Offset(),
+		Status:   statusPtr,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Paginated(c, "purchase orders retrieved", out.Orders, pagination.NewMeta(page, out.Total))
+}
+
+func (h *Handler) CreatePurchaseOrder(c *gin.Context) {
+	var req CreatePurchaseOrderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	supplierID, _ := uuid.Parse(req.SupplierID)
+
+	lines := make([]usecase.CreatePurchaseOrderLineInput, len(req.Lines))
+	for i, l := range req.Lines {
+		productID, _ := uuid.Parse(l.ProductID)
+		lines[i] = usecase.CreatePurchaseOrderLineInput{
+			ProductID: productID,
+			Quantity:  l.Quantity,
+		}
+	}
+
+	out, err := h.createPurchaseOrderUC.Execute(ctx, usecase.CreatePurchaseOrderInput{
+		TenantID:            tenantID,
+		SupplierID:          supplierID,
+		ExpectedArrivalDate: req.ExpectedArrivalDate,
+		Lines:               lines,
+		CreatedBy:           &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "purchase order created", gin.H{"purchase_order_id": out.PurchaseOrderID})
+}
+
 // RegisterRoutes attaches OMS routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	oms := rg.Group("/oms")
@@ -150,6 +238,14 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		oms.POST("/orders",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionCreate)),
 			h.CreateOrder,
+		)
+		oms.GET("/purchase-orders",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),
+			h.GetPurchaseOrders,
+		)
+		oms.POST("/purchase-orders",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionCreate)),
+			h.CreatePurchaseOrder,
 		)
 	}
 }

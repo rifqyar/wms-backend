@@ -148,8 +148,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// ---- Master Module -------------------------------------------------
 
 	warehouseRepo := masterRepo.NewWarehouseRepository(dbManager.Core())
+	referenceRepo := masterRepo.NewReferenceRepository(dbManager.Core())
 	getWarehousesUC := masterUC.NewGetWarehousesUseCase(warehouseRepo, log)
-	masterHandler := masterHTTP.NewHandler(getWarehousesUC)
+	referenceUC := masterUC.NewReferenceUseCase(referenceRepo, log)
+	masterHandler := masterHTTP.NewHandler(getWarehousesUC, referenceUC)
 
 	// ---- Inventory Module ----------------------------------------------
 
@@ -192,8 +194,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	demandRepo := omsRepo.NewDemandRepository(dbManager.Core())
 	getOrdersUC := omsUC.NewGetOrdersUseCase(orderRepo)
 	createOrderUC := omsUC.NewCreateSalesOrderUseCase(coreTxManager, orderRepo, log)
+	getPurchaseOrdersUC := omsUC.NewGetPurchaseOrdersUseCase(orderRepo)
+	createPurchaseOrderUC := omsUC.NewCreatePurchaseOrderUseCase(coreTxManager, orderRepo, log)
 	demandQueryUC := omsUC.NewDemandQueryUseCase(demandRepo)
-	omsHandler := omsHTTP.NewHandler(getOrdersUC, createOrderUC)
+	omsHandler := omsHTTP.NewHandler(getOrdersUC, createOrderUC, getPurchaseOrdersUC, createPurchaseOrderUC)
 
 	// ---- WMS Module ----------------------------------------------------
 

@@ -151,3 +151,125 @@ func (uc *CreateSalesOrderUseCase) Execute(ctx context.Context, input CreateSale
 
 	return &CreateSalesOrderOutput{OrderID: order.ID}, nil
 }
+
+// ---- Purchase Orders ----------------------------------------------------
+
+type GetPurchaseOrdersInput struct {
+	TenantID uuid.UUID
+	Limit    int
+	Offset   int
+	Status   *domain.POStatus
+}
+
+type GetPurchaseOrdersOutput struct {
+	Orders []*domain.PurchaseOrder
+	Total  int64
+}
+
+type GetPurchaseOrdersUseCase struct {
+	orderRepo repository.OrderRepository
+}
+
+func NewGetPurchaseOrdersUseCase(repo repository.OrderRepository) *GetPurchaseOrdersUseCase {
+	return &GetPurchaseOrdersUseCase{orderRepo: repo}
+}
+
+func (uc *GetPurchaseOrdersUseCase) Execute(ctx context.Context, input GetPurchaseOrdersInput) (*GetPurchaseOrdersOutput, error) {
+	orders, total, err := uc.orderRepo.ListPurchaseOrders(ctx, input.TenantID, input.Limit, input.Offset, input.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &GetPurchaseOrdersOutput{Orders: orders, Total: total}, nil
+}
+
+type CreatePurchaseOrderLineInput struct {
+	ProductID uuid.UUID
+	Quantity  float64
+}
+
+type CreatePurchaseOrderInput struct {
+	TenantID            uuid.UUID
+	SupplierID          uuid.UUID
+	ExpectedArrivalDate *time.Time
+	Lines               []CreatePurchaseOrderLineInput
+	CreatedBy           *uuid.UUID
+}
+
+type CreatePurchaseOrderOutput struct {
+	PurchaseOrderID uuid.UUID
+}
+
+type CreatePurchaseOrderUseCase struct {
+	uow       transaction.UnitOfWork
+	orderRepo repository.OrderRepository
+	log       *zap.Logger
+}
+
+func NewCreatePurchaseOrderUseCase(
+	uow transaction.UnitOfWork,
+	orderRepo repository.OrderRepository,
+	log *zap.Logger,
+) *CreatePurchaseOrderUseCase {
+	return &CreatePurchaseOrderUseCase{
+		uow:       uow,
+		orderRepo: orderRepo,
+		log:       log,
+	}
+}
+
+func (uc *CreatePurchaseOrderUseCase) Execute(ctx context.Context, input CreatePurchaseOrderInput) (*CreatePurchaseOrderOutput, error) {
+	if len(input.Lines) == 0 {
+		return nil, apperr.ErrBadRequest("purchase order must have at least one line")
+	}
+
+	order := &domain.PurchaseOrder{
+		ID:                  uuid.New(),
+		TenantID:            input.TenantID,
+		PONo:                fmt.Sprintf("PO-%d", time.Now().UnixMilli()),
+		SupplierID:          input.SupplierID,
+		POStatus:            domain.POStatusDraft,
+		OrderDate:           time.Now().UTC(),
+		ExpectedArrivalDate: input.ExpectedArrivalDate,
+		CreatedBy:           input.CreatedBy,
+	}
+
+	for i, l := range input.Lines {
+		order.Details = append(order.Details, domain.PurchaseOrderDetail{
+			ID:              uuid.New(),
+			TenantID:        input.TenantID,
+			PurchaseOrderID: order.ID,
+			LineNo:          i + 1,
+			ProductID:       l.ProductID,
+			OrderedQty:      l.Quantity,
+			LineStatus:      domain.LineStatusPending,
+		})
+	}
+
+	err := uc.uow.Do(ctx, func(txCtx context.Context) error {
+		if err := uc.orderRepo.SavePurchaseOrder(txCtx, order); err != nil {
+			return err
+		}
+		eventPayload, _ := json.Marshal(map[string]any{
+			"tenant_id":         input.TenantID,
+			"purchase_order_id": order.ID,
+			"supplier_id":       input.SupplierID,
+		})
+		outboxEvent := &int_domain.IntegrationOutbox{
+			ID:            uuid.New(),
+			TenantID:      input.TenantID,
+			AggregateType: "PurchaseOrder",
+			AggregateID:   order.ID,
+			EventType:     "PurchaseOrderCreatedEvent",
+			EventPayload:  eventPayload,
+		}
+		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+			uc.log.Error("failed to create purchase order outbox event", zap.Error(err))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, apperr.ErrInternal("failed to create purchase order").WithCause(err)
+	}
+
+	return &CreatePurchaseOrderOutput{PurchaseOrderID: order.ID}, nil
+}

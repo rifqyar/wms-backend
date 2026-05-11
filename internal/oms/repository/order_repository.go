@@ -20,6 +20,8 @@ type OrderRepository interface {
 	FindByOrderNumber(ctx context.Context, tenantID uuid.UUID, orderNumber string) (*domain.SalesOrder, error)
 	List(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.OrderStatus) ([]*domain.SalesOrder, int64, error)
 	Update(ctx context.Context, order *domain.SalesOrder) error
+	SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error
+	ListPurchaseOrders(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.POStatus) ([]*domain.PurchaseOrder, int64, error)
 }
 
 // orderRepository implements OrderRepository using GORM.
@@ -96,4 +98,32 @@ func (r *orderRepository) Update(ctx context.Context, order *domain.SalesOrder) 
 	return r.db(ctx).WithContext(ctx).
 		Where("tenant_id = ? AND id = ?", order.TenantID, order.ID).
 		Save(order).Error
+}
+
+func (r *orderRepository) SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error {
+	return r.db(ctx).WithContext(ctx).Create(order).Error
+}
+
+func (r *orderRepository) ListPurchaseOrders(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	limit, offset int,
+	status *domain.POStatus,
+) ([]*domain.PurchaseOrder, int64, error) {
+	var (
+		orders []*domain.PurchaseOrder
+		total  int64
+	)
+	q := r.db(ctx).WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if status != nil {
+		q = q.Where("po_status = ?", *status)
+	}
+	q.Model(&domain.PurchaseOrder{}).Count(&total)
+
+	err := q.Preload("Details").
+		Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&orders).Error
+	return orders, total, err
 }

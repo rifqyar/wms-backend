@@ -12,11 +12,13 @@ import (
 
 type Handler struct {
 	getWarehousesUC usecase.GetWarehousesUseCase
+	referenceUC     usecase.ReferenceUseCase
 }
 
-func NewHandler(getWarehousesUC usecase.GetWarehousesUseCase) *Handler {
+func NewHandler(getWarehousesUC usecase.GetWarehousesUseCase, referenceUC usecase.ReferenceUseCase) *Handler {
 	return &Handler{
 		getWarehousesUC: getWarehousesUC,
+		referenceUC:     referenceUC,
 	}
 }
 
@@ -25,6 +27,9 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 	masterRoutes.Use(authMw)
 	{
 		masterRoutes.GET("/warehouses", h.GetWarehouses)
+		masterRoutes.GET("/products", h.GetProducts)
+		masterRoutes.GET("/suppliers", h.GetSuppliers)
+		masterRoutes.GET("/customers", h.GetCustomers)
 	}
 }
 
@@ -41,6 +46,25 @@ type WarehouseResponse struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
+type ProductOptionResponse struct {
+	ID      uuid.UUID `json:"id"`
+	SKUCode string    `json:"sku_code"`
+	SKUName string    `json:"sku_name"`
+	UOM     string    `json:"uom"`
+}
+
+type SupplierOptionResponse struct {
+	ID           uuid.UUID `json:"id"`
+	SupplierCode string    `json:"supplier_code"`
+	SupplierName string    `json:"supplier_name"`
+}
+
+type CustomerOptionResponse struct {
+	ID           uuid.UUID `json:"id"`
+	CustomerCode string    `json:"customer_code"`
+	CustomerName string    `json:"customer_name"`
+}
+
 // GetWarehouses godoc
 // @Summary Get warehouses
 // @Description Get all active warehouses for the logged-in user's tenant
@@ -53,9 +77,10 @@ type WarehouseResponse struct {
 // @Failure 500 {object} response.Envelope
 // @Router /api/v1/master/warehouses [get]
 func (h *Handler) GetWarehouses(c *gin.Context) {
-	tenantID := uuid.UUID(shared.MustTenantID(c.Request.Context()))
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 
-	warehouses, err := h.getWarehousesUC.Execute(c.Request.Context(), tenantID)
+	warehouses, err := h.getWarehousesUC.Execute(ctx, tenantID)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -76,4 +101,68 @@ func (h *Handler) GetWarehouses(c *gin.Context) {
 	}
 
 	response.OK(c, "Warehouses retrieved successfully", dtos)
+}
+
+func (h *Handler) GetProducts(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	products, err := h.referenceUC.ListProducts(ctx, tenantID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	dtos := make([]ProductOptionResponse, 0, len(products))
+	for _, p := range products {
+		dtos = append(dtos, ProductOptionResponse{
+			ID:      p.ID,
+			SKUCode: p.SKUCode,
+			SKUName: p.SKUName,
+			UOM:     p.UOM,
+		})
+	}
+	response.OK(c, "Products retrieved successfully", dtos)
+}
+
+func (h *Handler) GetSuppliers(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	suppliers, err := h.referenceUC.ListSuppliers(ctx, tenantID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	dtos := make([]SupplierOptionResponse, 0, len(suppliers))
+	for _, s := range suppliers {
+		dtos = append(dtos, SupplierOptionResponse{
+			ID:           s.ID,
+			SupplierCode: s.SupplierCode,
+			SupplierName: s.SupplierName,
+		})
+	}
+	response.OK(c, "Suppliers retrieved successfully", dtos)
+}
+
+func (h *Handler) GetCustomers(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	customers, err := h.referenceUC.ListCustomers(ctx, tenantID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	dtos := make([]CustomerOptionResponse, 0, len(customers))
+	for _, cst := range customers {
+		dtos = append(dtos, CustomerOptionResponse{
+			ID:           cst.ID,
+			CustomerCode: cst.CustomerCode,
+			CustomerName: cst.CustomerName,
+		})
+	}
+	response.OK(c, "Customers retrieved successfully", dtos)
 }
