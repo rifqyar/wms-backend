@@ -2,6 +2,8 @@
 package http
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -35,6 +37,28 @@ func NewHandler(
 		availabilityQueryUC: availabilityQueryUC,
 		compensateUC:        compensateUC,
 	}
+}
+
+// ---- Response DTOs --------------------------------------------------------
+
+type StockSummaryResponse struct {
+	TenantID     uuid.UUID `json:"tenant_id"`
+	WarehouseID  uuid.UUID `json:"warehouse_id"`
+	ProductID    uuid.UUID `json:"product_id"`
+	QtyOnHand    float64   `json:"qty_on_hand"`
+	QtyAllocated float64   `json:"qty_allocated"`
+	QtyAvailable float64   `json:"qty_available"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type AvailabilityResponse struct {
+	TenantID          uuid.UUID `json:"tenant_id"`
+	WarehouseID       uuid.UUID `json:"warehouse_id"`
+	ProductID         uuid.UUID `json:"product_id"`
+	TotalQtyOnHand    float64   `json:"total_qty_on_hand"`
+	TotalQtyAllocated float64   `json:"total_qty_allocated"`
+	AllocatableQty    float64   `json:"allocatable_qty"`
+	LastCalculatedAt  time.Time `json:"last_calculated_at"`
 }
 
 // GetBalance handles GET /api/v1/inventory/balance/:product_id
@@ -73,7 +97,18 @@ func (h *Handler) GetBalance(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "stock balance retrieved", out.Summary)
+
+	dto := StockSummaryResponse{
+		TenantID:     out.Summary.TenantID,
+		WarehouseID:  out.Summary.WarehouseID,
+		ProductID:    out.Summary.ProductID,
+		QtyOnHand:    out.Summary.QtyOnHand,
+		QtyAllocated: out.Summary.QtyAllocated,
+		QtyAvailable: out.Summary.QtyAvailable,
+		UpdatedAt:    out.Summary.UpdatedAt,
+	}
+
+	response.OK(c, "stock balance retrieved", dto)
 }
 
 // ReserveStockRequest is the POST /inventory/reserve request body.
@@ -220,7 +255,20 @@ func (h *Handler) ListAvailability(c *gin.Context) {
 		return
 	}
 
-	response.OK(c, "inventory availability retrieved", models)
+	dtos := make([]AvailabilityResponse, 0, len(models))
+	for _, m := range models {
+		dtos = append(dtos, AvailabilityResponse{
+			TenantID:          m.TenantID,
+			WarehouseID:       m.WarehouseID,
+			ProductID:         m.ProductID,
+			TotalQtyOnHand:    m.TotalQtyOnHand,
+			TotalQtyAllocated: m.TotalQtyAllocated,
+			AllocatableQty:    m.AllocatableQty,
+			LastCalculatedAt:  m.LastCalculatedAt,
+		})
+	}
+
+	response.OK(c, "inventory availability retrieved", dtos)
 }
 
 // ---- Get Product Availability (GET /api/v1/inventory/availability/:product_id) ----
@@ -242,5 +290,15 @@ func (h *Handler) GetProductAvailability(c *gin.Context) {
 		return
 	}
 
-	response.OK(c, "product availability retrieved", model)
+	dto := AvailabilityResponse{
+		TenantID:          model.TenantID,
+		WarehouseID:       model.WarehouseID,
+		ProductID:         model.ProductID,
+		TotalQtyOnHand:    model.TotalQtyOnHand,
+		TotalQtyAllocated: model.TotalQtyAllocated,
+		AllocatableQty:    model.AllocatableQty,
+		LastCalculatedAt:  model.LastCalculatedAt,
+	}
+
+	response.OK(c, "product availability retrieved", dto)
 }

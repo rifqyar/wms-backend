@@ -3,6 +3,7 @@ package http
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -182,6 +183,35 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 	}
 }
 
+// ---- Response DTOs --------------------------------------------------------
+
+type SessionResponse struct {
+	ID        uuid.UUID `json:"id"`
+	UserID    uuid.UUID `json:"user_id"`
+	IPAddress string    `json:"ip_address"`
+	UserAgent string    `json:"user_agent"`
+	ExpiresAt time.Time `json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type TenantResponse struct {
+	ID         uuid.UUID `json:"id"`
+	TenantCode string    `json:"tenant_code"`
+	TenantName string    `json:"tenant_name"`
+	IsActive   bool      `json:"is_active"`
+}
+
+type WarehouseResponse struct {
+	ID            uuid.UUID `json:"id"`
+	TenantID      uuid.UUID `json:"tenant_id"`
+	WarehouseCode string    `json:"warehouse_code"`
+	WarehouseName string    `json:"warehouse_name"`
+	Timezone      string    `json:"timezone"`
+	WarehouseType int16     `json:"warehouse_type"`
+	IsActive      bool      `json:"is_active"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
 // GetSessions handles GET /api/v1/iam/sessions
 // @Summary      Get active sessions
 // @Description  Retrieve all active sessions for the authenticated user
@@ -205,7 +235,19 @@ func (h *Handler) GetSessions(c *gin.Context) {
 		return
 	}
 
-	response.OK(c, "active sessions retrieved", sessions)
+	dtos := make([]SessionResponse, 0, len(sessions))
+	for _, s := range sessions {
+		dtos = append(dtos, SessionResponse{
+			ID:        s.ID,
+			UserID:    s.UserID,
+			IPAddress: s.IPAddress,
+			UserAgent: s.UserAgent,
+			ExpiresAt: s.ExpiresAt,
+			CreatedAt: s.CreatedAt,
+		})
+	}
+
+	response.OK(c, "active sessions retrieved", dtos)
 }
 
 // RevokeSession handles DELETE /api/v1/iam/sessions/:id
@@ -266,7 +308,17 @@ func (h *Handler) GetTenants(c *gin.Context) {
 		return
 	}
 
-	response.OK(c, "tenants retrieved", tenants)
+	dtos := make([]TenantResponse, 0, len(tenants))
+	for _, t := range tenants {
+		dtos = append(dtos, TenantResponse{
+			ID:         t.ID,
+			TenantCode: t.TenantCode,
+			TenantName: t.TenantName,
+			IsActive:   t.IsActive,
+		})
+	}
+
+	response.OK(c, "tenants retrieved", dtos)
 }
 
 // GetWarehouses handles GET /api/v1/iam/warehouse
@@ -292,5 +344,19 @@ func (h *Handler) GetWarehouses(c *gin.Context) {
 		return
 	}
 
-	response.OK(c, "warehouses retrieved", warehouses)
+	dtos := make([]WarehouseResponse, 0, len(warehouses))
+	for _, w := range warehouses {
+		dtos = append(dtos, WarehouseResponse{
+			ID:            w.ID,
+			TenantID:      w.TenantID,
+			WarehouseCode: w.WarehouseCode,
+			WarehouseName: w.WarehouseName,
+			Timezone:      w.Timezone,
+			WarehouseType: w.WarehouseType,
+			IsActive:      w.IsActive,
+			CreatedAt:     w.CreatedAt,
+		})
+	}
+
+	response.OK(c, "warehouses retrieved", dtos)
 }
