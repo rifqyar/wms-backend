@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS inv_inventory_balance (
     )
 );
 
-CREATE INDEX idx_inventory_balance_lookup
+CREATE INDEX IF NOT EXISTS idx_inventory_balance_lookup
 ON inventory.inv_inventory_balance (
     tenant_id,
     warehouse_id,
@@ -70,16 +70,16 @@ FOR VALUES FROM ('2026-05-01') TO ('2026-06-01');
 
 
 
-CREATE INDEX idx_inv_movements_tenant_product
+CREATE INDEX IF NOT EXISTS idx_inv_movements_tenant_product
 ON inv_inventory_balance(tenant_id, product_id);
 
-CREATE INDEX idx_inv_movements_wh_product
+CREATE INDEX IF NOT EXISTS idx_inv_movements_wh_product
 ON inv_inventory_balance(tenant_id, warehouse_id, product_id);
 
-CREATE INDEX idx_inv_movements_batch
+CREATE INDEX IF NOT EXISTS idx_inv_movements_batch
 ON inv_inventory_balance(batch_no);
 
-CREATE INDEX idx_inv_movements_serial
+CREATE INDEX IF NOT EXISTS idx_inv_movements_serial
 ON inv_inventory_balance(serial_no);
 
 CREATE TABLE IF NOT EXISTS inventory.inv_inventory_statuses (

@@ -20,8 +20,8 @@ CREATE TABLE IF NOT EXISTS form_forms (
     UNIQUE(tenant_id, form_code)
 );
 
-CREATE INDEX idx_ms_forms_form_code ON form_forms(form_code);
-CREATE INDEX idx_ms_forms_tenant_id ON form_forms(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_ms_forms_form_code ON form_forms(form_code);
+CREATE INDEX IF NOT EXISTS idx_ms_forms_tenant_id ON form_forms(tenant_id);
 
 CREATE TABLE IF NOT EXISTS form_form_versions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -47,9 +47,8 @@ CREATE TABLE IF NOT EXISTS form_form_fields (
 );
 
 -- Index biar query form_fields pas render UI frontend langsung wusss
-CREATE INDEX idx_ms_form_fields_form_id ON form_form_fields(form_id);
-CREATE INDEX idx_ms_form_fields_tenant_id ON form_form_fields(tenant_id);
-CREATE INDEX idx_ms_form_fields_form_version_id ON form_form_fields(form_version_id);
+CREATE INDEX IF NOT EXISTS idx_ms_form_fields_tenant_id ON form_form_fields(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_ms_form_fields_form_version_id ON form_form_fields(form_version_id);
 
 CREATE TABLE IF NOT EXISTS form_transaction_extensions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -63,6 +62,5 @@ CREATE TABLE IF NOT EXISTS form_transaction_extensions (
 );
 
 
-CREATE INDEX idx_ms_forms_menu_id ON ms_forms(menu_id);
-CREATE INDEX idx_ms_forms_form_code ON ms_forms(form_code);
-CREATE INDEX idx_ms_forms_tenant_id ON ms_forms(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_ms_forms_form_code ON ms_forms(form_code);
+CREATE INDEX IF NOT EXISTS idx_ms_forms_tenant_id ON ms_forms(tenant_id);

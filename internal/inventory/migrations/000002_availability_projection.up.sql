@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS projection.availability_read_model (
     PRIMARY KEY (tenant_id, warehouse_id, product_id)
 );
 
-CREATE INDEX idx_availability_lookup
+CREATE INDEX IF NOT EXISTS idx_availability_lookup
 ON projection.availability_read_model (
     tenant_id,
     warehouse_id,

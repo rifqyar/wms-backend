@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -37,6 +38,19 @@ func (uc *AvailabilityQueryUseCase) GetProductAvailability(ctx context.Context, 
 				AllocatableQty:    0,
 			}, nil
 		}
+		// Compatibility fallback for environments where migration 000002/000003
+		// has not been applied yet.
+		if strings.Contains(strings.ToLower(err.Error()), "availability_read_model") &&
+			strings.Contains(strings.ToLower(err.Error()), "does not exist") {
+			return &domain.AvailabilityReadModel{
+				TenantID:          tenantID,
+				WarehouseID:       warehouseID,
+				ProductID:         productID,
+				TotalQtyOnHand:    0,
+				TotalQtyAllocated: 0,
+				AllocatableQty:    0,
+			}, nil
+		}
 		return nil, err
 	}
 	return &model, nil
@@ -48,6 +62,12 @@ func (uc *AvailabilityQueryUseCase) ListAvailability(ctx context.Context, tenant
 	err := uc.db.WithContext(ctx).
 		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID).
 		Find(&models).Error
+
+	if err != nil &&
+		strings.Contains(strings.ToLower(err.Error()), "availability_read_model") &&
+		strings.Contains(strings.ToLower(err.Error()), "does not exist") {
+		return []domain.AvailabilityReadModel{}, nil
+	}
 
 	return models, err
 }

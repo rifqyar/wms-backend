@@ -29,10 +29,10 @@ CREATE TABLE IF NOT EXISTS wms.wms_dock_appointments (
     CONSTRAINT chk_schedule CHECK (scheduled_end > scheduled_start)
 );
 
-CREATE INDEX idx_dock_appointments_schedule
+CREATE INDEX IF NOT EXISTS idx_dock_appointments_schedule
     ON wms.wms_dock_appointments (tenant_id, warehouse_id, dock_id, scheduled_start, scheduled_end);
 
-CREATE INDEX idx_dock_appointments_inbound
+CREATE INDEX IF NOT EXISTS idx_dock_appointments_inbound
     ON wms.wms_dock_appointments (tenant_id, inbound_header_id)
     WHERE inbound_header_id IS NOT NULL;
 
@@ -58,9 +58,9 @@ CREATE TABLE IF NOT EXISTS wms.wms_truck_checkins (
     UNIQUE(tenant_id, checkin_no)
 );
 
-CREATE INDEX idx_truck_checkins_warehouse
+CREATE INDEX IF NOT EXISTS idx_truck_checkins_warehouse
     ON wms.wms_truck_checkins (tenant_id, warehouse_id, checkin_status);
 
-CREATE INDEX idx_truck_checkins_appointment
+CREATE INDEX IF NOT EXISTS idx_truck_checkins_appointment
     ON wms.wms_truck_checkins (tenant_id, appointment_id)
     WHERE appointment_id IS NOT NULL;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -171,7 +172,12 @@ func (r *movementRepository) FindByProduct(
 		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID)
 
 	q.Model(&domain.InventoryMovement{}).Count(&total)
-	err := q.Order("created_at DESC").Limit(limit).Offset(offset).Find(&movements).Error
+	err := q.
+		Select("id, tenant_id, warehouse_id, movement_no, movement_type, reference_type, reference_id, product_id, source_bin_id, COALESCE(target_bin_id, '00000000-0000-0000-0000-000000000000') as target_bin_id, inventory_status, batch_no, serial_no, qty, uom, movement_date, created_by, created_at").
+		Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&movements).Error
 	return movements, total, err
 }
 
@@ -188,4 +194,64 @@ func (r *movementRepository) FindByReference(
 		Order("created_at ASC").
 		Find(&movements).Error
 	return movements, err
+}
+
+func (r *movementRepository) List(
+	ctx context.Context,
+	query MovementListQuery,
+) ([]*domain.InventoryMovement, int64, error) {
+	var (
+		movements []*domain.InventoryMovement
+		total     int64
+	)
+
+	q := r.db(ctx).WithContext(ctx).
+		Model(&domain.InventoryMovement{}).
+		Where("tenant_id = ? AND warehouse_id = ?", query.TenantID, query.WarehouseID)
+
+	if query.ProductID != nil {
+		q = q.Where("product_id = ?", *query.ProductID)
+	}
+	if query.MovementType != nil {
+		q = q.Where("movement_type = ?", *query.MovementType)
+	}
+	if query.ReferenceType != nil {
+		q = q.Where("reference_type = ?", *query.ReferenceType)
+	}
+	if query.FromDate != nil {
+		q = q.Where("movement_date >= ?", *query.FromDate)
+	}
+	if query.ToDate != nil {
+		q = q.Where("movement_date <= ?", *query.ToDate)
+	}
+	if query.Search != "" {
+		like := "%" + strings.ToLower(strings.TrimSpace(query.Search)) + "%"
+		q = q.Where(
+			"LOWER(movement_no) LIKE ? OR LOWER(product_id::text) LIKE ? OR LOWER(reference_id::text) LIKE ? OR LOWER(batch_no) LIKE ? OR LOWER(serial_no) LIKE ?",
+			like, like, like, like, like,
+		)
+	}
+
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	sortBy := "movement_date"
+	switch query.SortBy {
+	case "movement_date", "created_at", "qty", "movement_no", "movement_type", "reference_type":
+		sortBy = query.SortBy
+	}
+	sortOrder := "DESC"
+	if strings.EqualFold(query.SortOrder, "asc") {
+		sortOrder = "ASC"
+	}
+
+	err := q.
+		Select("id, tenant_id, warehouse_id, movement_no, movement_type, reference_type, reference_id, product_id, source_bin_id, COALESCE(target_bin_id, '00000000-0000-0000-0000-000000000000') as target_bin_id, inventory_status, batch_no, serial_no, qty, uom, movement_date, created_by, created_at").
+		Order(fmt.Sprintf("%s %s", sortBy, sortOrder)).
+		Limit(query.Limit).
+		Offset(query.Offset).
+		Find(&movements).Error
+
+	return movements, total, err
 }

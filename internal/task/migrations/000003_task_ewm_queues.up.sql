@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS task.task_resource_queues (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_task_queues_lookup ON task.task_resource_queues(tenant_id, warehouse_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_task_queues_lookup ON task.task_resource_queues(tenant_id, warehouse_id, is_active);
 
 -- 2. Add EWM fields to Worker Profiles
 ALTER TABLE task.task_worker_profiles

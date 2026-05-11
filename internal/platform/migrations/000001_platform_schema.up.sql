@@ -13,7 +13,7 @@ CREATE SCHEMA IF NOT EXISTS document;
 CREATE SCHEMA IF NOT EXISTS configuration;
 CREATE SCHEMA IF NOT EXISTS notification;
 
-CREATE TABLE scheduler.jobs (
+CREATE TABLE IF NOT EXISTS scheduler.jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID,
     job_name VARCHAR(100) NOT NULL,
@@ -23,7 +23,7 @@ CREATE TABLE scheduler.jobs (
     next_run_at TIMESTAMPTZ
 );
 
-CREATE TABLE scheduler.job_histories (
+CREATE TABLE IF NOT EXISTS scheduler.job_histories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     job_id UUID NOT NULL,
     execution_status SMALLINT,
@@ -32,7 +32,7 @@ CREATE TABLE scheduler.job_histories (
     finished_at TIMESTAMPTZ
 );
 
-CREATE TABLE scheduler.retries (
+CREATE TABLE IF NOT EXISTS scheduler.retries (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     reference_type VARCHAR(100),
     reference_id UUID,
@@ -40,7 +40,7 @@ CREATE TABLE scheduler.retries (
     next_retry_at TIMESTAMPTZ
 );
 
-CREATE TABLE billing.subscriptions (
+CREATE TABLE IF NOT EXISTS billing.subscriptions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     plan_code VARCHAR(50) NOT NULL,
@@ -50,7 +50,7 @@ CREATE TABLE billing.subscriptions (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE billing.invoices (
+CREATE TABLE IF NOT EXISTS billing.invoices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     invoice_no VARCHAR(50) NOT NULL,
@@ -61,7 +61,7 @@ CREATE TABLE billing.invoices (
     UNIQUE(tenant_id, invoice_no)
 );
 
-CREATE TABLE billing.invoice_items (
+CREATE TABLE IF NOT EXISTS billing.invoice_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     invoice_id UUID NOT NULL,
     description TEXT,
@@ -70,7 +70,7 @@ CREATE TABLE billing.invoice_items (
     subtotal NUMERIC(18,4)
 );
 
-CREATE TABLE billing.payments (
+CREATE TABLE IF NOT EXISTS billing.payments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     invoice_id UUID NOT NULL,
@@ -80,7 +80,7 @@ CREATE TABLE billing.payments (
     paid_at TIMESTAMPTZ
 );
 
-CREATE TABLE billing.usage_meters (
+CREATE TABLE IF NOT EXISTS billing.usage_meters (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     usage_type VARCHAR(100),
@@ -88,7 +88,7 @@ CREATE TABLE billing.usage_meters (
     usage_date DATE
 );
 
-CREATE TABLE document.files (
+CREATE TABLE IF NOT EXISTS document.files (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     file_name VARCHAR(255) NOT NULL,
@@ -99,7 +99,7 @@ CREATE TABLE document.files (
     uploaded_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE document.attachments (
+CREATE TABLE IF NOT EXISTS document.attachments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     reference_type VARCHAR(50) NOT NULL,
@@ -108,7 +108,7 @@ CREATE TABLE document.attachments (
     attached_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE document.labels (
+CREATE TABLE IF NOT EXISTS document.labels (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     label_code VARCHAR(100) NOT NULL,
@@ -116,7 +116,7 @@ CREATE TABLE document.labels (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE document.generated_documents (
+CREATE TABLE IF NOT EXISTS document.generated_documents (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     document_type VARCHAR(100),
@@ -125,7 +125,7 @@ CREATE TABLE document.generated_documents (
     generated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE configuration.tenant_settings (
+CREATE TABLE IF NOT EXISTS configuration.tenant_settings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     setting_key VARCHAR(100) NOT NULL,
@@ -134,7 +134,7 @@ CREATE TABLE configuration.tenant_settings (
     UNIQUE(tenant_id, setting_key) 
 );
 
-CREATE TABLE configuration.feature_flags (
+CREATE TABLE IF NOT EXISTS configuration.feature_flags (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     feature_code VARCHAR(100) NOT NULL,
@@ -143,7 +143,7 @@ CREATE TABLE configuration.feature_flags (
     UNIQUE(tenant_id, feature_code)
 );
 
-CREATE TABLE configuration.module_settings (
+CREATE TABLE IF NOT EXISTS configuration.module_settings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     module_name VARCHAR(100) NOT NULL,
@@ -152,7 +152,7 @@ CREATE TABLE configuration.module_settings (
     UNIQUE(tenant_id, module_name)
 );
 
-CREATE TABLE configuration.warehouse_settings (
+CREATE TABLE IF NOT EXISTS configuration.warehouse_settings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     warehouse_id UUID NOT NULL,
@@ -161,7 +161,7 @@ CREATE TABLE configuration.warehouse_settings (
     UNIQUE(tenant_id, warehouse_id)
 );
 
-CREATE TABLE notification.templates (
+CREATE TABLE IF NOT EXISTS notification.templates (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     template_code VARCHAR(100) NOT NULL,
@@ -172,7 +172,7 @@ CREATE TABLE notification.templates (
     UNIQUE(tenant_id, template_code)
 );
 
-CREATE TABLE notification.email_queue (
+CREATE TABLE IF NOT EXISTS notification.email_queue (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     recipient_email VARCHAR(255) NOT NULL,
@@ -183,7 +183,7 @@ CREATE TABLE notification.email_queue (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE notification.whatsapp_queue (
+CREATE TABLE IF NOT EXISTS notification.whatsapp_queue (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     phone_number VARCHAR(30) NOT NULL,
@@ -193,7 +193,7 @@ CREATE TABLE notification.whatsapp_queue (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE notification.push_notifications (
+CREATE TABLE IF NOT EXISTS notification.push_notifications (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     user_id UUID NOT NULL,
@@ -203,7 +203,7 @@ CREATE TABLE notification.push_notifications (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE notification.sms_queue (
+CREATE TABLE IF NOT EXISTS notification.sms_queue (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     phone_number VARCHAR(30) NOT NULL,

@@ -20,12 +20,12 @@ CREATE TABLE IF NOT EXISTS oms_sales_orders (
     created_at TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE(tenant_id, order_no)
 );
-alter table oms_sales_orders add column delivery_address JSONB;
-alter table oms_sales_orders add column billing_address JSONB;
-alter table oms_sales_orders add column invoice_status SMALLINT DEFAULT 0;
-alter table oms_sales_orders add column payment_status SMALLINT DEFAULT 0;
-alter table oms_sales_orders add column sla_deadline TIMESTAMPTZ;
-alter table oms_sales_orders add column order_type SMALLINT;
+alter table oms.oms_sales_orders add column if not EXISTS delivery_address JSONB;
+alter table oms.oms_sales_orders add column if not EXISTS billing_address JSONB;
+alter table oms.oms_sales_orders add column if not EXISTS invoice_status SMALLINT DEFAULT 0;
+alter table oms.oms_sales_orders add column if not EXISTS payment_status SMALLINT DEFAULT 0;
+alter table oms.oms_sales_orders add column if not EXISTS sla_deadline TIMESTAMPTZ;
+alter table oms.oms_sales_orders add column if not EXISTS order_type SMALLINT;
 
 CREATE TABLE IF NOT EXISTS oms_sales_order_details (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -39,13 +39,13 @@ CREATE TABLE IF NOT EXISTS oms_sales_order_details (
     extension_data JSONB,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
-alter table oms_sales_order_details add column backorder_qty NUMERIC(18,4) DEFAULT 0;
-alter table oms_sales_order_details add column line_status smallint default 0;
-alter table oms_sales_order_details add column product_snapshot JSONB;
+alter table oms.oms_sales_order_details add column if not EXISTS backorder_qty NUMERIC(18,4) DEFAULT 0;
+alter table oms.oms_sales_order_details add column if not EXISTS line_status smallint default 0;
+alter table oms.oms_sales_order_details add column if not EXISTS product_snapshot JSONB;
 ALTER TABLE oms.oms_sales_order_details
-ADD COLUMN unit_price NUMERIC(18,4) DEFAULT 0,
-ADD COLUMN tax_amount NUMERIC(18,4) DEFAULT 0,
-ADD COLUMN discount_amount NUMERIC(18,4) DEFAULT 0;
+ADD COLUMN if not EXISTS unit_price NUMERIC(18,4) DEFAULT 0,
+ADD COLUMN if not EXISTS tax_amount NUMERIC(18,4) DEFAULT 0,
+ADD COLUMN if not EXISTS discount_amount NUMERIC(18,4) DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS oms.oms_purchase_orders (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -60,8 +60,8 @@ CREATE TABLE IF NOT EXISTS oms.oms_purchase_orders (
     created_at TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE(tenant_id, po_no)
 );
-alter table oms_purchase_orders add column delivery_address JSONB;
-alter table oms_purchase_orders add column billing_address JSONB;
+alter table oms.oms_purchase_orders add column if not EXISTS delivery_address JSONB;
+alter table oms.oms_purchase_orders add column if not EXISTS billing_address JSONB;
 
 CREATE TABLE IF NOT EXISTS oms.oms_purchase_order_details (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS oms.oms_purchase_order_details (
     received_qty NUMERIC(18,4) DEFAULT 0,
     extension_data JSONB
 );
-alter table oms_purchase_order_details add column line_status smallint default 0;
+alter table oms.oms_purchase_order_details add column if not EXISTS line_status smallint default 0;
 
 CREATE TABLE IF NOT EXISTS oms.oms_allocations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -86,8 +86,8 @@ CREATE TABLE IF NOT EXISTS oms.oms_allocations (
     allocated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-alter table oms_allocations add column allocation_strategy smallint;
-alter table oms_allocations add column allocation_priority INT;
+alter table oms.oms_allocations add column if not EXISTS allocation_strategy smallint;
+alter table oms.oms_allocations add column if not EXISTS allocation_priority INT;
 
 CREATE TABLE IF NOT EXISTS oms.oms_order_status_histories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

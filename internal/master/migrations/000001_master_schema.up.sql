@@ -46,11 +46,11 @@ CREATE TABLE IF NOT EXISTS ms_products (
     UNIQUE(tenant_id, sku_code)
 );
 
-CREATE INDEX idx_ms_products_attributes
+CREATE INDEX IF NOT EXISTS idx_ms_products_attributes
 ON ms_products
 USING GIN(product_attributes);
 
-CREATE INDEX idx_ms_products_search
+CREATE INDEX IF NOT EXISTS idx_ms_products_search
 ON ms_products
 USING GIN(searchable_data);
 
@@ -138,24 +138,33 @@ CREATE TABLE IF NOT EXISTS tx_transactions (
 )
 PARTITION BY RANGE(created_at);
 
-CREATE INDEX idx_tx_transactions_tenant_status
+CREATE INDEX IF NOT EXISTS idx_tx_transactions_tenant_status
 ON tx_transactions(tenant_id, transaction_status);
-CREATE INDEX idx_tx_transactions_tenant_wh
+CREATE INDEX IF NOT EXISTS idx_tx_transactions_tenant_wh
 ON tx_transactions(tenant_id, warehouse_id);
-CREATE INDEX idx_tx_transactions_form
+CREATE INDEX IF NOT EXISTS idx_tx_transactions_form
 ON tx_transactions(tenant_id, form_id);
-CREATE INDEX idx_tx_transactions_dynamic
+CREATE INDEX IF NOT EXISTS idx_tx_transactions_dynamic
 ON tx_transactions
 USING GIN(dynamic_data);
-CREATE INDEX idx_tx_transactions_search
+CREATE INDEX IF NOT EXISTS idx_tx_transactions_search
 ON tx_transactions
 USING GIN(searchable_data);
 
 ALTER TABLE tx_transactions ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY tenant_isolation_policy
-ON tx_transactions
-USING (tenant_id = current_setting('app.tenant_id')::UUID);
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_policies 
+        WHERE policyname = 'tenant_isolation_policy' 
+        AND tablename = 'tx_transactions'
+    ) THEN
+        CREATE POLICY tenant_isolation_policy ON tx_transactions 
+        USING (tenant_id = current_setting('app.tenant_id')::UUID);
+    END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS modules_registry (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

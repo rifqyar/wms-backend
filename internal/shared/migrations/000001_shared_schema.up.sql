@@ -47,9 +47,9 @@ CREATE TABLE IF NOT EXISTS shared_bin_locations (
     UNIQUE(tenant_id, warehouse_id, bin_code)
 );
 alter table shared_bin_locations 
-add column pick_sequence INT,
-add column putaway_priority INT,
-add column replenishment_priority INT;
+add column if not EXISTS pick_sequence INT,
+add column if not EXISTS putaway_priority INT,
+add column if not EXISTS replenishment_priority INT;
 
 CREATE TABLE IF NOT EXISTS shared.shared_uoms (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

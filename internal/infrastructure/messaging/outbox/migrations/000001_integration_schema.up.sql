@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS integration.integration_webhook_logs (
 );
 
 -- ---- event.event_store (event sourcing ready) -----------------------
-CREATE TABLE IF NOT EXISTS IF NOT EXISTS event_store (
+CREATE TABLE IF NOT EXISTS event_store (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id       UUID         NOT NULL,
     aggregate_type  VARCHAR(100) NOT NULL,
@@ -51,8 +51,8 @@ CREATE TABLE IF NOT EXISTS IF NOT EXISTS event_store (
     metadata        JSONB,
     occurred_at     TIMESTAMPTZ  DEFAULT NOW()
 );
-CREATE INDEX idx_event_store_aggregate ON event_store (aggregate_type, aggregate_id);
-CREATE UNIQUE INDEX uix_event_store_version ON event_store (aggregate_id, event_version);
+CREATE INDEX IF NOT EXISTS idx_event_store_aggregate ON event_store (aggregate_type, aggregate_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uix_event_store_version ON event_store (aggregate_id, event_version);
 
 -- ---- event.event_snapshots (for replay optimization) ----------------
 CREATE TABLE IF NOT EXISTS event.event_store (
@@ -72,16 +72,16 @@ CREATE TABLE IF NOT EXISTS event.event_store (
     UNIQUE(event_id)
 );
 
-CREATE INDEX idx_event_store_aggregate
+CREATE INDEX IF NOT EXISTS idx_event_store_aggregate
 ON event.event_store (
     aggregate_type,
     aggregate_id
 );
 
-CREATE INDEX idx_event_store_event_type
+CREATE INDEX IF NOT EXISTS idx_event_store_event_type
 ON event.event_store(event_type);
 
-CREATE INDEX idx_event_store_occurred_at
+CREATE INDEX IF NOT EXISTS idx_event_store_occurred_at
 ON event.event_store(occurred_at);
 
 CREATE TABLE IF NOT EXISTS event.outbox_events (
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS event.outbox_events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_outbox_pending
+CREATE INDEX IF NOT EXISTS idx_outbox_pending
 ON event.outbox_events (
     publish_status,
     next_retry_at

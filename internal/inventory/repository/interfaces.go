@@ -3,6 +3,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/rifqyar/wms-backend/internal/inventory/domain"
@@ -48,6 +49,24 @@ type MovementRepository interface {
 
 	// FindByReference retrieves movements linked to a specific document.
 	FindByReference(ctx context.Context, tenantID, warehouseID uuid.UUID, referenceType domain.ReferenceType, referenceID uuid.UUID) ([]*domain.InventoryMovement, error)
+
+	// List retrieves movement ledger rows with filtering, sorting, and pagination.
+	List(ctx context.Context, query MovementListQuery) ([]*domain.InventoryMovement, int64, error)
+}
+
+type MovementListQuery struct {
+	TenantID       uuid.UUID
+	WarehouseID    uuid.UUID
+	ProductID      *uuid.UUID
+	MovementType   *domain.MovementType
+	ReferenceType  *domain.ReferenceType
+	FromDate       *time.Time
+	ToDate         *time.Time
+	Search         string
+	SortBy         string
+	SortOrder      string
+	Limit          int
+	Offset         int
 }
 
 // ReservationRepository defines the persistence contract for Reservations.

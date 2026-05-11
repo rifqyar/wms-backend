@@ -88,6 +88,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("database manager: %w", err)
 	}
+	if err := dbManager.RunMigrations(); err != nil {
+		return nil, fmt.Errorf("run sql migrations: %w", err)
+	}
 
 	redisClient, err := cache.NewRedisClient(cfg.Redis, log)
 	if err != nil {
@@ -158,7 +161,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	reserveStockUC := invUC.NewReserveStockUseCase(coreTxManager, stockRepo, reservationRepo, movementRepo, log)
 	availabilityQueryUC := invUC.NewAvailabilityQueryUseCase(dbManager.Core())
 	compensateUC := invUC.NewCompensateMovementUseCase(coreTxManager, stockRepo, movementRepo, log)
-	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC, compensateUC)
+	listMovementsUC := invUC.NewListMovementsUseCase(movementRepo)
+	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC, compensateUC, listMovementsUC)
 
 	// Inventory workers.
 	projUpdater := invProjection.NewStockSummaryUpdater(dbManager.Core(), log)

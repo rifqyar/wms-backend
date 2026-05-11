@@ -20,4 +20,4 @@ CREATE TABLE IF NOT EXISTS wms.wms_crossdock_executions (
 
 -- Extend wms_inbound_details to track quantities already flagged for cross-dock
 -- so they aren't standard putaway'd.
-ALTER TABLE wms.wms_inbound_details ADD COLUMN crossdock_qty NUMERIC(18,4) DEFAULT 0;
+ALTER TABLE wms.wms_inbound_details ADD COLUMN IF NOT EXISTS crossdock_qty NUMERIC(18,4) DEFAULT 0;

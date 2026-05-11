@@ -2,6 +2,7 @@
 package http
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -11,6 +12,7 @@ import (
 	"github.com/rifqyar/wms-backend/internal/inventory/usecase"
 	"github.com/rifqyar/wms-backend/internal/shared"
 	"github.com/rifqyar/wms-backend/pkg/middleware"
+	"github.com/rifqyar/wms-backend/pkg/pagination"
 	"github.com/rifqyar/wms-backend/pkg/rbac"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
@@ -22,6 +24,7 @@ type Handler struct {
 	reserveStockUC      *usecase.ReserveStockUseCase
 	availabilityQueryUC *usecase.AvailabilityQueryUseCase
 	compensateUC        *usecase.CompensateMovementUseCase
+	listMovementsUC     *usecase.ListMovementsUseCase
 }
 
 // NewHandler creates a new Inventory Handler.
@@ -30,12 +33,14 @@ func NewHandler(
 	reserveUC *usecase.ReserveStockUseCase,
 	availabilityQueryUC *usecase.AvailabilityQueryUseCase,
 	compensateUC *usecase.CompensateMovementUseCase,
+	listMovementsUC *usecase.ListMovementsUseCase,
 ) *Handler {
 	return &Handler{
 		getBalanceUC:        getUC,
 		reserveStockUC:      reserveUC,
 		availabilityQueryUC: availabilityQueryUC,
 		compensateUC:        compensateUC,
+		listMovementsUC:     listMovementsUC,
 	}
 }
 
@@ -59,6 +64,27 @@ type AvailabilityResponse struct {
 	TotalQtyAllocated float64   `json:"total_qty_allocated"`
 	AllocatableQty    float64   `json:"allocatable_qty"`
 	LastCalculatedAt  time.Time `json:"last_calculated_at"`
+}
+
+type MovementResponse struct {
+	ID              uuid.UUID  `json:"id"`
+	TenantID        uuid.UUID  `json:"tenant_id"`
+	WarehouseID     uuid.UUID  `json:"warehouse_id"`
+	MovementNo      string     `json:"movement_no"`
+	MovementType    int16      `json:"movement_type"`
+	ReferenceType   int16      `json:"reference_type"`
+	ReferenceID     uuid.UUID  `json:"reference_id"`
+	ProductID       uuid.UUID  `json:"product_id"`
+	SourceBinID     *uuid.UUID `json:"source_bin_id"`
+	TargetBinID     uuid.UUID  `json:"target_bin_id"`
+	InventoryStatus int16      `json:"inventory_status"`
+	BatchNo         string     `json:"batch_no"`
+	SerialNo        string     `json:"serial_no"`
+	Qty             float64    `json:"qty"`
+	UOM             string     `json:"uom"`
+	MovementDate    time.Time  `json:"movement_date"`
+	CreatedBy       *uuid.UUID `json:"created_by"`
+	CreatedAt       time.Time  `json:"created_at"`
 }
 
 // GetBalance handles GET /api/v1/inventory/balance/:product_id
@@ -208,6 +234,151 @@ func (h *Handler) CompensateMovement(c *gin.Context) {
 	response.OK(c, "inventory movement compensated", nil)
 }
 
+// ListMovements handles GET /api/v1/inventory/movements
+// @Summary      List Inventory Movements
+// @Description  Returns paginated immutable inventory movement ledger rows with server-side filtering and sorting.
+// @Tags         Inventory
+// @Accept       json
+// @Produce      json
+// @Param        product_id      query     string  false  "Product ID (UUID)"
+// @Param        movement_type   query     int     false  "Movement type"
+// @Param        reference_type  query     int     false  "Reference type"
+// @Param        from_date       query     string  false  "RFC3339 timestamp"
+// @Param        to_date         query     string  false  "RFC3339 timestamp"
+// @Param        search          query     string  false  "Search movement no/reference/product/batch/serial"
+// @Param        page            query     int     false  "Page number (1-based)"
+// @Param        limit           query     int     false  "Page size"
+// @Param        sort_by         query     string  false  "Sort field"
+// @Param        sort_order      query     string  false  "asc|desc"
+// @Success      200             {object}  response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/inventory/movements [get]
+func (h *Handler) ListMovements(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	limit := 100
+	if raw := c.Query("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 500 {
+			limit = parsed
+		}
+	}
+	page := 1
+	if raw := c.Query("page"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+	offset := (page - 1) * limit
+	if raw := c.Query("offset"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 0 {
+			offset = parsed
+		}
+	}
+
+	var (
+		productIDPtr     *uuid.UUID
+		movementTypePtr  *inv_domain.MovementType
+		referenceTypePtr *inv_domain.ReferenceType
+		fromDatePtr      *time.Time
+		toDatePtr        *time.Time
+	)
+
+	if raw := c.Query("product_id"); raw != "" {
+		productID, err := uuid.Parse(raw)
+		if err != nil {
+			response.ValidationError(c, map[string]string{"product_id": "invalid uuid"})
+			return
+		}
+		productIDPtr = &productID
+	}
+
+	if raw := c.Query("movement_type"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			response.ValidationError(c, map[string]string{"movement_type": "must be an integer"})
+			return
+		}
+		mt := inv_domain.MovementType(parsed)
+		movementTypePtr = &mt
+	}
+
+	if raw := c.Query("reference_type"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			response.ValidationError(c, map[string]string{"reference_type": "must be an integer"})
+			return
+		}
+		rt := inv_domain.ReferenceType(parsed)
+		referenceTypePtr = &rt
+	}
+
+	if raw := c.Query("from_date"); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			response.ValidationError(c, map[string]string{"from_date": "must be RFC3339"})
+			return
+		}
+		fromDatePtr = &parsed
+	}
+
+	if raw := c.Query("to_date"); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			response.ValidationError(c, map[string]string{"to_date": "must be RFC3339"})
+			return
+		}
+		toDatePtr = &parsed
+	}
+
+	out, err := h.listMovementsUC.Execute(ctx, usecase.ListMovementsInput{
+		TenantID:      tenantID,
+		WarehouseID:   warehouseID,
+		ProductID:     productIDPtr,
+		MovementType:  movementTypePtr,
+		ReferenceType: referenceTypePtr,
+		FromDate:      fromDatePtr,
+		ToDate:        toDatePtr,
+		Search:        c.Query("search"),
+		SortBy:        c.DefaultQuery("sort_by", "movement_date"),
+		SortOrder:     c.DefaultQuery("sort_order", "desc"),
+		Limit:         limit,
+		Offset:        offset,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	dtos := make([]MovementResponse, 0, len(out.Movements))
+	for _, m := range out.Movements {
+		dtos = append(dtos, MovementResponse{
+			ID:              m.ID,
+			TenantID:        m.TenantID,
+			WarehouseID:     m.WarehouseID,
+			MovementNo:      m.MovementNo,
+			MovementType:    int16(m.MovementType),
+			ReferenceType:   int16(m.ReferenceType),
+			ReferenceID:     m.ReferenceID,
+			ProductID:       m.ProductID,
+			SourceBinID:     m.SourceBinID,
+			TargetBinID:     m.TargetBinID,
+			InventoryStatus: int16(m.InventoryStatus),
+			BatchNo:         m.BatchNo,
+			SerialNo:        m.SerialNo,
+			Qty:             m.Qty,
+			UOM:             m.UOM,
+			MovementDate:    m.MovementDate,
+			CreatedBy:       m.CreatedBy,
+			CreatedAt:       m.CreatedAt,
+		})
+	}
+
+	meta := pagination.NewMeta(pagination.Request{Page: page, Limit: limit}, out.Total)
+	response.Paginated(c, "inventory movements retrieved", dtos, meta)
+}
+
 // RegisterRoutes attaches Inventory routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	inv := rg.Group("/inventory")
@@ -224,6 +395,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		inv.POST("/compensate",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
 			h.CompensateMovement,
+		)
+		inv.GET("/movements",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.ListMovements,
 		)
 	}
 
@@ -251,7 +426,8 @@ func (h *Handler) ListAvailability(c *gin.Context) {
 
 	models, err := h.availabilityQueryUC.ListAvailability(ctx, tenantID, warehouseID)
 	if err != nil {
-		response.Error(c, err)
+		c.Error(err)
+		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
