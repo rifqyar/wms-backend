@@ -238,7 +238,7 @@ func (r *movementRepository) List(
 
 	sortBy := "movement_date"
 	switch query.SortBy {
-	case "movement_date", "created_at", "qty", "movement_no", "movement_type", "reference_type":
+	case "movement_date", "created_at", "qty", "movement_no", "movement_type", "reference_type", "reference_id", "batch_no", "serial_no", "uom":
 		sortBy = query.SortBy
 	}
 	sortOrder := "DESC"

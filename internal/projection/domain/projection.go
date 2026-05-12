@@ -39,18 +39,5 @@ type OrderSummary struct {
 
 func (OrderSummary) TableName() string { return "projection.order_summary" }
 
-// InventoryAvailability is a CQRS read model for real-time availability including inbound.
-// Table: projection.inventory_availability
-// PK: (tenant_id, warehouse_id, product_id) — composite, no id column
-type InventoryAvailability struct {
-	TenantID     uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	WarehouseID  uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	ProductID    uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	QtyOnHand    float64   `gorm:"type:numeric(18,4);default:0"`
-	QtyAllocated float64   `gorm:"type:numeric(18,4);default:0"`
-	QtyAvailable float64   `gorm:"type:numeric(18,4);default:0"`
-	QtyInbound   float64   `gorm:"type:numeric(18,4);default:0"`
-	UpdatedAt    time.Time `gorm:"type:timestamptz;default:now()"`
-}
-
-func (InventoryAvailability) TableName() string { return "projection.inventory_availability" }
+// Legacy projection.inventory_availability was removed in favor of
+// projection.availability_read_model (see inventory migrations 000002–000004).

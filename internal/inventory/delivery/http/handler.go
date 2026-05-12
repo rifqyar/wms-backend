@@ -274,6 +274,9 @@ func (h *Handler) ListMovements(c *gin.Context) {
 	if raw := c.Query("offset"); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 0 {
 			offset = parsed
+			if limit > 0 {
+				page = offset/limit + 1
+			}
 		}
 	}
 
@@ -418,21 +421,66 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 }
 
 // ---- List Availability (GET /api/v1/inventory/availability) ----
+// Query: page, limit, offset, search, min_allocatable_qty, max_allocatable_qty, sort_by, sort_order
 
 func (h *Handler) ListAvailability(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 
-	models, err := h.availabilityQueryUC.ListAvailability(ctx, tenantID, warehouseID)
+	limit := 50
+	if raw := c.Query("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 500 {
+			limit = parsed
+		}
+	}
+	page := 1
+	if raw := c.Query("page"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+	offset := (page - 1) * limit
+	if raw := c.Query("offset"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 0 {
+			offset = parsed
+			if limit > 0 {
+				page = offset/limit + 1
+			}
+		}
+	}
+
+	var minAlloc *float64
+	if raw := c.Query("min_allocatable_qty"); raw != "" {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			minAlloc = &v
+		}
+	}
+	var maxAlloc *float64
+	if raw := c.Query("max_allocatable_qty"); raw != "" {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			maxAlloc = &v
+		}
+	}
+
+	out, err := h.availabilityQueryUC.ListAvailability(ctx, usecase.ListAvailabilityInput{
+		TenantID:       tenantID,
+		WarehouseID:    warehouseID,
+		Search:         c.Query("search"),
+		MinAllocatable: minAlloc,
+		MaxAllocatable: maxAlloc,
+		SortBy:         c.DefaultQuery("sort_by", "allocatable_qty"),
+		SortOrder:      c.DefaultQuery("sort_order", "desc"),
+		Limit:          limit,
+		Offset:         offset,
+	})
 	if err != nil {
-		c.Error(err)
-		c.JSON(500, gin.H{"error": err.Error()})
+		response.Error(c, err)
 		return
 	}
 
-	dtos := make([]AvailabilityResponse, 0, len(models))
-	for _, m := range models {
+	dtos := make([]AvailabilityResponse, 0, len(out.Rows))
+	for _, m := range out.Rows {
 		dtos = append(dtos, AvailabilityResponse{
 			TenantID:          m.TenantID,
 			WarehouseID:       m.WarehouseID,
@@ -444,7 +492,8 @@ func (h *Handler) ListAvailability(c *gin.Context) {
 		})
 	}
 
-	response.OK(c, "inventory availability retrieved", dtos)
+	meta := pagination.NewMeta(pagination.Request{Page: page, Limit: limit}, out.Total)
+	response.Paginated(c, "inventory availability retrieved", dtos, meta)
 }
 
 // ---- Get Product Availability (GET /api/v1/inventory/availability/:product_id) ----

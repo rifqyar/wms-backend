@@ -186,19 +186,3 @@ CREATE TABLE IF NOT EXISTS projection.order_summary (
         sales_order_id
     )
 );
-
-CREATE TABLE IF NOT EXISTS projection.inventory_availability (
-    tenant_id UUID NOT NULL,
-    warehouse_id UUID NOT NULL,
-    product_id UUID NOT NULL,
-    qty_on_hand NUMERIC(18,4) DEFAULT 0,
-    qty_allocated NUMERIC(18,4) DEFAULT 0,
-    qty_available NUMERIC(18,4) DEFAULT 0,
-    qty_inbound NUMERIC(18,4) DEFAULT 0,
-    updated_at TIMESTAMPTZ DEFAULT NOW(),
-    PRIMARY KEY (
-        tenant_id,
-        warehouse_id,
-        product_id
-    )
-);
