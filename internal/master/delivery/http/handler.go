@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rifqyar/wms-backend/internal/master/usecase"
 	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/rifqyar/wms-backend/pkg/middleware"
 	"github.com/rifqyar/wms-backend/pkg/response"
 )
 
@@ -24,7 +25,7 @@ func NewHandler(getWarehousesUC usecase.GetWarehousesUseCase, referenceUC usecas
 
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 	masterRoutes := rg.Group("/master")
-	masterRoutes.Use(authMw)
+	masterRoutes.Use(authMw, middleware.TenantScope())
 	{
 		masterRoutes.GET("/warehouses", h.GetWarehouses)
 		masterRoutes.GET("/products", h.GetProducts)

@@ -20,8 +20,21 @@ func SeedProducts(tenants map[string]*shared.Tenant) map[string]*domain.Product 
 	// --- Suppliers & Customers ---
 	createSupplier(db, tenants["FROZEN"].ID, "SUP-FROZEN-01", "Global Cold Catch Ltd")
 	createCustomer(db, tenants["FROZEN"].ID, "CUST-FROZEN-01", "HyperMart Indonesia")
+
 	createSupplier(db, tenants["STEEL"].ID, "SUP-STEEL-01", "Krakatau Raw Materials")
 	createCustomer(db, tenants["STEEL"].ID, "CUST-STEEL-01", "Construction Corp Asia")
+
+	createSupplier(db, tenants["INDOFOOD"].ID, "SUP-INDOFOOD-01", "Bogasari Flour Mills")
+	createCustomer(db, tenants["INDOFOOD"].ID, "CUST-INDOFOOD-01", "Alfamart Distribution Center")
+
+	createSupplier(db, tenants["UNILEVER"].ID, "SUP-UNILEVER-01", "PT Oleochemicals Indonesia")
+	createCustomer(db, tenants["UNILEVER"].ID, "CUST-UNILEVER-01", "Indomaret Central")
+
+	createSupplier(db, tenants["KALBE"].ID, "SUP-KALBE-01", "PT Global Pharma Raw")
+	createCustomer(db, tenants["KALBE"].ID, "CUST-KALBE-01", "Century Healthcare")
+
+	createSupplier(db, tenants["GGRM"].ID, "SUP-GGRM-01", "PT Tembakau Nusantara")
+	createCustomer(db, tenants["GGRM"].ID, "CUST-GGRM-01", "Grosir Madura Distribusi")
 
 	// --- Categories ---
 	catFrozen := createCategory(db, tenants["FROZEN"].ID, "CAT-FROZEN", "Frozen Foods")
@@ -80,13 +93,13 @@ func SeedProducts(tenants map[string]*shared.Tenant) map[string]*domain.Product 
 	log_.Info("seeded products and related master data for all tenants")
 
 	return map[string]*domain.Product{
-		"CHICKEN":    chicken,
-		"BEEF":       beef,
-		"STEEL_BEAM": steelBeam,
-		"INDOMIE":    indofoodNoodle,
-		"LUX_SOAP":   unileverSoap,
+		"CHICKEN":     chicken,
+		"BEEF":        beef,
+		"STEEL_BEAM":  steelBeam,
+		"INDOMIE":     indofoodNoodle,
+		"LUX_SOAP":    unileverSoap,
 		"PARACETAMOL": kalbeMed,
-		"GGRM_SURYA": ggrmCigar,
+		"GGRM_SURYA":  ggrmCigar,
 	}
 }
 

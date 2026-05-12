@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -29,6 +30,13 @@ func (r *referenceRepository) FindProductsByTenant(ctx context.Context, tenantID
 		Where("tenant_id = ? AND is_active = ?", tenantID, true).
 		Order("sku_name ASC").
 		Find(&products).Error
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "does not exist") {
+		err = r.db.WithContext(ctx).
+			Table("ms_products").
+			Where("tenant_id = ? AND is_active = ?", tenantID, true).
+			Order("sku_name ASC").
+			Find(&products).Error
+	}
 	return products, err
 }
 
@@ -38,6 +46,13 @@ func (r *referenceRepository) FindSuppliersByTenant(ctx context.Context, tenantI
 		Where("tenant_id = ? AND is_active = ?", tenantID, true).
 		Order("supplier_name ASC").
 		Find(&suppliers).Error
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "does not exist") {
+		err = r.db.WithContext(ctx).
+			Table("ms_suppliers").
+			Where("tenant_id = ? AND is_active = ?", tenantID, true).
+			Order("supplier_name ASC").
+			Find(&suppliers).Error
+	}
 	return suppliers, err
 }
 
@@ -47,5 +62,12 @@ func (r *referenceRepository) FindCustomersByTenant(ctx context.Context, tenantI
 		Where("tenant_id = ? AND is_active = ?", tenantID, true).
 		Order("customer_name ASC").
 		Find(&customers).Error
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "does not exist") {
+		err = r.db.WithContext(ctx).
+			Table("ms_customers").
+			Where("tenant_id = ? AND is_active = ?", tenantID, true).
+			Order("customer_name ASC").
+			Find(&customers).Error
+	}
 	return customers, err
 }

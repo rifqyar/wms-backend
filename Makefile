@@ -3,7 +3,8 @@
 # ============================================================
 # Usage:
 #   make help         Show this help
-#   make run          Run locally with hot reload
+#   make run          Run locally (no reload)
+#   make run-air      Run API with Air live reload
 #   make build        Build the binary
 #   make test         Run all tests
 #   make docker-up    Start full Docker stack
@@ -23,10 +24,10 @@ GOFLAGS     := -trimpath
 LDFLAGS     := -w -s
 CGO_ENABLED := 0
 
-.PHONY: help build run test lint fmt vet tidy clean \
+.PHONY: help build run run-air test lint fmt vet tidy clean \
         docker-up docker-down docker-logs docker-rebuild \
         migrate-up migrate-down migrate-create \
-        mock generate
+        mock generate install-tools check-tools
 
 # ---- Default target -------------------------------------------
 .DEFAULT_GOAL := help
@@ -51,8 +52,8 @@ build-race: ## Build with race detector enabled
 run: ## Run the application locally
 	go run $(MAIN_PATH)
 
-run-air: ## Run with live reload (requires github.com/cosmtrek/air)
-	air -c .air.toml
+run-air: ## Run API with live reload (requires: make install-tools)
+	air
 
 # ---- Test ------------------------------------------------------
 test: ## Run all unit tests
@@ -138,7 +139,7 @@ check-tools: ## Verify required tools are installed
 	@echo ">> Tool check complete"
 
 install-tools: ## Install development tools
-	go install github.com/cosmtrek/air@latest
+	go install github.com/air-verse/air@latest
 	go install github.com/vektra/mockery/v2@latest
 	go install golang.org/x/tools/cmd/goimports@latest
 	go install github.com/golang-migrate/migrate/v4/cmd/migrate@latest
