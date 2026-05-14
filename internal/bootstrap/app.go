@@ -23,6 +23,7 @@ import (
 	"github.com/rifqyar/wms-backend/internal/infrastructure/database"
 	outbox "github.com/rifqyar/wms-backend/internal/infrastructure/messaging/outbox"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
+	"github.com/rifqyar/wms-backend/internal/logviewer"
 
 	iamHTTP "github.com/rifqyar/wms-backend/internal/iam/delivery/http"
 	iamRepo "github.com/rifqyar/wms-backend/internal/iam/repository"
@@ -508,6 +509,14 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// Register API routes under /api/v1.
 	v1 := engine.Group("/api/v1")
 	v1.Use(middleware.Idempotency(redisClient, 24*time.Hour))
+
+	// Register log viewer (protected by token or environment check).
+	logDir := cfg.Logging.FilePath
+	if logDir == "" {
+		logDir = "./logs"
+	}
+	logViewerHandler := logviewer.NewHandler(logDir, cfg.LogViewer.Token, cfg.App.Env)
+	logviewer.RegisterRoutes(v1, logViewerHandler)
 
 	iamHTTP.RegisterRoutes(v1, iamHandler, authMw)
 	masterHTTP.RegisterRoutes(v1, masterHandler, authMw)

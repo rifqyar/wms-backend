@@ -22,6 +22,7 @@ type Config struct {
 	RateLimit     RateLimitConfig     `mapstructure:"rate_limit"`
 	Observability ObservabilityConfig `mapstructure:"observability"`
 	Logging       LoggingConfig       `mapstructure:"logging"`
+	LogViewer     LogViewerConfig     `mapstructure:"log_viewer"`
 }
 
 // AppConfig holds general application metadata.
@@ -116,8 +117,15 @@ type ObservabilityConfig struct {
 
 // LoggingConfig holds structured logging settings.
 type LoggingConfig struct {
-	Level  string `mapstructure:"level"`
-	Format string `mapstructure:"format"`
+	Level      string `mapstructure:"level"`
+	Format     string `mapstructure:"format"`
+	EnableFile bool   `mapstructure:"enable_file"`
+	FilePath   string `mapstructure:"file_path"`
+}
+
+// LogViewerConfig holds settings for the internal log viewer endpoint.
+type LogViewerConfig struct {
+	Token string `mapstructure:"token"`
 }
 
 // Load reads configuration from the YAML file and environment variables.

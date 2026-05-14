@@ -1,6 +1,8 @@
 package http
 
 import (
+	"fmt"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -13,6 +15,7 @@ import (
 
 func (h *Handler) StartQC(c *gin.Context) {
 	inboundID, err := uuid.Parse(c.Param("id"))
+	fmt.Println(inboundID)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -29,6 +32,7 @@ func (h *Handler) StartQC(c *gin.Context) {
 	}
 
 	if err := h.startQCUC.Execute(ctx, input); err != nil {
+		fmt.Println(err)
 		response.Error(c, err)
 		return
 	}

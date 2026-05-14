@@ -91,3 +91,8 @@ observability:
 logging:
   level: info
   format: json
+  enable_file: true
+  file_path: ./logs
+
+log_viewer:
+  token: ""

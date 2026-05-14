@@ -1,14 +1,36 @@
 package middleware
 
 import (
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
 
-// RequestLogger logs every HTTP request with method, path, status, latency,
-// IP address, and correlation ID. Uses structured JSON via Zap.
+// sensitiveHeaders lists header keys that must be redacted from logs.
+var sensitiveHeaders = map[string]bool{
+	"Authorization": true,
+	"Cookie":         true,
+	"Set-Cookie":     true,
+}
+
+// redactHeaders returns a sanitized copy of request headers
+// with sensitive values redacted.
+func redactHeaders(c *gin.Context) map[string]string {
+	safe := make(map[string]string)
+	for k, v := range c.Request.Header {
+		if sensitiveHeaders[k] {
+			safe[k] = "[REDACTED]"
+		} else {
+			safe[k] = strings.Join(v, ", ")
+		}
+	}
+	return safe
+}
+
+// RequestLogger logs every HTTP request with method, path, status_code, latency,
+// client_ip, user_agent, and request_id. Uses structured JSON via Zap.
 func RequestLogger(log *zap.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
@@ -23,12 +45,12 @@ func RequestLogger(log *zap.Logger) gin.HandlerFunc {
 		tenantID := c.GetString(GinKeyTenantID)
 
 		fields := []zap.Field{
-			zap.Int("status", status),
+			zap.Int("status_code", status),
 			zap.String("method", c.Request.Method),
 			zap.String("path", path),
 			zap.String("query", query),
 			zap.Duration("latency", latency),
-			zap.String("ip", c.ClientIP()),
+			zap.String("client_ip", c.ClientIP()),
 			zap.String("request_id", requestID),
 			zap.String("user_agent", c.Request.UserAgent()),
 		}

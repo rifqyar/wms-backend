@@ -25,14 +25,16 @@ type UpdateInboundLineInput struct {
 }
 
 type UpdateInboundInput struct {
-	TenantID    uuid.UUID
-	WarehouseID uuid.UUID
-	InboundID   uuid.UUID
-	InboundType *int                   `json:"inbound_type"`
-	SupplierID  *string                `json:"supplier_id"`
-	ArrivalDate *string                `json:"arrival_date"`
-	Lines       []UpdateInboundLineInput `json:"lines"`
-	UpdatedBy   *uuid.UUID
+	TenantID        uuid.UUID
+	WarehouseID     uuid.UUID
+	InboundID       uuid.UUID
+	InboundType     *int                       `json:"inbound_type"`
+	SupplierID      *string                    `json:"supplier_id"`
+	PurchaseOrderID *string                    `json:"purchase_order_id"`
+	ReturnOrderID   *string                    `json:"return_order_id"`
+	ArrivalDate     *string                    `json:"arrival_date"`
+	Lines           []UpdateInboundLineInput   `json:"lines"`
+	UpdatedBy       *uuid.UUID
 }
 
 type UpdateInboundOutput struct {
@@ -83,6 +85,30 @@ func (uc *UpdateInboundUseCase) Execute(ctx context.Context, input UpdateInbound
 				return nil, apperr.ErrBadRequest("invalid supplier_id format")
 			}
 			inbound.SupplierID = &sid
+		}
+	}
+
+	if input.PurchaseOrderID != nil {
+		if *input.PurchaseOrderID == "" {
+			inbound.PurchaseOrderID = nil
+		} else {
+			poid, err := uuid.Parse(*input.PurchaseOrderID)
+			if err != nil {
+				return nil, apperr.ErrBadRequest("invalid purchase_order_id format")
+			}
+			inbound.PurchaseOrderID = &poid
+		}
+	}
+
+	if input.ReturnOrderID != nil {
+		if *input.ReturnOrderID == "" {
+			inbound.ReturnOrderID = nil
+		} else {
+			roid, err := uuid.Parse(*input.ReturnOrderID)
+			if err != nil {
+				return nil, apperr.ErrBadRequest("invalid return_order_id format")
+			}
+			inbound.ReturnOrderID = &roid
 		}
 	}
 

@@ -29,5 +29,8 @@ ADD COLUMN IF NOT EXISTS resource_queue_id UUID,
 ADD COLUMN IF NOT EXISTS source_zone_id UUID,
 ADD COLUMN IF NOT EXISTS target_zone_id UUID;
 
+
+ALTER TABLE task.task_tasks ADD COLUMN IF NOT EXISTS retry_count INT DEFAULT 0;
+
 CREATE INDEX IF NOT EXISTS idx_task_tasks_queue ON task.task_tasks(tenant_id, warehouse_id, resource_queue_id) WHERE task_status = 0;
 CREATE INDEX IF NOT EXISTS idx_task_tasks_zones ON task.task_tasks(tenant_id, warehouse_id, source_zone_id, target_zone_id);

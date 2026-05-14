@@ -11,19 +11,19 @@ import (
 // InboundHeader represents an inbound shipment header.
 // Table: wms.wms_inbound_headers
 type InboundHeader struct {
-	ID               uuid.UUID     `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID         uuid.UUID     `gorm:"type:uuid;not null"`
-	WarehouseID      uuid.UUID     `gorm:"type:uuid;not null"`
-	InboundNo        string        `gorm:"type:varchar(50);not null"`
-	InboundType      InboundType   `gorm:"type:smallint;not null"`
-	InboundStatus    InboundStatus `gorm:"type:smallint;not null;default:0"`
-	SupplierID       *uuid.UUID    `gorm:"type:uuid"`
-	PurchaseOrderID  *uuid.UUID    `gorm:"type:uuid"`
-	ReturnOrderID    *uuid.UUID    `gorm:"type:uuid"`
-	ArrivalDate      *time.Time    `gorm:"type:timestamptz"`
-	ExtensionData    []byte        `gorm:"type:jsonb"`
-	CreatedBy        *uuid.UUID    `gorm:"type:uuid"`
-	CreatedAt        time.Time     `gorm:"type:timestamptz;default:now()"`
+	ID              uuid.UUID     `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID        uuid.UUID     `gorm:"type:uuid;not null"`
+	WarehouseID     uuid.UUID     `gorm:"type:uuid;not null"`
+	InboundNo       string        `gorm:"type:varchar(50);not null"`
+	InboundType     InboundType   `gorm:"type:smallint;not null"`
+	InboundStatus   InboundStatus `gorm:"type:smallint;not null;default:0"`
+	SupplierID      *uuid.UUID    `gorm:"type:uuid"`
+	PurchaseOrderID *uuid.UUID    `gorm:"type:uuid"`
+	ReturnOrderID   *uuid.UUID    `gorm:"type:uuid"`
+	ArrivalDate     *time.Time    `gorm:"type:timestamptz"`
+	ExtensionData   []byte        `gorm:"type:jsonb"`
+	CreatedBy       *uuid.UUID    `gorm:"type:uuid"`
+	CreatedAt       time.Time     `gorm:"type:timestamptz;default:now()"`
 
 	Details []InboundDetail `gorm:"foreignKey:InboundHeaderID"`
 }
@@ -86,7 +86,7 @@ type InboundDetail struct {
 	ProductID       uuid.UUID  `gorm:"type:uuid;not null"`
 	ExpectedQty     float64    `gorm:"type:numeric(18,4);not null"`
 	ReceivedQty     float64    `gorm:"type:numeric(18,4);default:0"`
-	CrossDockQty    float64    `gorm:"type:numeric(18,4);default:0"`
+	CrossDockQty    float64    `gorm:"column:crossdock_qty;type:numeric(18,4);default:0"`
 	BatchNo         string     `gorm:"type:varchar(50)"`
 	SerialNo        string     `gorm:"type:varchar(100)"`
 	ExpiryDate      *time.Time `gorm:"type:date"`
@@ -100,4 +100,3 @@ func (d *InboundDetail) Variance() float64 { return d.ExpectedQty - d.ReceivedQt
 
 // IsFullyReceived returns true if received qty >= expected qty.
 func (d *InboundDetail) IsFullyReceived() bool { return d.ReceivedQty >= d.ExpectedQty }
-
