@@ -11,8 +11,8 @@ import (
 )
 
 type ReferenceUseCase interface {
-	ListProducts(ctx context.Context, tenantID uuid.UUID) ([]*domain.Product, error)
-	ListSuppliers(ctx context.Context, tenantID uuid.UUID) ([]*domain.Supplier, error)
+	ListProducts(ctx context.Context, tenantID uuid.UUID, search string, limit int) ([]*domain.Product, error)
+	ListSuppliers(ctx context.Context, tenantID uuid.UUID, search string, limit int) ([]*domain.Supplier, error)
 	ListCustomers(ctx context.Context, tenantID uuid.UUID) ([]*domain.Customer, error)
 }
 
@@ -25,12 +25,12 @@ func NewReferenceUseCase(repo repository.ReferenceRepository, log *zap.Logger) R
 	return &referenceUseCase{repo: repo, log: log}
 }
 
-func (uc *referenceUseCase) ListProducts(ctx context.Context, tenantID uuid.UUID) ([]*domain.Product, error) {
-	return uc.repo.FindProductsByTenant(ctx, tenantID)
+func (uc *referenceUseCase) ListProducts(ctx context.Context, tenantID uuid.UUID, search string, limit int) ([]*domain.Product, error) {
+	return uc.repo.FindProductsByTenant(ctx, tenantID, search, limit)
 }
 
-func (uc *referenceUseCase) ListSuppliers(ctx context.Context, tenantID uuid.UUID) ([]*domain.Supplier, error) {
-	return uc.repo.FindSuppliersByTenant(ctx, tenantID)
+func (uc *referenceUseCase) ListSuppliers(ctx context.Context, tenantID uuid.UUID, search string, limit int) ([]*domain.Supplier, error) {
+	return uc.repo.FindSuppliersByTenant(ctx, tenantID, search, limit)
 }
 
 func (uc *referenceUseCase) ListCustomers(ctx context.Context, tenantID uuid.UUID) ([]*domain.Customer, error) {

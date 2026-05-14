@@ -143,7 +143,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	sessionUC := iamUC.NewSessionUseCase(sessionRepo, log)
 	tenantUC := iamUC.NewTenantUseCase(tenantRepo, log)
 	iamWarehouseUC := iamUC.NewWarehouseUseCase(iamWarehouseRepo, log)
-	iamHandler := iamHTTP.NewHandler(loginUC, refreshUC, logoutUC, sessionUC, tenantUC, iamWarehouseUC)
+	listTenantUsersUC := iamUC.NewListTenantUsersUseCase(userRepo)
+	iamHandler := iamHTTP.NewHandler(loginUC, refreshUC, logoutUC, sessionUC, tenantUC, iamWarehouseUC, listTenantUsersUC)
 
 	// ---- Master Module -------------------------------------------------
 

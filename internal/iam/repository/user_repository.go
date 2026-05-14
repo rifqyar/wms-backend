@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -10,6 +11,10 @@ import (
 	"github.com/rifqyar/wms-backend/internal/iam/domain"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 )
+
+func sanitizeSearchToken(s string) string {
+	return strings.NewReplacer("%", "", "_", "", "\\", "").Replace(s)
+}
 
 type userRepository struct {
 	defaultDB *gorm.DB
@@ -53,6 +58,33 @@ func (r *userRepository) FindByID(ctx context.Context, userID uuid.UUID) (*domai
 		return nil, err
 	}
 	return &user, nil
+}
+
+// ListByTenant returns active users in a tenant for operational pickers (assign task, worker profile).
+// Search matches username, email, or full name (case-insensitive).
+func (r *userRepository) ListByTenant(ctx context.Context, tenantID uuid.UUID, search string, limit int) ([]domain.User, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	q := r.db(ctx).WithContext(ctx).Model(&domain.User{}).
+		Select("id", "tenant_id", "username", "email", "full_name", "user_status", "created_at", "updated_at").
+		Where("tenant_id = ? AND user_status = ?", tenantID, domain.UserStatusActive).
+		Order("full_name ASC, username ASC")
+
+	search = strings.TrimSpace(search)
+	if search != "" {
+		tok := sanitizeSearchToken(search)
+		if tok != "" {
+			pattern := "%" + tok + "%"
+			q = q.Where("username ILIKE ? OR email ILIKE ? OR full_name ILIKE ?", pattern, pattern, pattern)
+		}
+	}
+
+	var users []domain.User
+	if err := q.Limit(limit).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	return users, nil
 }
 
 func (r *userRepository) Save(ctx context.Context, user *domain.User) error {

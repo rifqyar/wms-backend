@@ -1,6 +1,8 @@
 package http
 
 import (
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -108,7 +110,15 @@ func (h *Handler) GetProducts(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 
-	products, err := h.referenceUC.ListProducts(ctx, tenantID)
+	search := strings.TrimSpace(c.Query("search"))
+	limit := 0
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			limit = n
+		}
+	}
+
+	products, err := h.referenceUC.ListProducts(ctx, tenantID, search, limit)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -130,7 +140,15 @@ func (h *Handler) GetSuppliers(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 
-	suppliers, err := h.referenceUC.ListSuppliers(ctx, tenantID)
+	search := strings.TrimSpace(c.Query("search"))
+	limit := 0
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			limit = n
+		}
+	}
+
+	suppliers, err := h.referenceUC.ListSuppliers(ctx, tenantID, search, limit)
 	if err != nil {
 		response.Error(c, err)
 		return

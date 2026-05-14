@@ -3,25 +3,30 @@ package http
 import (
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/rifqyar/wms-backend/internal/iam/usecase"
+	"github.com/rifqyar/wms-backend/internal/shared"
 	"github.com/rifqyar/wms-backend/pkg/middleware"
+	"github.com/rifqyar/wms-backend/pkg/rbac"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
 )
 
 // Handler holds all IAM HTTP handlers.
 type Handler struct {
-	loginUC   *usecase.LoginUseCase
-	refreshUC *usecase.RefreshTokenUseCase
-	logoutUC  *usecase.LogoutUseCase
-	sessionUC   usecase.SessionUseCase
-	tenantUC    usecase.TenantUseCase
-	warehouseUC usecase.WarehouseUseCase
+	loginUC        *usecase.LoginUseCase
+	refreshUC      *usecase.RefreshTokenUseCase
+	logoutUC       *usecase.LogoutUseCase
+	sessionUC      usecase.SessionUseCase
+	tenantUC       usecase.TenantUseCase
+	warehouseUC    usecase.WarehouseUseCase
+	listTenantUsers *usecase.ListTenantUsersUseCase
 }
 
 // NewHandler creates a new IAM HTTP handler.
@@ -32,14 +37,16 @@ func NewHandler(
 	sessionUC usecase.SessionUseCase,
 	tenantUC usecase.TenantUseCase,
 	warehouseUC usecase.WarehouseUseCase,
+	listTenantUsers *usecase.ListTenantUsersUseCase,
 ) *Handler {
 	return &Handler{
-		loginUC:     loginUC,
-		refreshUC:   refreshUC,
-		logoutUC:    logoutUC,
-		sessionUC:   sessionUC,
-		tenantUC:    tenantUC,
-		warehouseUC: warehouseUC,
+		loginUC:         loginUC,
+		refreshUC:       refreshUC,
+		logoutUC:        logoutUC,
+		sessionUC:       sessionUC,
+		tenantUC:        tenantUC,
+		warehouseUC:     warehouseUC,
+		listTenantUsers: listTenantUsers,
 	}
 }
 
@@ -179,6 +186,11 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 			secured.DELETE("/sessions/:id", h.RevokeSession)
 			secured.GET("/tenants", h.GetTenants)
 			secured.GET("/warehouse", h.GetWarehouses)
+			secured.GET("/users",
+				middleware.TenantScope(),
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.ListTenantUsers,
+			)
 		}
 	}
 }
@@ -359,4 +371,36 @@ func (h *Handler) GetWarehouses(c *gin.Context) {
 	}
 
 	response.OK(c, "warehouses retrieved", dtos)
+}
+
+// ListTenantUsers handles GET /api/v1/iam/users
+// @Summary      List tenant users (picker)
+// @Description  Returns active users in the JWT tenant for WMS task assignment and worker profiles. Requires wms:read.
+// @Tags         IAM
+// @Accept       json
+// @Produce      json
+// @Param        q       query    string  false "Search username, email, or full name"
+// @Param        limit   query    int     false "Max rows (default 50, max 100)"
+// @Success      200     {object} response.Envelope
+// @Security     BearerAuth
+// @Router       /api/v1/iam/users [get]
+func (h *Handler) ListTenantUsers(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	search := strings.TrimSpace(c.Query("q"))
+	limit := 50
+	if v := c.Query("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			limit = n
+		}
+	}
+
+	rows, err := h.listTenantUsers.Execute(ctx, tenantID, search, limit)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "users retrieved", rows)
 }

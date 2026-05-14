@@ -13,6 +13,7 @@ import (
 type UserRepository interface {
 	FindByEmail(ctx context.Context, email string) (*domain.User, error)
 	FindByID(ctx context.Context, userID uuid.UUID) (*domain.User, error)
+	ListByTenant(ctx context.Context, tenantID uuid.UUID, search string, limit int) ([]domain.User, error)
 	Save(ctx context.Context, user *domain.User) error
 	Update(ctx context.Context, user *domain.User) error
 }
