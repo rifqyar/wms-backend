@@ -2,6 +2,7 @@
 package http
 
 import (
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/rifqyar/wms-backend/internal/shared"
+	task_domain "github.com/rifqyar/wms-backend/internal/task/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/usecase"
 	"github.com/rifqyar/wms-backend/pkg/middleware"
@@ -46,8 +48,10 @@ type Handler struct {
 
 	// Batch 2 — ASN & Dock Scheduling
 	createASNUC     *usecase.CreateASNUseCase
+	listASNUC       *usecase.ListASNUseCase
 	createDockAptUC *usecase.CreateDockAppointmentUseCase
 	listDockAptsUC  *usecase.ListDockAppointmentsUseCase
+	listDocksUC     *usecase.ListDocksUseCase
 	truckCheckinUC  *usecase.TruckCheckinUseCase
 	truckArrivalUC  *usecase.TruckArrivalUseCase
 
@@ -62,6 +66,7 @@ type Handler struct {
 
 	// Batch 11 — VAS
 	createVASOrderUC  *usecase.CreateVASOrderUseCase
+	listVASOrdersUC   *usecase.ListVASOrdersUseCase
 	startVASTaskUC    *usecase.StartVASTaskUseCase
 	completeVASTaskUC *usecase.CompleteVASTaskUseCase
 	executeKittingUC  *usecase.ExecuteKittingUseCase
@@ -109,8 +114,10 @@ func NewHandler(
 	confirmPutawayUC *usecase.ConfirmPutawayUseCase,
 	listPutawayTasksUC *usecase.ListPutawayTasksUseCase,
 	createASNUC *usecase.CreateASNUseCase,
+	listASNUC *usecase.ListASNUseCase,
 	createDockAptUC *usecase.CreateDockAppointmentUseCase,
 	listDockAptsUC *usecase.ListDockAppointmentsUseCase,
+	listDocksUC *usecase.ListDocksUseCase,
 	truckCheckinUC *usecase.TruckCheckinUseCase,
 	truckArrivalUC *usecase.TruckArrivalUseCase,
 	evaluateCrossDockUC *usecase.EvaluateCrossDockUseCase,
@@ -119,6 +126,7 @@ func NewHandler(
 	recalculatePutawayUC *usecase.RecalculatePutawayUseCase,
 	getAlternativeBinsUC *usecase.GetAlternativeBinsUseCase,
 	createVASOrderUC *usecase.CreateVASOrderUseCase,
+	listVASOrdersUC *usecase.ListVASOrdersUseCase,
 	startVASTaskUC *usecase.StartVASTaskUseCase,
 	completeVASTaskUC *usecase.CompleteVASTaskUseCase,
 	executeKittingUC *usecase.ExecuteKittingUseCase,
@@ -158,8 +166,10 @@ func NewHandler(
 		confirmPutawayUC:        confirmPutawayUC,
 		listPutawayTasksUC:      listPutawayTasksUC,
 		createASNUC:             createASNUC,
+		listASNUC:               listASNUC,
 		createDockAptUC:         createDockAptUC,
 		listDockAptsUC:          listDockAptsUC,
+		listDocksUC:             listDocksUC,
 		truckCheckinUC:          truckCheckinUC,
 		truckArrivalUC:          truckArrivalUC,
 		evaluateCrossDockUC:     evaluateCrossDockUC,
@@ -168,6 +178,7 @@ func NewHandler(
 		recalculatePutawayUC:    recalculatePutawayUC,
 		getAlternativeBinsUC:    getAlternativeBinsUC,
 		createVASOrderUC:        createVASOrderUC,
+		listVASOrdersUC:         listVASOrdersUC,
 		startVASTaskUC:          startVASTaskUC,
 		completeVASTaskUC:       completeVASTaskUC,
 		executeKittingUC:        executeKittingUC,
@@ -259,6 +270,64 @@ func toInboundListResponse(inbounds []*domain.InboundHeader) []InboundResponse {
 	result := make([]InboundResponse, len(inbounds))
 	for i, h := range inbounds {
 		result[i] = toInboundResponse(h)
+	}
+	return result
+}
+
+type TaskResponse struct {
+	ID                 uuid.UUID       `json:"id"`
+	TenantID           uuid.UUID       `json:"tenant_id"`
+	WarehouseID        uuid.UUID       `json:"warehouse_id"`
+	TaskType           int16           `json:"task_type"`
+	TaskStatus         int16           `json:"task_status"`
+	PriorityLevel      int16           `json:"priority_level"`
+	DynamicPriority    float64         `json:"dynamic_priority"`
+	SourceDocumentType *int16          `json:"source_document_type,omitempty"`
+	SourceDocumentID   *uuid.UUID      `json:"source_document_id,omitempty"`
+	SourceBinID        *uuid.UUID      `json:"source_bin_id,omitempty"`
+	TargetBinID        *uuid.UUID      `json:"target_bin_id,omitempty"`
+	AssignedUserID     *uuid.UUID      `json:"assigned_user_id,omitempty"`
+	StartedAt          *time.Time      `json:"started_at,omitempty"`
+	CompletedAt        *time.Time      `json:"completed_at,omitempty"`
+	ExtensionData      json.RawMessage `json:"extension_data,omitempty"`
+	CreatedAt          time.Time       `json:"created_at"`
+}
+
+func toTaskResponse(t task_domain.Task) TaskResponse {
+	return TaskResponse{
+		ID:                 t.ID,
+		TenantID:           t.TenantID,
+		WarehouseID:        t.WarehouseID,
+		TaskType:           int16(t.TaskType),
+		TaskStatus:         int16(t.TaskStatus),
+		PriorityLevel:      t.PriorityLevel,
+		DynamicPriority:    t.DynamicPriority,
+		SourceDocumentType: t.SourceDocumentType,
+		SourceDocumentID:   t.SourceDocumentID,
+		SourceBinID:        t.SourceBinID,
+		TargetBinID:        t.TargetBinID,
+		AssignedUserID:     t.AssignedUserID,
+		StartedAt:          t.StartedAt,
+		CompletedAt:        t.CompletedAt,
+		ExtensionData:      json.RawMessage(t.ExtensionData),
+		CreatedAt:          t.CreatedAt,
+	}
+}
+
+func toTaskListResponse(tasks []task_domain.Task) []TaskResponse {
+	result := make([]TaskResponse, len(tasks))
+	for i, t := range tasks {
+		result[i] = toTaskResponse(t)
+	}
+	return result
+}
+
+func toTaskPointerListResponse(tasks []*task_domain.Task) []TaskResponse {
+	result := make([]TaskResponse, 0, len(tasks))
+	for _, t := range tasks {
+		if t != nil {
+			result = append(result, toTaskResponse(*t))
+		}
 	}
 	return result
 }
@@ -743,6 +812,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		// ---- VAS ----
 		vas := wms.Group("/vas")
 		{
+			vas.GET("/orders",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.ListVASOrders,
+			)
 			vas.POST("/orders",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
 				h.CreateVASOrder,
@@ -781,6 +854,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		// ---- Dock Appointments ----
 		dock := wms.Group("/dock")
 		{
+			dock.GET("/docks",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.ListDocks,
+			)
 			dock.POST("/appointments",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
 				h.CreateDockAppointment,
@@ -788,6 +865,14 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			dock.GET("/appointments",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
 				h.ListDockAppointments,
+			)
+		}
+
+		asn := wms.Group("/asn")
+		{
+			asn.GET("",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				h.ListASNs,
 			)
 		}
 

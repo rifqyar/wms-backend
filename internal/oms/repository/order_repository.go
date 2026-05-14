@@ -21,7 +21,12 @@ type OrderRepository interface {
 	List(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.OrderStatus) ([]*domain.SalesOrder, int64, error)
 	Update(ctx context.Context, order *domain.SalesOrder) error
 	SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error
+	FindPurchaseOrderByID(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.PurchaseOrder, error)
 	ListPurchaseOrders(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.POStatus) ([]*domain.PurchaseOrder, int64, error)
+	ListAllocations(ctx context.Context, tenantID uuid.UUID, limit, offset int, salesOrderID, warehouseID *uuid.UUID, status *domain.AllocationStatus) ([]*domain.Allocation, int64, error)
+	ListOrderStatusHistory(ctx context.Context, tenantID, orderID uuid.UUID) ([]*domain.OrderStatusHistory, error)
+	ListReturnOrders(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.ReturnStatus) ([]*domain.ReturnOrder, int64, error)
+	FindReturnOrderByID(ctx context.Context, tenantID, returnID uuid.UUID) (*domain.ReturnOrder, error)
 }
 
 // orderRepository implements OrderRepository using GORM.
@@ -48,7 +53,7 @@ func (r *orderRepository) FindByID(ctx context.Context, tenantID, orderID uuid.U
 		Preload("Details").
 		Where("tenant_id = ? AND id = ?", tenantID, orderID).
 		First(&order).Error
-		
+
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound("sales order")
 	}
@@ -59,9 +64,9 @@ func (r *orderRepository) FindByOrderNumber(ctx context.Context, tenantID uuid.U
 	var order domain.SalesOrder
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Details").
-		Where("tenant_id = ? AND order_number = ?", tenantID, num).
+		Where("tenant_id = ? AND order_no = ?", tenantID, num).
 		First(&order).Error
-		
+
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound("sales order")
 	}
@@ -79,18 +84,18 @@ func (r *orderRepository) List(
 		total  int64
 	)
 	q := r.db(ctx).WithContext(ctx).Where("tenant_id = ?", tenantID)
-	
+
 	if status != nil {
 		q = q.Where("order_status = ?", *status)
 	}
 	q.Model(&domain.SalesOrder{}).Count(&total)
-	
+
 	err := q.Preload("Details").
 		Order("created_at DESC").
 		Limit(limit).
 		Offset(offset).
 		Find(&orders).Error
-		
+
 	return orders, total, err
 }
 
@@ -102,6 +107,18 @@ func (r *orderRepository) Update(ctx context.Context, order *domain.SalesOrder) 
 
 func (r *orderRepository) SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error {
 	return r.db(ctx).WithContext(ctx).Create(order).Error
+}
+
+func (r *orderRepository) FindPurchaseOrderByID(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.PurchaseOrder, error) {
+	var order domain.PurchaseOrder
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND id = ?", tenantID, orderID).
+		First(&order).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("purchase order")
+	}
+	return &order, err
 }
 
 func (r *orderRepository) ListPurchaseOrders(
@@ -126,4 +143,79 @@ func (r *orderRepository) ListPurchaseOrders(
 		Offset(offset).
 		Find(&orders).Error
 	return orders, total, err
+}
+
+func (r *orderRepository) ListAllocations(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	limit, offset int,
+	salesOrderID, warehouseID *uuid.UUID,
+	status *domain.AllocationStatus,
+) ([]*domain.Allocation, int64, error) {
+	var (
+		rows  []*domain.Allocation
+		total int64
+	)
+	q := r.db(ctx).WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if salesOrderID != nil {
+		q = q.Where("sales_order_id = ?", *salesOrderID)
+	}
+	if warehouseID != nil {
+		q = q.Where("warehouse_id = ?", *warehouseID)
+	}
+	if status != nil {
+		q = q.Where("allocation_status = ?", *status)
+	}
+	q.Model(&domain.Allocation{}).Count(&total)
+
+	err := q.Order("allocated_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&rows).Error
+	return rows, total, err
+}
+
+func (r *orderRepository) ListOrderStatusHistory(ctx context.Context, tenantID, orderID uuid.UUID) ([]*domain.OrderStatusHistory, error) {
+	var rows []*domain.OrderStatusHistory
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
+		Order("changed_at ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+func (r *orderRepository) ListReturnOrders(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	limit, offset int,
+	status *domain.ReturnStatus,
+) ([]*domain.ReturnOrder, int64, error) {
+	var (
+		rows  []*domain.ReturnOrder
+		total int64
+	)
+	q := r.db(ctx).WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if status != nil {
+		q = q.Where("return_status = ?", *status)
+	}
+	q.Model(&domain.ReturnOrder{}).Count(&total)
+
+	err := q.Preload("Details").
+		Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&rows).Error
+	return rows, total, err
+}
+
+func (r *orderRepository) FindReturnOrderByID(ctx context.Context, tenantID, returnID uuid.UUID) (*domain.ReturnOrder, error) {
+	var order domain.ReturnOrder
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND id = ?", tenantID, returnID).
+		First(&order).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("return order")
+	}
+	return &order, err
 }

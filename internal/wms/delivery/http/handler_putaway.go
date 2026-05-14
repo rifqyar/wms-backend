@@ -122,5 +122,5 @@ func (h *Handler) ListPutawayTasks(c *gin.Context) {
 		return
 	}
 
-	response.OK(c, "Putaway tasks retrieved", tasks)
+	response.OK(c, "Putaway tasks retrieved", toTaskListResponse(tasks))
 }

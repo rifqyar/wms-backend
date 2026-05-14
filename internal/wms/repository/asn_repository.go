@@ -16,6 +16,7 @@ import (
 type ASNRepository interface {
 	Save(ctx context.Context, asn *domain.ASN) error
 	FindByID(ctx context.Context, tenantID, asnID uuid.UUID) (*domain.ASN, error)
+	List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.ASNStatus) ([]*domain.ASN, int64, error)
 	UpdateStatus(ctx context.Context, tenantID, asnID uuid.UUID, status domain.ASNStatus) error
 	CountByTenantAndDate(ctx context.Context, tenantID uuid.UUID) (int64, error)
 }
@@ -46,6 +47,25 @@ func (r *asnRepository) FindByID(ctx context.Context, tenantID, asnID uuid.UUID)
 		return nil, apperr.ErrNotFound("ASN")
 	}
 	return &asn, err
+}
+
+func (r *asnRepository) List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.ASNStatus) ([]*domain.ASN, int64, error) {
+	var (
+		rows  []*domain.ASN
+		total int64
+	)
+	q := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID)
+	if status != nil {
+		q = q.Where("asn_status = ?", *status)
+	}
+	q.Model(&domain.ASN{}).Count(&total)
+
+	err := q.Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&rows).Error
+	return rows, total, err
 }
 
 func (r *asnRepository) UpdateStatus(ctx context.Context, tenantID, asnID uuid.UUID, status domain.ASNStatus) error {

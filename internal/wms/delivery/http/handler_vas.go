@@ -1,13 +1,113 @@
 package http
 
 import (
+	"strconv"
+	"time"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/usecase"
+	"github.com/rifqyar/wms-backend/pkg/pagination"
 	"github.com/rifqyar/wms-backend/pkg/response"
 )
+
+type VASTaskResponse struct {
+	ID               uuid.UUID  `json:"id"`
+	TenantID         uuid.UUID  `json:"tenant_id"`
+	VASOrderID       uuid.UUID  `json:"vas_order_id"`
+	TaskID           uuid.UUID  `json:"task_id"`
+	ActivityType     string     `json:"activity_type"`
+	ProductID        uuid.UUID  `json:"product_id"`
+	Qty              float64    `json:"qty"`
+	WorkstationBinID *uuid.UUID `json:"workstation_bin_id,omitempty"`
+	Status           int16      `json:"status"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+type VASOrderResponse struct {
+	ID            uuid.UUID         `json:"id"`
+	TenantID      uuid.UUID         `json:"tenant_id"`
+	WarehouseID   uuid.UUID         `json:"warehouse_id"`
+	VASNo         string            `json:"vas_no"`
+	ReferenceType *string           `json:"reference_type,omitempty"`
+	ReferenceID   *uuid.UUID        `json:"reference_id,omitempty"`
+	Status        int16             `json:"status"`
+	CreatedBy     *uuid.UUID        `json:"created_by,omitempty"`
+	CreatedAt     time.Time         `json:"created_at"`
+	UpdatedAt     time.Time         `json:"updated_at"`
+	Tasks         []VASTaskResponse `json:"tasks,omitempty"`
+}
+
+func toVASOrderResponse(order *domain.VASOrder) VASOrderResponse {
+	tasks := make([]VASTaskResponse, 0, len(order.Tasks))
+	for _, task := range order.Tasks {
+		tasks = append(tasks, VASTaskResponse{
+			ID:               task.ID,
+			TenantID:         task.TenantID,
+			VASOrderID:       task.VASOrderID,
+			TaskID:           task.TaskID,
+			ActivityType:     task.ActivityType,
+			ProductID:        task.ProductID,
+			Qty:              task.Qty,
+			WorkstationBinID: task.WorkstationBinID,
+			Status:           int16(task.Status),
+			CreatedAt:        task.CreatedAt,
+			UpdatedAt:        task.UpdatedAt,
+		})
+	}
+	return VASOrderResponse{
+		ID:            order.ID,
+		TenantID:      order.TenantID,
+		WarehouseID:   order.WarehouseID,
+		VASNo:         order.VASNo,
+		ReferenceType: order.ReferenceType,
+		ReferenceID:   order.ReferenceID,
+		Status:        int16(order.Status),
+		CreatedBy:     order.CreatedBy,
+		CreatedAt:     order.CreatedAt,
+		UpdatedAt:     order.UpdatedAt,
+		Tasks:         tasks,
+	}
+}
+
+func (h *Handler) ListVASOrders(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	page := pagination.FromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	var statusPtr *domain.VASStatus
+	if raw := c.Query("status"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			response.ValidationError(c, map[string]string{"status": "must be an integer"})
+			return
+		}
+		status := domain.VASStatus(parsed)
+		statusPtr = &status
+	}
+
+	out, err := h.listVASOrdersUC.Execute(ctx, usecase.ListVASOrdersInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		Limit:       page.Limit,
+		Offset:      page.Offset(),
+		Status:      statusPtr,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	dtos := make([]VASOrderResponse, 0, len(out.Orders))
+	for _, order := range out.Orders {
+		dtos = append(dtos, toVASOrderResponse(order))
+	}
+	response.Paginated(c, "VAS orders retrieved", dtos, pagination.NewMeta(page, out.Total))
+}
 
 // CreateVASOrder handles POST /api/v1/wms/vas/orders
 func (h *Handler) CreateVASOrder(c *gin.Context) {

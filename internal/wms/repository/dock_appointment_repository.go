@@ -17,6 +17,7 @@ import (
 type DockAppointmentRepository interface {
 	Save(ctx context.Context, apt *domain.DockAppointment) error
 	FindByID(ctx context.Context, tenantID, appointmentID uuid.UUID) (*domain.DockAppointment, error)
+	ListDocks(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]*domain.Dock, error)
 	List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.AppointmentStatus) ([]*domain.DockAppointment, int64, error)
 	UpdateStatus(ctx context.Context, tenantID, appointmentID uuid.UUID, status domain.AppointmentStatus) error
 	FindOverlapping(ctx context.Context, tenantID, warehouseID, dockID uuid.UUID, start, end time.Time, excludeID *uuid.UUID) ([]*domain.DockAppointment, error)
@@ -50,6 +51,15 @@ func (r *dockAppointmentRepository) FindByID(ctx context.Context, tenantID, appo
 		return nil, apperr.ErrNotFound("dock appointment")
 	}
 	return &apt, err
+}
+
+func (r *dockAppointmentRepository) ListDocks(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]*domain.Dock, error) {
+	var docks []*domain.Dock
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND is_active = ?", tenantID, warehouseID, true).
+		Order("dock_code ASC").
+		Find(&docks).Error
+	return docks, err
 }
 
 func (r *dockAppointmentRepository) List(

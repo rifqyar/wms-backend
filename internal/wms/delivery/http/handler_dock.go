@@ -19,11 +19,51 @@ import (
 
 type ASNResponse struct {
 	ID              uuid.UUID  `json:"id"`
+	TenantID        uuid.UUID  `json:"tenant_id"`
+	WarehouseID     uuid.UUID  `json:"warehouse_id"`
 	ASNNo           string     `json:"asn_no"`
 	SupplierID      *uuid.UUID `json:"supplier_id,omitempty"`
 	ExpectedArrival *time.Time `json:"expected_arrival,omitempty"`
 	ASNStatus       int16      `json:"asn_status"`
 	CreatedAt       time.Time  `json:"created_at"`
+}
+
+type DockResponse struct {
+	ID          uuid.UUID `json:"id"`
+	TenantID    uuid.UUID `json:"tenant_id"`
+	WarehouseID uuid.UUID `json:"warehouse_id"`
+	DockCode    string    `json:"dock_code"`
+	DockType    *int16    `json:"dock_type,omitempty"`
+	IsActive    bool      `json:"is_active"`
+}
+
+func toASNResponse(asn *domain.ASN) ASNResponse {
+	return ASNResponse{
+		ID:              asn.ID,
+		TenantID:        asn.TenantID,
+		WarehouseID:     asn.WarehouseID,
+		ASNNo:           asn.ASNNo,
+		SupplierID:      asn.SupplierID,
+		ExpectedArrival: asn.ExpectedArrival,
+		ASNStatus:       int16(asn.ASNStatus),
+		CreatedAt:       asn.CreatedAt,
+	}
+}
+
+func toDockResponse(dock *domain.Dock) DockResponse {
+	var dockType *int16
+	if dock.DockType != nil {
+		value := int16(*dock.DockType)
+		dockType = &value
+	}
+	return DockResponse{
+		ID:          dock.ID,
+		TenantID:    dock.TenantID,
+		WarehouseID: dock.WarehouseID,
+		DockCode:    dock.DockCode,
+		DockType:    dockType,
+		IsActive:    dock.IsActive,
+	}
 }
 
 // ---- Dock Appointment Response DTO --------------------------------------
@@ -80,6 +120,41 @@ func toAppointmentListResponse(apts []*domain.DockAppointment) []DockAppointment
 type CreateASNRequest struct {
 	SupplierID      *string `json:"supplier_id"       validate:"omitempty,uuid"`
 	ExpectedArrival *string `json:"expected_arrival"`
+}
+
+func (h *Handler) ListASNs(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	page := pagination.FromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	var statusPtr *domain.ASNStatus
+	if raw := c.Query("status"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			response.ValidationError(c, map[string]string{"status": "must be an integer"})
+			return
+		}
+		status := domain.ASNStatus(parsed)
+		statusPtr = &status
+	}
+
+	out, err := h.listASNUC.Execute(ctx, usecase.ListASNInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		Limit:       page.Limit,
+		Offset:      page.Offset(),
+		Status:      statusPtr,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	dtos := make([]ASNResponse, 0, len(out.ASNs))
+	for _, asn := range out.ASNs {
+		dtos = append(dtos, toASNResponse(asn))
+	}
+	response.Paginated(c, "ASNs retrieved", dtos, pagination.NewMeta(page, out.Total))
 }
 
 func (h *Handler) CreateASN(c *gin.Context) {
@@ -231,6 +306,23 @@ func (h *Handler) ListDockAppointments(c *gin.Context) {
 	response.Paginated(c, "dock appointments retrieved",
 		toAppointmentListResponse(out.Appointments),
 		pagination.NewMeta(page, out.Total))
+}
+
+func (h *Handler) ListDocks(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	docks, err := h.listDocksUC.Execute(ctx, tenantID, warehouseID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	dtos := make([]DockResponse, 0, len(docks))
+	for _, dock := range docks {
+		dtos = append(dtos, toDockResponse(dock))
+	}
+	response.OK(c, "docks retrieved", dtos)
 }
 
 // ---- Truck Check-In (POST /api/v1/wms/truck/checkin) --------------------

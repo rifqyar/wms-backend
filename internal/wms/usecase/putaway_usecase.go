@@ -142,7 +142,7 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 					// Fallback to nil target bin for manual assignment later
 					targetBin = nil
 				}
-				
+
 				var targetBinID uuid.UUID
 				if targetBin != nil {
 					targetBinID = targetBin.ID
@@ -177,7 +177,7 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 					task.TargetBinID = &targetBin.ID
 				}
 				task.ExtensionData = []byte(fmt.Sprintf(`{"putaway_detail_id": "%s", "product_id": "%s", "qty": %f}`, ptwDetail.ID, d.ProductID, putawayQty))
-				
+
 				if err := uc.TaskRepo.Save(txCtx, task); err != nil {
 					return err
 				}
@@ -369,6 +369,6 @@ func NewListPutawayTasksUseCase(base BasePutawayUseCase) *ListPutawayTasksUseCas
 }
 
 func (uc *ListPutawayTasksUseCase) Execute(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]task_domain.Task, error) {
-	// Simple stub for returning tasks. A full implementation would query by TaskType.
-	return []task_domain.Task{}, nil // Usually handled by a dedicated TaskQueryUseCase, stubbed to compile and satisfy the prompt's endpoint.
+	taskType := task_domain.TaskTypePutaway
+	return uc.TaskRepo.FindQueuedTasks(ctx, tenantID, warehouseID, &taskType)
 }

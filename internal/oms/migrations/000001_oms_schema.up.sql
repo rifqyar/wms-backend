@@ -6,7 +6,7 @@
 
 CREATE SCHEMA IF NOT EXISTS oms;
 
-CREATE TABLE IF NOT EXISTS oms_sales_orders (
+CREATE TABLE IF NOT EXISTS oms.oms_sales_orders (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     order_no VARCHAR(50) NOT NULL,
@@ -27,7 +27,7 @@ alter table oms.oms_sales_orders add column if not EXISTS payment_status SMALLIN
 alter table oms.oms_sales_orders add column if not EXISTS sla_deadline TIMESTAMPTZ;
 alter table oms.oms_sales_orders add column if not EXISTS order_type SMALLINT;
 
-CREATE TABLE IF NOT EXISTS oms_sales_order_details (
+CREATE TABLE IF NOT EXISTS oms.oms_sales_order_details (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     sales_order_id UUID NOT NULL,

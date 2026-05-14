@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -35,6 +36,35 @@ type CreateASNUseCase struct {
 	asnRepo     repository.ASNRepository
 	inboundRepo repository.InboundRepository
 	log         *zap.Logger
+}
+
+type ListASNInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	Limit       int
+	Offset      int
+	Status      *domain.ASNStatus
+}
+
+type ListASNOutput struct {
+	ASNs  []*domain.ASN
+	Total int64
+}
+
+type ListASNUseCase struct {
+	asnRepo repository.ASNRepository
+}
+
+func NewListASNUseCase(asnRepo repository.ASNRepository) *ListASNUseCase {
+	return &ListASNUseCase{asnRepo: asnRepo}
+}
+
+func (uc *ListASNUseCase) Execute(ctx context.Context, input ListASNInput) (*ListASNOutput, error) {
+	rows, total, err := uc.asnRepo.List(ctx, input.TenantID, input.WarehouseID, input.Limit, input.Offset, input.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &ListASNOutput{ASNs: rows, Total: total}, nil
 }
 
 func NewCreateASNUseCase(
@@ -71,12 +101,22 @@ func (uc *CreateASNUseCase) Execute(ctx context.Context, input CreateASNInput) (
 	asnNo := domain.NewASNNo(count + 1)
 
 	// 3. Build ASN
+	var expectedArrival *time.Time
+	if input.ExpectedArrival != nil && *input.ExpectedArrival != "" {
+		parsed, err := time.Parse(time.RFC3339, *input.ExpectedArrival)
+		if err != nil {
+			return nil, apperr.ErrBadRequest("expected_arrival must be RFC3339")
+		}
+		expectedArrival = &parsed
+	}
+
 	asn := &domain.ASN{
 		ID:              uuid.New(),
 		TenantID:        input.TenantID,
 		WarehouseID:     input.WarehouseID,
 		ASNNo:           asnNo,
 		SupplierID:      input.SupplierID,
+		ExpectedArrival: expectedArrival,
 		ASNStatus:       domain.ASNStatusConfirmed,
 	}
 

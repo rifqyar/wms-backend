@@ -72,6 +72,35 @@ type CreateVASOrderUseCase struct {
 	BaseVASUseCase
 }
 
+type ListVASOrdersInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	Limit       int
+	Offset      int
+	Status      *domain.VASStatus
+}
+
+type ListVASOrdersOutput struct {
+	Orders []*domain.VASOrder
+	Total  int64
+}
+
+type ListVASOrdersUseCase struct {
+	BaseVASUseCase
+}
+
+func NewListVASOrdersUseCase(base BaseVASUseCase) *ListVASOrdersUseCase {
+	return &ListVASOrdersUseCase{base}
+}
+
+func (uc *ListVASOrdersUseCase) Execute(ctx context.Context, input ListVASOrdersInput) (*ListVASOrdersOutput, error) {
+	rows, total, err := uc.VASRepo.ListOrders(ctx, input.TenantID, input.WarehouseID, input.Limit, input.Offset, input.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &ListVASOrdersOutput{Orders: rows, Total: total}, nil
+}
+
 func NewCreateVASOrderUseCase(base BaseVASUseCase) *CreateVASOrderUseCase {
 	return &CreateVASOrderUseCase{base}
 }
@@ -82,7 +111,7 @@ func (uc *CreateVASOrderUseCase) Execute(ctx context.Context, input CreateVASOrd
 
 	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
 		now := time.Now().UTC()
-		
+
 		vasOrder := &domain.VASOrder{
 			ID:            uuid.New(),
 			TenantID:      input.TenantID,

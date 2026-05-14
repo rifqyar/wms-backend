@@ -47,6 +47,20 @@ func (uc *GetOrdersUseCase) Execute(ctx context.Context, input GetOrdersInput) (
 	return &GetOrdersOutput{Orders: orders, Total: total}, nil
 }
 
+// ---- Get Order Detail --------------------------------------------------------
+
+type GetOrderByIDUseCase struct {
+	orderRepo repository.OrderRepository
+}
+
+func NewGetOrderByIDUseCase(repo repository.OrderRepository) *GetOrderByIDUseCase {
+	return &GetOrderByIDUseCase{orderRepo: repo}
+}
+
+func (uc *GetOrderByIDUseCase) Execute(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.SalesOrder, error) {
+	return uc.orderRepo.FindByID(ctx, tenantID, orderID)
+}
+
 // ---- Create Sales Order ------------------------------------------------------
 
 type CreateSalesOrderLineInput struct {
@@ -99,6 +113,7 @@ func (uc *CreateSalesOrderUseCase) Execute(ctx context.Context, input CreateSale
 		OrderNo:           fmt.Sprintf("SO-%d", time.Now().UnixMilli()),
 		OrderStatus:       domain.OrderStatusDraft,
 		CustomerID:        input.CustomerID,
+		OrderDate:         time.Now().UTC(),
 		RequestedShipDate: input.RequestedShipDate,
 		SLADeadline:       input.SLADeadline,
 		CreatedBy:         input.CreatedBy,
@@ -138,7 +153,7 @@ func (uc *CreateSalesOrderUseCase) Execute(ctx context.Context, input CreateSale
 			EventType:     "SalesOrderCreatedEvent",
 			EventPayload:  eventPayload,
 		}
-		
+
 		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
 			uc.log.Error("failed to create outbox event", zap.Error(err))
 		}
@@ -180,6 +195,18 @@ func (uc *GetPurchaseOrdersUseCase) Execute(ctx context.Context, input GetPurcha
 		return nil, err
 	}
 	return &GetPurchaseOrdersOutput{Orders: orders, Total: total}, nil
+}
+
+type GetPurchaseOrderByIDUseCase struct {
+	orderRepo repository.OrderRepository
+}
+
+func NewGetPurchaseOrderByIDUseCase(repo repository.OrderRepository) *GetPurchaseOrderByIDUseCase {
+	return &GetPurchaseOrderByIDUseCase{orderRepo: repo}
+}
+
+func (uc *GetPurchaseOrderByIDUseCase) Execute(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.PurchaseOrder, error) {
+	return uc.orderRepo.FindPurchaseOrderByID(ctx, tenantID, orderID)
 }
 
 type CreatePurchaseOrderLineInput struct {
@@ -272,4 +299,96 @@ func (uc *CreatePurchaseOrderUseCase) Execute(ctx context.Context, input CreateP
 	}
 
 	return &CreatePurchaseOrderOutput{PurchaseOrderID: order.ID}, nil
+}
+
+// ---- Operational Read Models -----------------------------------------------
+
+type ListAllocationsInput struct {
+	TenantID     uuid.UUID
+	Limit        int
+	Offset       int
+	SalesOrderID *uuid.UUID
+	WarehouseID  *uuid.UUID
+	Status       *domain.AllocationStatus
+}
+
+type ListAllocationsOutput struct {
+	Rows  []*domain.Allocation
+	Total int64
+}
+
+type ListAllocationsUseCase struct {
+	orderRepo repository.OrderRepository
+}
+
+func NewListAllocationsUseCase(repo repository.OrderRepository) *ListAllocationsUseCase {
+	return &ListAllocationsUseCase{orderRepo: repo}
+}
+
+func (uc *ListAllocationsUseCase) Execute(ctx context.Context, input ListAllocationsInput) (*ListAllocationsOutput, error) {
+	rows, total, err := uc.orderRepo.ListAllocations(
+		ctx,
+		input.TenantID,
+		input.Limit,
+		input.Offset,
+		input.SalesOrderID,
+		input.WarehouseID,
+		input.Status,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &ListAllocationsOutput{Rows: rows, Total: total}, nil
+}
+
+type ListOrderStatusHistoryUseCase struct {
+	orderRepo repository.OrderRepository
+}
+
+func NewListOrderStatusHistoryUseCase(repo repository.OrderRepository) *ListOrderStatusHistoryUseCase {
+	return &ListOrderStatusHistoryUseCase{orderRepo: repo}
+}
+
+func (uc *ListOrderStatusHistoryUseCase) Execute(ctx context.Context, tenantID, orderID uuid.UUID) ([]*domain.OrderStatusHistory, error) {
+	return uc.orderRepo.ListOrderStatusHistory(ctx, tenantID, orderID)
+}
+
+type ListReturnOrdersInput struct {
+	TenantID uuid.UUID
+	Limit    int
+	Offset   int
+	Status   *domain.ReturnStatus
+}
+
+type ListReturnOrdersOutput struct {
+	Rows  []*domain.ReturnOrder
+	Total int64
+}
+
+type ListReturnOrdersUseCase struct {
+	orderRepo repository.OrderRepository
+}
+
+func NewListReturnOrdersUseCase(repo repository.OrderRepository) *ListReturnOrdersUseCase {
+	return &ListReturnOrdersUseCase{orderRepo: repo}
+}
+
+func (uc *ListReturnOrdersUseCase) Execute(ctx context.Context, input ListReturnOrdersInput) (*ListReturnOrdersOutput, error) {
+	rows, total, err := uc.orderRepo.ListReturnOrders(ctx, input.TenantID, input.Limit, input.Offset, input.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &ListReturnOrdersOutput{Rows: rows, Total: total}, nil
+}
+
+type GetReturnOrderByIDUseCase struct {
+	orderRepo repository.OrderRepository
+}
+
+func NewGetReturnOrderByIDUseCase(repo repository.OrderRepository) *GetReturnOrderByIDUseCase {
+	return &GetReturnOrderByIDUseCase{orderRepo: repo}
+}
+
+func (uc *GetReturnOrderByIDUseCase) Execute(ctx context.Context, tenantID, returnID uuid.UUID) (*domain.ReturnOrder, error) {
+	return uc.orderRepo.FindReturnOrderByID(ctx, tenantID, returnID)
 }

@@ -9,7 +9,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE SCHEMA IF NOT EXISTS inventory;
 CREATE SCHEMA IF NOT EXISTS projection;
 
-CREATE TABLE IF NOT EXISTS inv_inventory_balance (
+CREATE TABLE IF NOT EXISTS inventory.inv_inventory_balance (
     tenant_id UUID NOT NULL,
     warehouse_id UUID NOT NULL,
     product_id UUID NOT NULL,
@@ -41,7 +41,7 @@ ON inventory.inv_inventory_balance (
     product_id
 );
 
-CREATE TABLE IF NOT EXISTS inv_inventory_movements (
+CREATE TABLE IF NOT EXISTS inventory.inv_inventory_movements (
     id UUID NOT NULL DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     warehouse_id UUID NOT NULL,
@@ -64,23 +64,23 @@ CREATE TABLE IF NOT EXISTS inv_inventory_movements (
 )
 PARTITION BY RANGE(created_at);
 
-CREATE TABLE IF NOT EXISTS inv_inventory_movements_2026_05
-PARTITION OF inv_inventory_movements
+CREATE TABLE IF NOT EXISTS inventory.inv_inventory_movements_2026_05
+PARTITION OF inventory.inv_inventory_movements
 FOR VALUES FROM ('2026-05-01') TO ('2026-06-01');
 
 
 
 CREATE INDEX IF NOT EXISTS idx_inv_movements_tenant_product
-ON inv_inventory_balance(tenant_id, product_id);
+ON inventory.inv_inventory_balance(tenant_id, product_id);
 
 CREATE INDEX IF NOT EXISTS idx_inv_movements_wh_product
-ON inv_inventory_balance(tenant_id, warehouse_id, product_id);
+ON inventory.inv_inventory_balance(tenant_id, warehouse_id, product_id);
 
 CREATE INDEX IF NOT EXISTS idx_inv_movements_batch
-ON inv_inventory_balance(batch_no);
+ON inventory.inv_inventory_balance(batch_no);
 
 CREATE INDEX IF NOT EXISTS idx_inv_movements_serial
-ON inv_inventory_balance(serial_no);
+ON inventory.inv_inventory_balance(serial_no);
 
 CREATE TABLE IF NOT EXISTS inventory.inv_inventory_statuses (
     id SMALLINT PRIMARY KEY,

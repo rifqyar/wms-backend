@@ -113,12 +113,12 @@ func (uc *CreateDockAppointmentUseCase) Execute(ctx context.Context, input Creat
 
 		// Publish DockAssigned event
 		eventPayload, _ := json.Marshal(map[string]any{
-			"tenant_id":      input.TenantID,
-			"warehouse_id":   input.WarehouseID,
-			"appointment_id": apt.ID,
-			"appointment_no": aptNo,
-			"dock_id":        input.DockID,
-			"inbound_id":     input.InboundHeaderID,
+			"tenant_id":       input.TenantID,
+			"warehouse_id":    input.WarehouseID,
+			"appointment_id":  apt.ID,
+			"appointment_no":  aptNo,
+			"dock_id":         input.DockID,
+			"inbound_id":      input.InboundHeaderID,
 			"scheduled_start": input.ScheduledStart,
 			"scheduled_end":   input.ScheduledEnd,
 		})
@@ -178,4 +178,16 @@ func (uc *ListDockAppointmentsUseCase) Execute(ctx context.Context, input ListDo
 		return nil, err
 	}
 	return &ListDockAppointmentsOutput{Appointments: appointments, Total: total}, nil
+}
+
+type ListDocksUseCase struct {
+	aptRepo repository.DockAppointmentRepository
+}
+
+func NewListDocksUseCase(aptRepo repository.DockAppointmentRepository) *ListDocksUseCase {
+	return &ListDocksUseCase{aptRepo: aptRepo}
+}
+
+func (uc *ListDocksUseCase) Execute(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]*domain.Dock, error) {
+	return uc.aptRepo.ListDocks(ctx, tenantID, warehouseID)
 }

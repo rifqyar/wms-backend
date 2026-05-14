@@ -13,6 +13,7 @@ import (
 type VASRepository interface {
 	SaveOrder(ctx context.Context, order *domain.VASOrder) error
 	FindOrder(ctx context.Context, id uuid.UUID) (*domain.VASOrder, error)
+	ListOrders(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.VASStatus) ([]*domain.VASOrder, int64, error)
 	FindTask(ctx context.Context, id uuid.UUID) (*domain.VASTask, error)
 	FindTaskByTaskID(ctx context.Context, orchestrationTaskID uuid.UUID) (*domain.VASTask, error)
 	UpdateTask(ctx context.Context, task *domain.VASTask) error
@@ -46,6 +47,25 @@ func (r *vasRepository) FindOrder(ctx context.Context, id uuid.UUID) (*domain.VA
 		return nil, err
 	}
 	return &order, nil
+}
+
+func (r *vasRepository) ListOrders(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.VASStatus) ([]*domain.VASOrder, int64, error) {
+	var (
+		rows  []*domain.VASOrder
+		total int64
+	)
+	q := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID)
+	if status != nil {
+		q = q.Where("status = ?", *status)
+	}
+	q.Model(&domain.VASOrder{}).Count(&total)
+	err := q.Preload("Tasks").
+		Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&rows).Error
+	return rows, total, err
 }
 
 func (r *vasRepository) FindTask(ctx context.Context, id uuid.UUID) (*domain.VASTask, error) {

@@ -8,7 +8,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE SCHEMA IF NOT EXISTS wms;
 
-CREATE TABLE IF NOT EXISTS wms_inbound_headers (
+CREATE TABLE IF NOT EXISTS wms.wms_inbound_headers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     warehouse_id UUID NOT NULL,
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS wms_inbound_headers (
     UNIQUE(tenant_id, inbound_no)
 );
 
-CREATE TABLE IF NOT EXISTS wms_inbound_details (
+CREATE TABLE IF NOT EXISTS wms.wms_inbound_details (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     inbound_header_id UUID NOT NULL,
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS wms_inbound_details (
     extension_data JSONB
 );
 
-CREATE TABLE IF NOT EXISTS wms_outbound_headers (
+CREATE TABLE IF NOT EXISTS wms.wms_outbound_headers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     warehouse_id UUID NOT NULL,
@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS wms_outbound_headers (
     UNIQUE(tenant_id, outbound_no)
 );
 
-CREATE TABLE IF NOT EXISTS wms_outbound_details (
+CREATE TABLE IF NOT EXISTS wms.wms_outbound_details (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     outbound_header_id UUID NOT NULL,

@@ -69,7 +69,7 @@ func (h *Handler) ScanReceiving(c *gin.Context) {
 	rcvID, _ := uuid.Parse(req.ReceivingID)
 	inbDetID, _ := uuid.Parse(req.InboundDetailID)
 	prodID, _ := uuid.Parse(req.ProductID)
-	
+
 	var srcBinID *uuid.UUID
 	if req.SourceBinID != nil && *req.SourceBinID != "" {
 		uid, _ := uuid.Parse(*req.SourceBinID)
@@ -143,8 +143,6 @@ func (h *Handler) ConfirmReceiving(c *gin.Context) {
 	response.OK(c, "receiving confirmed and ledger updated", nil)
 }
 
-
-
 // ---- List Receiving Tasks (GET /api/v1/wms/inbounds/:id/receiving-tasks) ---
 
 func (h *Handler) ListReceivingTasks(c *gin.Context) {
@@ -166,5 +164,5 @@ func (h *Handler) ListReceivingTasks(c *gin.Context) {
 		return
 	}
 
-	response.OK(c, "receiving tasks retrieved", tasks)
+	response.OK(c, "receiving tasks retrieved", toTaskPointerListResponse(tasks))
 }

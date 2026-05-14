@@ -18,11 +18,11 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 
 	"github.com/rifqyar/wms-backend/configs"
+	"github.com/rifqyar/wms-backend/internal/analytics"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/cache"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/database"
 	outbox "github.com/rifqyar/wms-backend/internal/infrastructure/messaging/outbox"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	"github.com/rifqyar/wms-backend/internal/analytics"
 
 	iamHTTP "github.com/rifqyar/wms-backend/internal/iam/delivery/http"
 	iamRepo "github.com/rifqyar/wms-backend/internal/iam/repository"
@@ -52,10 +52,10 @@ import (
 	wmsUC "github.com/rifqyar/wms-backend/internal/wms/usecase"
 
 	"github.com/rifqyar/wms-backend/internal/forms/repository"
+	"github.com/rifqyar/wms-backend/internal/projection"
+	taskHTTP "github.com/rifqyar/wms-backend/internal/task/delivery/http"
 	taskRepoPkg "github.com/rifqyar/wms-backend/internal/task/repository"
 	taskUC "github.com/rifqyar/wms-backend/internal/task/usecase"
-	taskHTTP "github.com/rifqyar/wms-backend/internal/task/delivery/http"
-	"github.com/rifqyar/wms-backend/internal/projection"
 
 	"github.com/rifqyar/wms-backend/internal/observability"
 	obsHTTP "github.com/rifqyar/wms-backend/internal/observability/delivery/http"
@@ -193,11 +193,28 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	orderRepo := omsRepo.NewOrderRepository(dbManager.Core())
 	demandRepo := omsRepo.NewDemandRepository(dbManager.Core())
 	getOrdersUC := omsUC.NewGetOrdersUseCase(orderRepo)
+	getOrderByIDUC := omsUC.NewGetOrderByIDUseCase(orderRepo)
 	createOrderUC := omsUC.NewCreateSalesOrderUseCase(coreTxManager, orderRepo, log)
 	getPurchaseOrdersUC := omsUC.NewGetPurchaseOrdersUseCase(orderRepo)
+	getPurchaseOrderByIDUC := omsUC.NewGetPurchaseOrderByIDUseCase(orderRepo)
 	createPurchaseOrderUC := omsUC.NewCreatePurchaseOrderUseCase(coreTxManager, orderRepo, log)
+	listAllocationsUC := omsUC.NewListAllocationsUseCase(orderRepo)
+	listStatusHistoryUC := omsUC.NewListOrderStatusHistoryUseCase(orderRepo)
+	listReturnOrdersUC := omsUC.NewListReturnOrdersUseCase(orderRepo)
+	getReturnOrderByIDUC := omsUC.NewGetReturnOrderByIDUseCase(orderRepo)
 	demandQueryUC := omsUC.NewDemandQueryUseCase(demandRepo)
-	omsHandler := omsHTTP.NewHandler(getOrdersUC, createOrderUC, getPurchaseOrdersUC, createPurchaseOrderUC)
+	omsHandler := omsHTTP.NewHandler(
+		getOrdersUC,
+		getOrderByIDUC,
+		createOrderUC,
+		getPurchaseOrdersUC,
+		getPurchaseOrderByIDUC,
+		createPurchaseOrderUC,
+		listAllocationsUC,
+		listStatusHistoryUC,
+		listReturnOrdersUC,
+		getReturnOrderByIDUC,
+	)
 
 	// ---- WMS Module ----------------------------------------------------
 
@@ -273,8 +290,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	// Batch 2 usecases
 	createASNUC := wmsUC.NewCreateASNUseCase(coreTxManager, asnRepo, inboundRepo, log)
+	listASNUC := wmsUC.NewListASNUseCase(asnRepo)
 	createDockAptUC := wmsUC.NewCreateDockAppointmentUseCase(coreTxManager, dockAptRepo, log)
 	listDockAptsUC := wmsUC.NewListDockAppointmentsUseCase(dockAptRepo)
+	listDocksUC := wmsUC.NewListDocksUseCase(dockAptRepo)
 	truckCheckinUC := wmsUC.NewTruckCheckinUseCase(coreTxManager, truckCheckinRepo, dockAptRepo, log)
 	truckArrivalUC := wmsUC.NewTruckArrivalUseCase(coreTxManager, inboundRepo, truckCheckinRepo, log)
 
@@ -316,6 +335,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		Log:          log,
 	}
 	createVASOrderUC := wmsUC.NewCreateVASOrderUseCase(baseVAS)
+	listVASOrdersUC := wmsUC.NewListVASOrdersUseCase(baseVAS)
 	startVASTaskUC := wmsUC.NewStartVASTaskUseCase(baseVAS)
 	completeVASTaskUC := wmsUC.NewCompleteVASTaskUseCase(baseVAS)
 	executeKittingUC := wmsUC.NewExecuteKittingUseCase(baseVAS)
@@ -381,8 +401,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		confirmPutawayUC,
 		listPutawayTasksUC,
 		createASNUC,
+		listASNUC,
 		createDockAptUC,
 		listDockAptsUC,
+		listDocksUC,
 		truckCheckinUC,
 		truckArrivalUC,
 		evaluateCrossDockUC,
@@ -391,6 +413,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		recalculatePutawayUC,
 		getAlternativeBinsUC,
 		createVASOrderUC,
+		listVASOrdersUC,
 		startVASTaskUC,
 		completeVASTaskUC,
 		executeKittingUC,
@@ -484,7 +507,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// Register API routes under /api/v1.
 	v1 := engine.Group("/api/v1")
 	v1.Use(middleware.Idempotency(redisClient, 24*time.Hour))
-	
+
 	iamHTTP.RegisterRoutes(v1, iamHandler, authMw)
 	masterHTTP.RegisterRoutes(v1, masterHandler, authMw)
 	invHTTP.RegisterRoutes(v1, invHandler, authMw)
