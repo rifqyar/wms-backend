@@ -1,5 +1,7 @@
 package main
 
+// Run the whole package (not main.go alone): from repo root, `go run ./cmd/seeder/`.
+
 import (
 	"log"
 	"os"
@@ -50,6 +52,10 @@ func main() {
 	// 3. Seed Warehouses
 	log_.Info("--- Seeding Warehouses ---")
 	warehouses := SeedWarehouses(tenants)
+
+	// 3b. Seed Suppliers (master.ms_suppliers — idempotent, UUID from DB default)
+	log_.Info("--- Seeding Suppliers ---")
+	SeedSuppliers(tenants)
 
 	// 4. Seed Products
 	log_.Info("--- Seeding Products ---")

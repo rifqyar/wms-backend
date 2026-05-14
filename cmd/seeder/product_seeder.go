@@ -106,8 +106,10 @@ func SeedProducts(tenants map[string]*shared.Tenant) map[string]*domain.Product 
 func createSupplier(db *gorm.DB, tenantID uuid.UUID, code, name string) *domain.Supplier {
 	var s domain.Supplier
 	if err := db.Where("supplier_code = ? AND tenant_id = ?", code, tenantID).First(&s).Error; err != nil {
-		s = domain.Supplier{ID: uuid.New(), TenantID: tenantID, SupplierCode: code, SupplierName: name, IsActive: true}
-		db.Create(&s)
+		s = domain.Supplier{TenantID: tenantID, SupplierCode: code, SupplierName: name, IsActive: true}
+		// Omit ID: master.ms_suppliers.id DEFAULT gen_random_uuid()
+		_ = db.Omit("ID").Create(&s).Error
+		_ = db.Where("supplier_code = ? AND tenant_id = ?", code, tenantID).First(&s).Error
 	}
 	return &s
 }
