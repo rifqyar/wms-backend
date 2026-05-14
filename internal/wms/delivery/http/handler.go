@@ -217,33 +217,37 @@ type InboundDetailResponse struct {
 
 // InboundResponse is the API response shape for an inbound header.
 type InboundResponse struct {
-	ID            uuid.UUID               `json:"id"`
-	TenantID      uuid.UUID               `json:"tenant_id"`
-	WarehouseID   uuid.UUID               `json:"warehouse_id"`
-	InboundNo     string                  `json:"inbound_no"`
-	InboundType   int16                   `json:"inbound_type"`
-	InboundStatus int16                   `json:"inbound_status"`
-	StatusName    string                  `json:"status_name"`
-	SupplierID    *uuid.UUID              `json:"supplier_id,omitempty"`
-	ArrivalDate   *time.Time              `json:"arrival_date,omitempty"`
-	CreatedBy     *uuid.UUID              `json:"created_by,omitempty"`
-	CreatedAt     time.Time               `json:"created_at"`
-	Details       []InboundDetailResponse `json:"details,omitempty"`
+	ID               uuid.UUID               `json:"id"`
+	TenantID         uuid.UUID               `json:"tenant_id"`
+	WarehouseID      uuid.UUID               `json:"warehouse_id"`
+	InboundNo        string                  `json:"inbound_no"`
+	InboundType      int16                   `json:"inbound_type"`
+	InboundStatus    int16                   `json:"inbound_status"`
+	StatusName       string                  `json:"status_name"`
+	SupplierID       *uuid.UUID              `json:"supplier_id,omitempty"`
+	PurchaseOrderID  *uuid.UUID              `json:"purchase_order_id,omitempty"`
+	ReturnOrderID    *uuid.UUID              `json:"return_order_id,omitempty"`
+	ArrivalDate      *time.Time              `json:"arrival_date,omitempty"`
+	CreatedBy        *uuid.UUID              `json:"created_by,omitempty"`
+	CreatedAt        time.Time               `json:"created_at"`
+	Details          []InboundDetailResponse `json:"details,omitempty"`
 }
 
 func toInboundResponse(h *domain.InboundHeader) InboundResponse {
 	resp := InboundResponse{
-		ID:            h.ID,
-		TenantID:      h.TenantID,
-		WarehouseID:   h.WarehouseID,
-		InboundNo:     h.InboundNo,
-		InboundType:   int16(h.InboundType),
-		InboundStatus: int16(h.InboundStatus),
-		StatusName:    h.InboundStatus.String(),
-		SupplierID:    h.SupplierID,
-		ArrivalDate:   h.ArrivalDate,
-		CreatedBy:     h.CreatedBy,
-		CreatedAt:     h.CreatedAt,
+		ID:               h.ID,
+		TenantID:         h.TenantID,
+		WarehouseID:      h.WarehouseID,
+		InboundNo:        h.InboundNo,
+		InboundType:      int16(h.InboundType),
+		InboundStatus:    int16(h.InboundStatus),
+		StatusName:       h.InboundStatus.String(),
+		SupplierID:       h.SupplierID,
+		PurchaseOrderID:  h.PurchaseOrderID,
+		ReturnOrderID:    h.ReturnOrderID,
+		ArrivalDate:      h.ArrivalDate,
+		CreatedBy:        h.CreatedBy,
+		CreatedAt:        h.CreatedAt,
 	}
 
 	if len(h.Details) > 0 {
@@ -422,13 +426,14 @@ type CreateInboundLineRequest struct {
 
 // CreateInboundRequest is the POST /wms/inbounds request body.
 type CreateInboundRequest struct {
-	WarehouseID     uuid.UUID                  `json:"warehouse_id"       validate:"omitempty,uuid"`
-	InboundType     int                        `json:"inbound_type"       validate:"required"`
-	SupplierID      *string                    `json:"supplier_id"        validate:"omitempty,uuid"`
-	PurchaseOrderID *string                    `json:"purchase_order_id"  validate:"omitempty,uuid"`
-	ExpectedDate    *time.Time                 `json:"expected_date"`
-	DockDoorID      *string                    `json:"dock_door_id"       validate:"omitempty,uuid"`
-	Lines           []CreateInboundLineRequest `json:"lines"              validate:"required,min=1,dive"`
+	WarehouseID      uuid.UUID                  `json:"warehouse_id"       validate:"omitempty,uuid"`
+	InboundType      int                        `json:"inbound_type"       validate:"required"`
+	SupplierID       *string                    `json:"supplier_id"        validate:"omitempty,uuid"`
+	PurchaseOrderID  *string                    `json:"purchase_order_id"  validate:"omitempty,uuid"`
+	ReturnOrderID    *string                    `json:"return_order_id"    validate:"omitempty,uuid"`
+	ExpectedDate     *time.Time                 `json:"expected_date"`
+	DockDoorID       *string                    `json:"dock_door_id"       validate:"omitempty,uuid"`
+	Lines            []CreateInboundLineRequest `json:"lines"              validate:"required,min=1,dive"`
 }
 
 // CreateInbound handles POST /api/v1/wms/inbounds
@@ -468,7 +473,7 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 		}
 	}
 
-	var suppPtr, poPtr, dockPtr *uuid.UUID
+	var suppPtr, poPtr, roPtr, dockPtr *uuid.UUID
 	if req.SupplierID != nil {
 		if id, err := uuid.Parse(*req.SupplierID); err == nil {
 			suppPtr = &id
@@ -479,6 +484,11 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 			poPtr = &id
 		}
 	}
+	if req.ReturnOrderID != nil {
+		if id, err := uuid.Parse(*req.ReturnOrderID); err == nil {
+			roPtr = &id
+		}
+	}
 	if req.DockDoorID != nil {
 		if id, err := uuid.Parse(*req.DockDoorID); err == nil {
 			dockPtr = &id
@@ -486,15 +496,16 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 	}
 
 	out, err := h.createInboundUC.Execute(ctx, usecase.CreateInboundInput{
-		TenantID:        tenantID,
-		WarehouseID:     req.WarehouseID,
-		InboundType:     req.InboundType,
-		SupplierID:      suppPtr,
-		PurchaseOrderID: poPtr,
-		ExpectedDate:    req.ExpectedDate,
-		DockDoorID:      dockPtr,
-		Lines:           lines,
-		CreatedBy:       &userID,
+		TenantID:         tenantID,
+		WarehouseID:      req.WarehouseID,
+		InboundType:      req.InboundType,
+		SupplierID:       suppPtr,
+		PurchaseOrderID:  poPtr,
+		ReturnOrderID:    roPtr,
+		ExpectedDate:     req.ExpectedDate,
+		DockDoorID:       dockPtr,
+		Lines:            lines,
+		CreatedBy:        &userID,
 	})
 	if err != nil {
 		response.Error(c, err)

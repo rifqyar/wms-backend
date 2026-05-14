@@ -57,15 +57,16 @@ type CreateInboundLineInput struct {
 }
 
 type CreateInboundInput struct {
-	TenantID        uuid.UUID
-	WarehouseID     uuid.UUID
-	InboundType     int
-	SupplierID      *uuid.UUID
-	PurchaseOrderID *uuid.UUID
-	ExpectedDate    *time.Time
-	DockDoorID      *uuid.UUID
-	Lines           []CreateInboundLineInput
-	CreatedBy       *uuid.UUID
+	TenantID         uuid.UUID
+	WarehouseID      uuid.UUID
+	InboundType      int
+	SupplierID       *uuid.UUID
+	PurchaseOrderID  *uuid.UUID
+	ReturnOrderID    *uuid.UUID
+	ExpectedDate     *time.Time
+	DockDoorID       *uuid.UUID
+	Lines            []CreateInboundLineInput
+	CreatedBy        *uuid.UUID
 }
 
 type CreateInboundOutput struct {
@@ -122,16 +123,18 @@ func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInbound
 	inboundNo := domain.NewInboundNo(count + 1)
 
 	// 5. Build domain aggregate
-	inbound := &domain.InboundHeader{
-		ID:            uuid.New(),
-		TenantID:      input.TenantID,
-		WarehouseID:   input.WarehouseID,
-		InboundNo:     inboundNo,
-		InboundType:   inboundType,
-		InboundStatus: domain.InboundStatusDraft, // Always starts as DRAFT
-		SupplierID:    input.SupplierID,
-		ArrivalDate:   input.ExpectedDate,
-		CreatedBy:     input.CreatedBy,
+inbound := &domain.InboundHeader{
+		ID:               uuid.New(),
+		TenantID:         input.TenantID,
+		WarehouseID:      input.WarehouseID,
+		InboundNo:        inboundNo,
+		InboundType:      inboundType,
+		InboundStatus:    domain.InboundStatusDraft,
+		SupplierID:       input.SupplierID,
+		PurchaseOrderID:  input.PurchaseOrderID,
+		ReturnOrderID:    input.ReturnOrderID,
+		ArrivalDate:      input.ExpectedDate,
+		CreatedBy:        input.CreatedBy,
 	}
 
 	for i, l := range input.Lines {
