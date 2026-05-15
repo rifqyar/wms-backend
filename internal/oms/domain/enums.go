@@ -6,17 +6,17 @@ package domain
 type OrderStatus int16
 
 const (
-	OrderStatusDraft      OrderStatus = 0
-	OrderStatusConfirmed  OrderStatus = 1
-	OrderStatusAllocated  OrderStatus = 2
-	OrderStatusPicking    OrderStatus = 3
-	OrderStatusPacked     OrderStatus = 4
-	OrderStatusShipped    OrderStatus = 5
-	OrderStatusDelivered  OrderStatus = 6
-	OrderStatusCancelled  OrderStatus = 7
-	OrderStatusOnHold     OrderStatus = 8
-	OrderStatusReturned   OrderStatus = 9
-	OrderStatusPartial    OrderStatus = 10
+	OrderStatusDraft     OrderStatus = 0
+	OrderStatusConfirmed OrderStatus = 1
+	OrderStatusAllocated OrderStatus = 2
+	OrderStatusPicking   OrderStatus = 3
+	OrderStatusPacked    OrderStatus = 4
+	OrderStatusShipped   OrderStatus = 5
+	OrderStatusDelivered OrderStatus = 6
+	OrderStatusCancelled OrderStatus = 7
+	OrderStatusOnHold    OrderStatus = 8
+	OrderStatusReturned  OrderStatus = 9
+	OrderStatusPartial   OrderStatus = 10
 )
 
 // ---- Order Type --------------------------------------------------------
@@ -38,7 +38,9 @@ const (
 	POStatusDraft     POStatus = 0
 	POStatusConfirmed POStatus = 1
 	POStatusPartial   POStatus = 2
+	POStatusReceiving POStatus = 2
 	POStatusReceived  POStatus = 3
+	POStatusFulfilled POStatus = 3
 	POStatusCancelled POStatus = 4
 )
 
@@ -113,9 +115,9 @@ const (
 type PaymentStatus int16
 
 const (
-	PaymentStatusNone    PaymentStatus = 0
-	PaymentStatusPending PaymentStatus = 1
-	PaymentStatusPaid    PaymentStatus = 2
+	PaymentStatusNone     PaymentStatus = 0
+	PaymentStatusPending  PaymentStatus = 1
+	PaymentStatusPaid     PaymentStatus = 2
 	PaymentStatusRefunded PaymentStatus = 3
 )
 

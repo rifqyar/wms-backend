@@ -125,10 +125,16 @@ func (w *PublisherWorker) processBatch(ctx context.Context) {
 func (w *PublisherWorker) dispatch(ctx context.Context, record *int_domain.IntegrationOutbox) {
 	handlers, ok := w.handlers[record.EventType]
 	if !ok || len(handlers) == 0 {
-		w.log.Warn("outbox: no handler registered",
+		w.log.Debug("outbox: no handler registered; marking event published",
 			zap.String("event_type", record.EventType),
 			zap.String("record_id", record.ID.String()),
 		)
+		if err := w.repo.MarkPublished(ctx, record.ID); err != nil {
+			w.log.Error("outbox: mark published failed",
+				zap.String("record_id", record.ID.String()),
+				zap.Error(err),
+			)
+		}
 		return
 	}
 
@@ -201,4 +207,3 @@ func (w *PublisherWorker) escalateToDLQ(ctx context.Context, record *int_domain.
 		zap.String("event_type", record.EventType),
 	)
 }
-

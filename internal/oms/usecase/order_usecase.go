@@ -301,6 +301,67 @@ func (uc *CreatePurchaseOrderUseCase) Execute(ctx context.Context, input CreateP
 	return &CreatePurchaseOrderOutput{PurchaseOrderID: order.ID}, nil
 }
 
+type ConfirmPurchaseOrderInput struct {
+	TenantID        uuid.UUID
+	PurchaseOrderID uuid.UUID
+	ConfirmedBy     *uuid.UUID
+}
+
+type ConfirmPurchaseOrderUseCase struct {
+	uow       transaction.UnitOfWork
+	orderRepo repository.OrderRepository
+	log       *zap.Logger
+}
+
+func NewConfirmPurchaseOrderUseCase(
+	uow transaction.UnitOfWork,
+	orderRepo repository.OrderRepository,
+	log *zap.Logger,
+) *ConfirmPurchaseOrderUseCase {
+	return &ConfirmPurchaseOrderUseCase{
+		uow:       uow,
+		orderRepo: orderRepo,
+		log:       log,
+	}
+}
+
+func (uc *ConfirmPurchaseOrderUseCase) Execute(ctx context.Context, input ConfirmPurchaseOrderInput) error {
+	order, err := uc.orderRepo.FindPurchaseOrderByID(ctx, input.TenantID, input.PurchaseOrderID)
+	if err != nil {
+		return err
+	}
+	if order.POStatus != domain.POStatusDraft {
+		return apperr.ErrBadRequest("purchase order can only be confirmed from draft status")
+	}
+	if len(order.Details) == 0 {
+		return apperr.ErrBadRequest("purchase order must have at least one line before confirmation")
+	}
+
+	return uc.uow.Do(ctx, func(txCtx context.Context) error {
+		if err := uc.orderRepo.UpdatePurchaseOrderStatus(txCtx, input.TenantID, input.PurchaseOrderID, domain.POStatusConfirmed); err != nil {
+			return err
+		}
+
+		eventPayload, _ := json.Marshal(map[string]any{
+			"tenant_id":         input.TenantID,
+			"purchase_order_id": input.PurchaseOrderID,
+			"confirmed_by":      input.ConfirmedBy,
+		})
+		outboxEvent := &int_domain.IntegrationOutbox{
+			ID:            uuid.New(),
+			TenantID:      input.TenantID,
+			AggregateType: "PurchaseOrder",
+			AggregateID:   input.PurchaseOrderID,
+			EventType:     "PurchaseOrderConfirmedEvent",
+			EventPayload:  eventPayload,
+		}
+		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+			uc.log.Error("failed to create purchase order confirmed outbox event", zap.Error(err))
+		}
+		return nil
+	})
+}
+
 // ---- Operational Read Models -----------------------------------------------
 
 type ListAllocationsInput struct {

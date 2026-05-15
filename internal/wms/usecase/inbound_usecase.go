@@ -11,6 +11,8 @@ import (
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
+	oms_domain "github.com/rifqyar/wms-backend/internal/oms/domain"
+	oms_repo "github.com/rifqyar/wms-backend/internal/oms/repository"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -75,20 +77,23 @@ type CreateInboundOutput struct {
 }
 
 type CreateInboundUseCase struct {
-	uow  transaction.UnitOfWork
-	repo repository.InboundRepository
-	log  *zap.Logger
+	uow       transaction.UnitOfWork
+	repo      repository.InboundRepository
+	orderRepo oms_repo.OrderRepository
+	log       *zap.Logger
 }
 
 func NewCreateInboundUseCase(
 	uow transaction.UnitOfWork,
 	repo repository.InboundRepository,
+	orderRepo oms_repo.OrderRepository,
 	log *zap.Logger,
 ) *CreateInboundUseCase {
 	return &CreateInboundUseCase{
-		uow:  uow,
-		repo: repo,
-		log:  log,
+		uow:       uow,
+		repo:      repo,
+		orderRepo: orderRepo,
+		log:       log,
 	}
 }
 
@@ -103,6 +108,9 @@ func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInbound
 	if !domain.ValidateInboundType(inboundType) {
 		return nil, apperr.ErrBadRequest("invalid inbound type: must be 1 (PO), 2 (Return), or 3 (Transfer)")
 	}
+	if inboundType == domain.InboundTypePurchaseOrder && input.PurchaseOrderID == nil {
+		return nil, apperr.ErrBadRequest("purchase_order_id is required for PO inbound")
+	}
 
 	// 3. Validate line quantities
 	for i, l := range input.Lines {
@@ -111,6 +119,12 @@ func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInbound
 		}
 		if l.ProductID == uuid.Nil {
 			return nil, apperr.ErrValidation("line " + string(rune(i+1+'0')) + ": product_id is required")
+		}
+	}
+
+	if inboundType == domain.InboundTypePurchaseOrder {
+		if err := uc.validatePurchaseOrderInbound(ctx, input); err != nil {
+			return nil, err
 		}
 	}
 
@@ -183,4 +197,46 @@ func (uc *CreateInboundUseCase) Execute(ctx context.Context, input CreateInbound
 		return nil, apperr.ErrInternal("failed to create inbound").WithCause(err)
 	}
 	return &CreateInboundOutput{InboundID: inbound.ID, InboundNo: inboundNo}, nil
+}
+
+func (uc *CreateInboundUseCase) validatePurchaseOrderInbound(ctx context.Context, input CreateInboundInput) error {
+	if uc.orderRepo == nil {
+		return apperr.ErrInternal("purchase order validation is not configured")
+	}
+
+	po, err := uc.orderRepo.FindPurchaseOrderByID(ctx, input.TenantID, *input.PurchaseOrderID)
+	if err != nil {
+		return err
+	}
+	if po.POStatus != oms_domain.POStatusConfirmed && po.POStatus != oms_domain.POStatusPartial {
+		return apperr.ErrBadRequest("purchase order must be confirmed before inbound can be created")
+	}
+	if input.SupplierID != nil && po.SupplierID != *input.SupplierID {
+		return apperr.ErrBadRequest("inbound supplier does not match purchase order supplier")
+	}
+
+	remainingByProduct := make(map[uuid.UUID]float64, len(po.Details))
+	for _, line := range po.Details {
+		remaining := line.OrderedQty - line.ReceivedQty
+		if remaining > 0 {
+			remainingByProduct[line.ProductID] += remaining
+		}
+	}
+
+	requestedByProduct := make(map[uuid.UUID]float64, len(input.Lines))
+	for _, line := range input.Lines {
+		requestedByProduct[line.ProductID] += line.ExpectedQty
+	}
+
+	for productID, requested := range requestedByProduct {
+		remaining := remainingByProduct[productID]
+		if remaining <= 0 {
+			return apperr.ErrBadRequest("inbound contains product that is not open on the purchase order")
+		}
+		if requested > remaining {
+			return apperr.ErrBadRequest("inbound expected quantity exceeds remaining purchase order quantity")
+		}
+	}
+
+	return nil
 }

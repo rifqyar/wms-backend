@@ -13,6 +13,7 @@ import (
 	task_domain "github.com/rifqyar/wms-backend/internal/task/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/usecase"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 	"github.com/rifqyar/wms-backend/pkg/middleware"
 	"github.com/rifqyar/wms-backend/pkg/pagination"
 	"github.com/rifqyar/wms-backend/pkg/rbac"
@@ -28,6 +29,7 @@ type Handler struct {
 	createInboundUC  *usecase.CreateInboundUseCase
 	updateInboundUC  *usecase.UpdateInboundUseCase
 	releaseInboundUC *usecase.ReleaseInboundUseCase
+	arriveInboundUC  *usecase.MarkInboundArrivedUseCase
 	cancelInboundUC  *usecase.CancelInboundUseCase
 
 	// Batch 3 — Execution
@@ -100,6 +102,7 @@ func NewHandler(
 	createUC *usecase.CreateInboundUseCase,
 	updateUC *usecase.UpdateInboundUseCase,
 	releaseUC *usecase.ReleaseInboundUseCase,
+	arriveUC *usecase.MarkInboundArrivedUseCase,
 	cancelUC *usecase.CancelInboundUseCase,
 	startReceivingUC *usecase.StartReceivingUseCase,
 	scanReceivingUC *usecase.ScanReceivingUseCase,
@@ -152,6 +155,7 @@ func NewHandler(
 		createInboundUC:         createUC,
 		updateInboundUC:         updateUC,
 		releaseInboundUC:        releaseUC,
+		arriveInboundUC:         arriveUC,
 		cancelInboundUC:         cancelUC,
 		startReceivingUC:        startReceivingUC,
 		scanReceivingUC:         scanReceivingUC,
@@ -460,7 +464,15 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	if warehouseID == uuid.Nil {
+		warehouseID = req.WarehouseID
+	}
+	if warehouseID == uuid.Nil {
+		response.Error(c, apperr.ErrBadRequest("warehouse context is required"))
+		return
+	}
 
 	lines := make([]usecase.CreateInboundLineInput, len(req.Lines))
 	for i, l := range req.Lines {
@@ -497,7 +509,7 @@ func (h *Handler) CreateInbound(c *gin.Context) {
 
 	out, err := h.createInboundUC.Execute(ctx, usecase.CreateInboundInput{
 		TenantID:        tenantID,
-		WarehouseID:     req.WarehouseID,
+		WarehouseID:     warehouseID,
 		InboundType:     req.InboundType,
 		SupplierID:      suppPtr,
 		PurchaseOrderID: poPtr,
@@ -639,6 +651,36 @@ func (h *Handler) ReleaseInbound(c *gin.Context) {
 	})
 }
 
+// ---- Mark Inbound Arrived (POST /api/v1/wms/inbounds/:id/arrive) ----------
+
+func (h *Handler) MarkInboundArrived(c *gin.Context) {
+	inboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	if err := h.arriveInboundUC.Execute(ctx, usecase.MarkInboundArrivedInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		InboundID:   inboundID,
+		ArrivedBy:   &userID,
+	}); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "inbound shipment marked arrived", gin.H{
+		"inbound_id": inboundID,
+		"status":     domain.InboundStatusArrived.String(),
+	})
+}
+
 // ---- Cancel Inbound (POST /api/v1/wms/inbounds/:id/cancel) ---------------
 
 // CancelInboundRequest is the POST /wms/inbounds/:id/cancel request body.
@@ -725,6 +767,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			inbounds.POST("/:id/release",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
 				h.ReleaseInbound,
+			)
+			inbounds.POST("/:id/arrive",
+				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				h.MarkInboundArrived,
 			)
 			inbounds.POST("/:id/cancel",
 				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),

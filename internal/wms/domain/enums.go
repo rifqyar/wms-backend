@@ -31,7 +31,7 @@ const (
 // for an inbound shipment.
 var ValidInboundTransitions = map[InboundStatus][]InboundStatus{
 	InboundStatusDraft:     {InboundStatusOpen, InboundStatusCancelled},
-	InboundStatusOpen:      {InboundStatusScheduled, InboundStatusCancelled},
+	InboundStatusOpen:      {InboundStatusScheduled, InboundStatusArrived, InboundStatusCancelled},
 	InboundStatusScheduled: {InboundStatusArrived, InboundStatusCancelled},
 	InboundStatusArrived:   {InboundStatusReceiving, InboundStatusCancelled},
 	InboundStatusReceiving: {InboundStatusQC, InboundStatusPutaway, InboundStatusCompleted},

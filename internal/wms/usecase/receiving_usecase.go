@@ -15,10 +15,12 @@ import (
 	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	inv_domain "github.com/rifqyar/wms-backend/internal/inventory/domain"
 	inv_repo "github.com/rifqyar/wms-backend/internal/inventory/repository"
+	oms_repo "github.com/rifqyar/wms-backend/internal/oms/repository"
 	task_domain "github.com/rifqyar/wms-backend/internal/task/domain"
 	task_repo "github.com/rifqyar/wms-backend/internal/task/repository"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
 // ---- Common Dependencies ----
@@ -28,7 +30,9 @@ type BaseReceivingUseCase struct {
 	TaskRepo      task_repo.TaskRepository
 	FormRepo      forms_repo.FormRepository
 	MovementRepo  inv_repo.MovementRepository
-	OutboxRepo    OutboxSaver // Interface to save outbox events
+	OrderRepo     oms_repo.OrderRepository
+	DockAptRepo   repository.DockAppointmentRepository
+	OutboxRepo    OutboxSaver
 	Uow           transaction.UnitOfWork
 	Log           *zap.Logger
 }
@@ -48,6 +52,11 @@ type StartReceivingInput struct {
 	UserID          *uuid.UUID
 }
 
+type StartReceivingOutput struct {
+	ReceivingID uuid.UUID `json:"receiving_id"`
+	ReceivingNo string    `json:"receiving_no"`
+}
+
 type StartReceivingUseCase struct {
 	BaseReceivingUseCase
 }
@@ -56,8 +65,9 @@ func NewStartReceivingUseCase(base BaseReceivingUseCase) *StartReceivingUseCase 
 	return &StartReceivingUseCase{base}
 }
 
-func (uc *StartReceivingUseCase) Execute(ctx context.Context, input StartReceivingInput) error {
-	return uc.Uow.Do(ctx, func(ctx context.Context) error {
+func (uc *StartReceivingUseCase) Execute(ctx context.Context, input StartReceivingInput) (*StartReceivingOutput, error) {
+	var out *StartReceivingOutput
+	err := uc.Uow.Do(ctx, func(ctx context.Context) error {
 		inb, err := uc.InboundRepo.FindByID(ctx, input.TenantID, input.WarehouseID, input.InboundHeaderID)
 		if err != nil {
 			return fmt.Errorf("inbound not found: %w", err)
@@ -65,6 +75,14 @@ func (uc *StartReceivingUseCase) Execute(ctx context.Context, input StartReceivi
 
 		if inb.InboundStatus != domain.InboundStatusArrived && inb.InboundStatus != domain.InboundStatusReceiving {
 			return fmt.Errorf("inbound must be in ARRIVED or RECEIVING status to start receiving")
+		}
+
+		if inb.InboundStatus == domain.InboundStatusReceiving {
+			existing, err := uc.ReceivingRepo.FindByInboundID(ctx, input.TenantID, input.WarehouseID, input.InboundHeaderID)
+			if err == nil {
+				out = &StartReceivingOutput{ReceivingID: existing.ID, ReceivingNo: existing.ReceivingNo}
+				return nil
+			}
 		}
 
 		// Transition to RECEIVING
@@ -91,6 +109,7 @@ func (uc *StartReceivingUseCase) Execute(ctx context.Context, input StartReceivi
 		if err := uc.ReceivingRepo.Save(ctx, rcv); err != nil {
 			return fmt.Errorf("failed to save receiving doc: %w", err)
 		}
+		out = &StartReceivingOutput{ReceivingID: rcv.ID, ReceivingNo: rcv.ReceivingNo}
 
 		// Generate Tasks for each InboundDetail
 		docType := int16(1) // 1 = Inbound
@@ -131,6 +150,7 @@ func (uc *StartReceivingUseCase) Execute(ctx context.Context, input StartReceivi
 
 		return nil
 	})
+	return out, err
 }
 
 // ==============================================================================
@@ -139,6 +159,8 @@ func (uc *StartReceivingUseCase) Execute(ctx context.Context, input StartReceivi
 
 type ScanReceivingInput struct {
 	TenantID        uuid.UUID
+	WarehouseID     uuid.UUID
+	InboundHeaderID uuid.UUID
 	ReceivingID     uuid.UUID
 	InboundDetailID uuid.UUID
 	ProductID       uuid.UUID
@@ -161,12 +183,76 @@ func NewScanReceivingUseCase(base BaseReceivingUseCase) *ScanReceivingUseCase {
 	return &ScanReceivingUseCase{base}
 }
 
+// resolveDockBin looks up the dock assigned to this inbound via dock appointments
+// and returns the dock ID as the source bin for receiving. Falls back to uuid.Nil if not found.
+func (uc *BaseReceivingUseCase) resolveDockBin(ctx context.Context, tenantID, warehouseID, inboundID uuid.UUID) uuid.UUID {
+	if uc.DockAptRepo != nil {
+		apts, _, err := uc.DockAptRepo.List(ctx, tenantID, warehouseID, 50, 0, nil)
+		if err == nil {
+			for _, apt := range apts {
+				if apt.InboundHeaderID != nil && *apt.InboundHeaderID == inboundID {
+					return apt.DockID
+				}
+			}
+		}
+	}
+	return uuid.Nil
+}
+
 func (uc *ScanReceivingUseCase) Execute(ctx context.Context, input ScanReceivingInput) error {
 	return uc.Uow.Do(ctx, func(ctx context.Context) error {
-		// 1. Fetch InboundDetail to validate ExpectedQty vs ReceivedQty
-		// (Assume we have a method to fetch InboundDetail)
-		// For brevity, we just append the ReceivingDetail
-		
+		inbound, err := uc.InboundRepo.FindByID(ctx, input.TenantID, input.WarehouseID, input.InboundHeaderID)
+		if err != nil {
+			return err
+		}
+		if inbound.InboundStatus != domain.InboundStatusReceiving {
+			return apperr.ErrConflict("inbound must be in RECEIVING status before scan")
+		}
+
+		receiving, err := uc.ReceivingRepo.FindByID(ctx, input.TenantID, input.WarehouseID, input.ReceivingID)
+		if err != nil {
+			return err
+		}
+		if receiving.InboundHeaderID != input.InboundHeaderID {
+			return apperr.ErrConflict("receiving document does not belong to this inbound")
+		}
+		if receiving.IsCompleted() {
+			return apperr.ErrConflict("receiving document is already completed; create or start another receiving document before scanning more lines")
+		}
+if input.SourceBinID == nil {
+		dockBinID := uc.resolveDockBin(ctx, input.TenantID, input.WarehouseID, input.InboundHeaderID)
+		input.SourceBinID = &dockBinID
+	}
+	if input.ReceivedQty <= 0 {
+		return apperr.ErrBadRequest("received_qty must be greater than zero")
+	}
+	if input.DamagedQty < 0 {
+		return apperr.ErrBadRequest("damaged_qty cannot be negative")
+	}
+	if input.RejectedQty < 0 {
+		return apperr.ErrBadRequest("rejected_qty cannot be negative")
+	}
+	if input.DamagedQty+input.RejectedQty > input.ReceivedQty {
+		return apperr.ErrBadRequest("damaged_qty plus rejected_qty cannot exceed received_qty")
+	}
+
+		var inboundDetail *domain.InboundDetail
+		for i := range inbound.Details {
+			if inbound.Details[i].ID == input.InboundDetailID {
+				inboundDetail = &inbound.Details[i]
+				break
+			}
+		}
+		if inboundDetail == nil {
+			return apperr.ErrBadRequest("inbound detail not found")
+		}
+		if inboundDetail.ProductID != input.ProductID {
+			return apperr.ErrBadRequest("product_id does not match inbound detail")
+		}
+		if inboundDetail.ReceivedQty+input.ReceivedQty > inboundDetail.ExpectedQty {
+			return apperr.ErrBadRequest("received_qty exceeds remaining expected quantity")
+		}
+
 		rcvDetail := &domain.ReceivingDetail{
 			ID:              uuid.New(),
 			TenantID:        input.TenantID,
@@ -182,20 +268,21 @@ func (uc *ScanReceivingUseCase) Execute(ctx context.Context, input ScanReceiving
 			SourceBinID:     input.SourceBinID,
 		}
 
-		// Use db from repo if SaveDetail is missing, or better, we just define it.
-		// For now let's assume we use SaveDetail which we will add to ReceivingRepository.
-		if err := uc.ReceivingRepo.UpdateDetailReceivedQty(ctx, input.TenantID, rcvDetail.ID, input.ReceivedQty, input.DamagedQty, input.RejectedQty); err != nil {
-			// Actually we need to insert it. Wait, the detail is already created when start receiving?
-			// The requirement says "Appends to wms_receiving_details" or updates. Let's just create it directly with gorm if missing.
-			// Actually the previous prompt says "Appends to wms_receiving_details". 
-			// Let's call a new method we'll add `SaveDetail` to the repo.
-		}
-		
 		if err := uc.ReceivingRepo.SaveDetail(ctx, rcvDetail); err != nil {
 			return fmt.Errorf("failed to save receiving detail: %w", err)
 		}
+		if err := uc.InboundRepo.UpdateDetailReceivedQty(ctx, input.TenantID, input.InboundDetailID, input.ReceivedQty); err != nil {
+			return fmt.Errorf("failed to update inbound received quantity: %w", err)
+		}
+		if inbound.PurchaseOrderID != nil && uc.OrderRepo != nil {
+			if err := uc.OrderRepo.IncrementPurchaseOrderReceivedQty(ctx, input.TenantID, *inbound.PurchaseOrderID, input.ProductID, input.ReceivedQty); err != nil {
+				return fmt.Errorf("failed to update purchase order received quantity: %w", err)
+			}
+			if err := uc.OrderRepo.RefreshPurchaseOrderReceiptStatus(ctx, input.TenantID, *inbound.PurchaseOrderID); err != nil {
+				return fmt.Errorf("failed to update purchase order status: %w", err)
+			}
+		}
 
-		// 2. Process Dynamic Form Data if provided
 		if len(input.FormData) > 0 && input.FormVersionID != nil {
 			ext := &forms_domain.TransactionExtension{
 				ID:            uuid.New(),
@@ -240,12 +327,16 @@ func (uc *ConfirmReceivingUseCase) Execute(ctx context.Context, input ConfirmRec
 		}
 
 		if rcv.IsCompleted() {
-			return fmt.Errorf("receiving is already completed")
+			return apperr.ErrConflict("receiving is already completed")
+		}
+		if len(rcv.Details) == 0 {
+			return apperr.ErrBadRequest("cannot confirm receipt before recording at least one receiving line")
 		}
 
 		rcv.Complete()
-		// Assume we have an UpdateStatus method
-		// uc.ReceivingRepo.UpdateStatus(ctx, rcv.ID, rcv.ReceivingStatus)
+		if err := uc.ReceivingRepo.UpdateStatus(ctx, input.TenantID, input.WarehouseID, rcv.ID, rcv.ReceivingStatus); err != nil {
+			return err
+		}
 
 		// 2. Generate Immutable Inventory Movements for CQRS
 		now := time.Now().UTC()
@@ -261,9 +352,9 @@ func (uc *ConfirmReceivingUseCase) Execute(ctx context.Context, input ConfirmRec
 					movNo,
 					inv_domain.MovementTypeInbound,
 					inv_domain.ReferenceTypeInbound,
-					nil, // Source is external vendor
+					nil,            // Source is external vendor
 					*d.SourceBinID, // Dock bin
-					1, // Available status
+					1,              // Available status
 					d.BatchNo,
 					d.SerialNo,
 					acceptedQty,
@@ -345,4 +436,3 @@ func NewListReceivingTasksUseCase(base BaseReceivingUseCase) *ListReceivingTasks
 func (uc *ListReceivingTasksUseCase) Execute(ctx context.Context, input ListReceivingTasksInput) ([]*task_domain.Task, error) {
 	return uc.TaskRepo.FindBySourceDocument(ctx, input.TenantID, input.InboundHeaderID, 1)
 }
-

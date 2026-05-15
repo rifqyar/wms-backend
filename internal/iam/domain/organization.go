@@ -53,7 +53,8 @@ func (Team) TableName() string { return "organization.teams" }
 // WarehouseAccess controls which warehouses a user can access.
 // Table: organization.warehouse_access
 type WarehouseAccess struct {
-	UserID      uuid.UUID `gorm:"type:uuid;primaryKey"`
+	UserID      uuid.UUID `gorm:"type:uuid;primaryKey;uniqueIndex:ux_warehouse_access_user_tenant"`
+	TenantID    uuid.UUID `gorm:"type:uuid;not null;index:idx_warehouse_access_tenant;uniqueIndex:ux_warehouse_access_user_tenant"`
 	WarehouseID uuid.UUID `gorm:"type:uuid;primaryKey"`
 	AccessLevel int16     `gorm:"type:smallint;default:1"`
 }

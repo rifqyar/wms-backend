@@ -26,6 +26,7 @@ type Handler struct {
 	getPurchaseOrdersUC    *usecase.GetPurchaseOrdersUseCase
 	getPurchaseOrderByIDUC *usecase.GetPurchaseOrderByIDUseCase
 	createPurchaseOrderUC  *usecase.CreatePurchaseOrderUseCase
+	confirmPurchaseOrderUC *usecase.ConfirmPurchaseOrderUseCase
 	listAllocationsUC      *usecase.ListAllocationsUseCase
 	listStatusHistoryUC    *usecase.ListOrderStatusHistoryUseCase
 	listReturnOrdersUC     *usecase.ListReturnOrdersUseCase
@@ -148,6 +149,7 @@ func NewHandler(
 	getPurchaseOrdersUC *usecase.GetPurchaseOrdersUseCase,
 	getPurchaseOrderByIDUC *usecase.GetPurchaseOrderByIDUseCase,
 	createPurchaseOrderUC *usecase.CreatePurchaseOrderUseCase,
+	confirmPurchaseOrderUC *usecase.ConfirmPurchaseOrderUseCase,
 	listAllocationsUC *usecase.ListAllocationsUseCase,
 	listStatusHistoryUC *usecase.ListOrderStatusHistoryUseCase,
 	listReturnOrdersUC *usecase.ListReturnOrdersUseCase,
@@ -160,6 +162,7 @@ func NewHandler(
 		getPurchaseOrdersUC:    getPurchaseOrdersUC,
 		getPurchaseOrderByIDUC: getPurchaseOrderByIDUC,
 		createPurchaseOrderUC:  createPurchaseOrderUC,
+		confirmPurchaseOrderUC: confirmPurchaseOrderUC,
 		listAllocationsUC:      listAllocationsUC,
 		listStatusHistoryUC:    listStatusHistoryUC,
 		listReturnOrdersUC:     listReturnOrdersUC,
@@ -530,6 +533,29 @@ func (h *Handler) CreatePurchaseOrder(c *gin.Context) {
 	response.Created(c, "purchase order created", gin.H{"purchase_order_id": out.PurchaseOrderID})
 }
 
+func (h *Handler) ConfirmPurchaseOrder(c *gin.Context) {
+	orderID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.ValidationError(c, map[string]string{"id": "invalid uuid"})
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	if err := h.confirmPurchaseOrderUC.Execute(ctx, usecase.ConfirmPurchaseOrderInput{
+		TenantID:        tenantID,
+		PurchaseOrderID: orderID,
+		ConfirmedBy:     &userID,
+	}); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "purchase order confirmed", gin.H{"purchase_order_id": orderID})
+}
+
 func (h *Handler) ListAllocations(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	page := pagination.FromGin(c)
@@ -690,6 +716,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		oms.POST("/purchase-orders",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionCreate)),
 			h.CreatePurchaseOrder,
+		)
+		oms.POST("/purchase-orders/:id/confirm",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionApprove)),
+			h.ConfirmPurchaseOrder,
 		)
 		oms.GET("/allocations",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),

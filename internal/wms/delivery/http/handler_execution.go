@@ -26,17 +26,19 @@ func (h *Handler) StartReceiving(c *gin.Context) {
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 	userID := uuid.UUID(shared.UserIDFrom(ctx))
 
-	err = h.startReceivingUC.Execute(ctx, usecase.StartReceivingInput{
+	out, err := h.startReceivingUC.Execute(ctx, usecase.StartReceivingInput{
 		TenantID:        tenantID,
 		WarehouseID:     warehouseID,
 		InboundHeaderID: inboundID,
 		UserID:          &userID,
 	})
 	if err != nil {
+		c.Error(err)
+		c.JSON(500, gin.H{"error": err.Error()})
 		response.Error(c, err)
 		return
 	}
-	response.Created(c, "receiving started and tasks generated", nil)
+	response.Created(c, "receiving started and tasks generated", out)
 }
 
 // ---- Scan Receiving (POST /api/v1/wms/inbounds/:id/receive/scan) ---------
@@ -65,6 +67,13 @@ func (h *Handler) ScanReceiving(c *gin.Context) {
 
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	inboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
 
 	rcvID, _ := uuid.Parse(req.ReceivingID)
 	inbDetID, _ := uuid.Parse(req.InboundDetailID)
@@ -90,8 +99,10 @@ func (h *Handler) ScanReceiving(c *gin.Context) {
 		}
 	}
 
-	err := h.scanReceivingUC.Execute(ctx, usecase.ScanReceivingInput{
+	err = h.scanReceivingUC.Execute(ctx, usecase.ScanReceivingInput{
 		TenantID:        tenantID,
+		WarehouseID:     warehouseID,
+		InboundHeaderID: inboundID,
 		ReceivingID:     rcvID,
 		InboundDetailID: inbDetID,
 		ProductID:       prodID,

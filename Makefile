@@ -24,7 +24,7 @@ GOFLAGS     := -trimpath
 LDFLAGS     := -w -s
 CGO_ENABLED := 0
 
-.PHONY: help build run run-air test lint fmt vet tidy clean \
+.PHONY: help build run run-air seed-master test lint fmt vet tidy clean \
         docker-up docker-down docker-logs docker-rebuild \
         migrate-up migrate-down migrate-create \
         mock generate install-tools check-tools
@@ -54,6 +54,9 @@ run: ## Run the application locally
 
 run-air: ## Run API with live reload (requires: make install-tools)
 	air
+
+seed-master: ## Reset all application data and seed master data only
+	go run ./cmd/seeder/
 
 # ---- Test ------------------------------------------------------
 test: ## Run all unit tests

@@ -15,6 +15,7 @@ import (
 	inv_repo "github.com/rifqyar/wms-backend/internal/inventory/repository"
 	task_domain "github.com/rifqyar/wms-backend/internal/task/domain"
 	task_repo "github.com/rifqyar/wms-backend/internal/task/repository"
+	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
 )
 
@@ -127,7 +128,12 @@ func (uc *StartQCUseCase) Execute(ctx context.Context, input StartQCInput) error
 			uc.emitMovementEvent(ctx, input.TenantID, input.WarehouseID, detail.ProductID, nil, int16(inv_domain.InventoryStatusQCHold), "", "", detail.ExpectedQty, movIn.ID)
 		}
 
-		// Emit QCStarted
+		if inb.InboundStatus.CanTransitionTo(domain.InboundStatusQC) {
+			if err := uc.InboundRepo.UpdateStatus(ctx, input.TenantID, input.WarehouseID, inb.ID, domain.InboundStatusQC); err != nil {
+				return err
+			}
+		}
+
 		payload, _ := json.Marshal(map[string]any{"inbound_id": inb.ID, "tenant_id": input.TenantID})
 		outbox := &int_domain.IntegrationOutbox{
 			ID:            uuid.New(),

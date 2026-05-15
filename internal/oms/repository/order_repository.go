@@ -22,6 +22,9 @@ type OrderRepository interface {
 	Update(ctx context.Context, order *domain.SalesOrder) error
 	SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error
 	FindPurchaseOrderByID(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.PurchaseOrder, error)
+	UpdatePurchaseOrderStatus(ctx context.Context, tenantID, orderID uuid.UUID, status domain.POStatus) error
+	IncrementPurchaseOrderReceivedQty(ctx context.Context, tenantID, orderID, productID uuid.UUID, qty float64) error
+	RefreshPurchaseOrderReceiptStatus(ctx context.Context, tenantID, orderID uuid.UUID) error
 	ListPurchaseOrders(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.POStatus) ([]*domain.PurchaseOrder, int64, error)
 	ListAllocations(ctx context.Context, tenantID uuid.UUID, limit, offset int, salesOrderID, warehouseID *uuid.UUID, status *domain.AllocationStatus) ([]*domain.Allocation, int64, error)
 	ListOrderStatusHistory(ctx context.Context, tenantID, orderID uuid.UUID) ([]*domain.OrderStatusHistory, error)
@@ -119,6 +122,55 @@ func (r *orderRepository) FindPurchaseOrderByID(ctx context.Context, tenantID, o
 		return nil, apperr.ErrNotFound("purchase order")
 	}
 	return &order, err
+}
+
+func (r *orderRepository) UpdatePurchaseOrderStatus(ctx context.Context, tenantID, orderID uuid.UUID, status domain.POStatus) error {
+	res := r.db(ctx).WithContext(ctx).
+		Model(&domain.PurchaseOrder{}).
+		Where("tenant_id = ? AND id = ?", tenantID, orderID).
+		Update("po_status", status)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return apperr.ErrNotFound("purchase order")
+	}
+	return nil
+}
+
+func (r *orderRepository) IncrementPurchaseOrderReceivedQty(ctx context.Context, tenantID, orderID, productID uuid.UUID, qty float64) error {
+	res := r.db(ctx).WithContext(ctx).
+		Model(&domain.PurchaseOrderDetail{}).
+		Where("tenant_id = ? AND purchase_order_id = ? AND product_id = ?", tenantID, orderID, productID).
+		Where("received_qty + ? <= ordered_qty", qty).
+		UpdateColumn("received_qty", gorm.Expr("received_qty + ?", qty))
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return apperr.ErrValidation("purchase order received quantity exceeds ordered quantity")
+	}
+	return nil
+}
+
+func (r *orderRepository) RefreshPurchaseOrderReceiptStatus(ctx context.Context, tenantID, orderID uuid.UUID) error {
+	var totals struct {
+		Ordered  float64
+		Received float64
+	}
+	if err := r.db(ctx).WithContext(ctx).
+		Model(&domain.PurchaseOrderDetail{}).
+		Select("COALESCE(SUM(ordered_qty), 0) AS ordered, COALESCE(SUM(received_qty), 0) AS received").
+		Where("tenant_id = ? AND purchase_order_id = ?", tenantID, orderID).
+		Scan(&totals).Error; err != nil {
+		return err
+	}
+
+	status := domain.POStatusReceiving
+	if totals.Ordered > 0 && totals.Received >= totals.Ordered {
+		status = domain.POStatusFulfilled
+	}
+	return r.UpdatePurchaseOrderStatus(ctx, tenantID, orderID, status)
 }
 
 func (r *orderRepository) ListPurchaseOrders(

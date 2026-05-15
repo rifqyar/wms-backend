@@ -200,6 +200,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	getPurchaseOrdersUC := omsUC.NewGetPurchaseOrdersUseCase(orderRepo)
 	getPurchaseOrderByIDUC := omsUC.NewGetPurchaseOrderByIDUseCase(orderRepo)
 	createPurchaseOrderUC := omsUC.NewCreatePurchaseOrderUseCase(coreTxManager, orderRepo, log)
+	confirmPurchaseOrderUC := omsUC.NewConfirmPurchaseOrderUseCase(coreTxManager, orderRepo, log)
 	listAllocationsUC := omsUC.NewListAllocationsUseCase(orderRepo)
 	listStatusHistoryUC := omsUC.NewListOrderStatusHistoryUseCase(orderRepo)
 	listReturnOrdersUC := omsUC.NewListReturnOrdersUseCase(orderRepo)
@@ -212,6 +213,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		getPurchaseOrdersUC,
 		getPurchaseOrderByIDUC,
 		createPurchaseOrderUC,
+		confirmPurchaseOrderUC,
 		listAllocationsUC,
 		listStatusHistoryUC,
 		listReturnOrdersUC,
@@ -237,9 +239,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// Batch 1 usecases
 	getInboundUC := wmsUC.NewGetInboundUseCase(inboundRepo)
 	getInboundByIDUC := wmsUC.NewGetInboundByIDUseCase(inboundRepo)
-	createInboundUC := wmsUC.NewCreateInboundUseCase(coreTxManager, inboundRepo, log)
+	createInboundUC := wmsUC.NewCreateInboundUseCase(coreTxManager, inboundRepo, orderRepo, log)
 	updateInboundUC := wmsUC.NewUpdateInboundUseCase(coreTxManager, inboundRepo, log)
 	releaseInboundUC := wmsUC.NewReleaseInboundUseCase(coreTxManager, inboundRepo, log)
+	arriveInboundUC := wmsUC.NewMarkInboundArrivedUseCase(coreTxManager, inboundRepo, log)
 	cancelInboundUC := wmsUC.NewCancelInboundUseCase(coreTxManager, inboundRepo, log)
 
 	// Batch 3 usecases
@@ -249,6 +252,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		TaskRepo:      taskRepo,
 		FormRepo:      formRepo,
 		MovementRepo:  movementRepo,
+		OrderRepo:     orderRepo,
+		DockAptRepo:   dockAptRepo,
 		OutboxRepo:    outboxRepo,
 		Uow:           coreTxManager,
 		Log:           log,
@@ -389,6 +394,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		createInboundUC,
 		updateInboundUC,
 		releaseInboundUC,
+		arriveInboundUC,
 		cancelInboundUC,
 		startReceivingUC,
 		scanReceivingUC,

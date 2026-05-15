@@ -71,7 +71,7 @@ func (r *taskRepository) FindQueuedTasks(ctx context.Context, tenantID, warehous
 	var tasks []domain.Task
 	q := r.db(ctx).WithContext(ctx).
 		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID).
-		Where("task_status IN ?", []domain.TaskStatus{domain.TaskStatusPending, domain.TaskStatusAssigned}).
+		Where("task_status IN ?", []domain.TaskStatus{domain.TaskStatusPending, domain.TaskStatusAssigned, domain.TaskStatusInProgress}).
 		Order("dynamic_priority DESC, priority_level DESC, created_at ASC")
 
 	if taskType != nil {
@@ -114,7 +114,7 @@ func (r *taskRepository) SaveHistory(ctx context.Context, history *domain.TaskHi
 func (r *taskRepository) FindTimedOutTasks(ctx context.Context, timeoutDuration time.Duration) ([]domain.Task, error) {
 	var tasks []domain.Task
 	cutoff := time.Now().UTC().Add(-timeoutDuration)
-	
+
 	// A task is timed out if:
 	// 1. Status is Assigned and there is an assignment older than cutoff.
 	// 2. Status is InProgress and started_at is older than cutoff.
@@ -125,4 +125,3 @@ func (r *taskRepository) FindTimedOutTasks(ctx context.Context, timeoutDuration 
 
 	return tasks, err
 }
-

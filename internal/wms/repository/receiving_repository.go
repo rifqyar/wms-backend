@@ -57,7 +57,7 @@ func (r *receivingRepository) FindByInboundID(ctx context.Context, tenantID, war
 	var receiving domain.Receiving
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Details").
-		Where("tenant_id = ? AND warehouse_id = ? AND inbound_id = ?", tenantID, warehouseID, inboundID).
+		Where("tenant_id = ? AND warehouse_id = ? AND inbound_header_id = ?", tenantID, warehouseID, inboundID).
 		First(&receiving).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -24,6 +24,16 @@ func TenantScope() gin.HandlerFunc {
 			return
 		}
 		c.Set(GinKeyTenantID, principal.TenantID)
+		c.Set("user_id", principal.UserID)
+
+		if warehouseID := c.GetHeader(HeaderWarehouseID); warehouseID != "" {
+			if !principal.HasWarehouseAccess(warehouseID) && !principal.IsSuperAdmin() {
+				response.Abort(c, apperr.ErrForbidden("no access to warehouse: "+warehouseID))
+				return
+			}
+			c.Set(GinKeyWarehouseID, warehouseID)
+		}
+
 		c.Next()
 	}
 }

@@ -31,6 +31,9 @@ func ContextFromGin(c *gin.Context) context.Context {
 	if v := c.GetString("warehouse_id"); v != "" {
 		ctx = WithWarehouseID(ctx, ParseWarehouseID(v))
 	}
+	if v := c.GetString("user_id"); v != "" {
+		ctx = WithUserID(ctx, ParseUserID(v))
+	}
 	if v := c.GetString("request_id"); v != "" {
 		ctx = WithRequestID(ctx, v)
 	}

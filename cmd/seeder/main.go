@@ -5,6 +5,7 @@ package main
 import (
 	"log"
 	"os"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -13,7 +14,6 @@ import (
 	"github.com/rifqyar/wms-backend/pkg/logger"
 )
 
-// Global DB manager reference
 var dbManager *database.Manager
 var log_ *zap.Logger
 
@@ -39,39 +39,31 @@ func main() {
 		log_.Fatal("failed to initialize database manager", zap.Error(err))
 	}
 
-	log_.Info("starting enterprise seeder...")
+	resetData := strings.EqualFold(os.Getenv("SEED_RESET"), "true") ||
+		strings.EqualFold(os.Getenv("SEED_RESET"), "1") ||
+		strings.EqualFold(os.Getenv("RESET_DATA"), "true") ||
+		strings.EqualFold(os.Getenv("RESET_DATA"), "1")
 
-	// 1. Seed Tenants
-	log_.Info("--- Seeding Tenants ---")
-	tenants := SeedTenants()
+	log_.Info("starting master-data seeder...", zap.Bool("reset_data", resetData))
 
-	// 2. Seed Users & Auth
-	log_.Info("--- Seeding Users & Auth ---")
-	SeedUsersAndAuth(tenants)
+	log_.Info("--- Applying migrations ---")
+	if err := dbManager.RunMigrations(); err != nil {
+		log_.Fatal("failed to apply migrations", zap.Error(err))
+	}
 
-	// 3. Seed Warehouses
-	log_.Info("--- Seeding Warehouses ---")
-	warehouses := SeedWarehouses(tenants)
+	if resetData {
+		log_.Info("--- Resetting all application data ---")
+		if err := ResetAllData(); err != nil {
+			log_.Fatal("failed to reset application data", zap.Error(err))
+		}
+	} else {
+		log_.Info("--- Skipping reset; idempotent seed only ---")
+	}
 
-	// 3b. Seed Suppliers (master.ms_suppliers — idempotent, UUID from DB default)
-	log_.Info("--- Seeding Suppliers ---")
-	SeedSuppliers(tenants)
+	log_.Info("--- Seeding master data only ---")
+	if _, err := SeedMasterData(); err != nil {
+		log_.Fatal("failed to seed master data", zap.Error(err))
+	}
 
-	// 4. Seed Products
-	log_.Info("--- Seeding Products ---")
-	products := SeedProducts(tenants)
-
-	// 5. Seed Inventory
-	log_.Info("--- Seeding Inventory ---")
-	SeedInventory(tenants, warehouses, products)
-
-	// 6. Seed OMS & WMS flows
-	log_.Info("--- Seeding OMS & WMS ---")
-	SeedOrders(tenants, warehouses, products)
-
-	// 7. Seed Forms Master Data
-	log_.Info("--- Seeding Forms ---")
-	SeedForms(tenants)
-
-	log_.Info("Seeding completed successfully!")
+	log_.Info("Master data reset and seed completed successfully!")
 }
