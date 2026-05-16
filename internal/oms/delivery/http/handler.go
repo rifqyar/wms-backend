@@ -2,6 +2,8 @@
 package http
 
 import (
+	"context"
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -23,6 +25,9 @@ type Handler struct {
 	getOrdersUC            *usecase.GetOrdersUseCase
 	getOrderByIDUC         *usecase.GetOrderByIDUseCase
 	createOrderUC          *usecase.CreateSalesOrderUseCase
+	updateOrderUC          *usecase.UpdateSalesOrderUseCase
+	orderWorkflowUC        *usecase.SalesOrderWorkflowUseCase
+	allocateOrderUC        *usecase.AllocateSalesOrderUseCase
 	getPurchaseOrdersUC    *usecase.GetPurchaseOrdersUseCase
 	getPurchaseOrderByIDUC *usecase.GetPurchaseOrderByIDUseCase
 	createPurchaseOrderUC  *usecase.CreatePurchaseOrderUseCase
@@ -53,8 +58,10 @@ type SalesOrderDetailResponse struct {
 type SalesOrderResponse struct {
 	ID                uuid.UUID                  `json:"id"`
 	TenantID          uuid.UUID                  `json:"tenant_id"`
+	WarehouseID       *uuid.UUID                 `json:"warehouse_id,omitempty"`
 	OrderNo           string                     `json:"order_no"`
 	CustomerID        uuid.UUID                  `json:"customer_id"`
+	CustomerCode      string                     `json:"customer_code"`
 	OrderStatus       int16                      `json:"order_status"`
 	OrderDate         time.Time                  `json:"order_date"`
 	RequestedShipDate *time.Time                 `json:"requested_ship_date,omitempty"`
@@ -93,16 +100,37 @@ type PurchaseOrderResponse struct {
 }
 
 type AllocationResponse struct {
-	ID                 uuid.UUID `json:"id"`
-	TenantID           uuid.UUID `json:"tenant_id"`
-	SalesOrderID       uuid.UUID `json:"sales_order_id"`
-	ProductID          uuid.UUID `json:"product_id"`
-	WarehouseID        uuid.UUID `json:"warehouse_id"`
-	AllocatedQty       float64   `json:"allocated_qty"`
-	AllocationStatus   int16     `json:"allocation_status"`
-	AllocationStrategy *int16    `json:"allocation_strategy,omitempty"`
-	AllocationPriority *int      `json:"allocation_priority,omitempty"`
-	AllocatedAt        time.Time `json:"allocated_at"`
+	ID                 uuid.UUID  `json:"id"`
+	TenantID           uuid.UUID  `json:"tenant_id"`
+	SalesOrderID       uuid.UUID  `json:"sales_order_id"`
+	SalesOrderDetailID *uuid.UUID `json:"sales_order_detail_id,omitempty"`
+	ProductID          uuid.UUID  `json:"product_id"`
+	WarehouseID        uuid.UUID  `json:"warehouse_id"`
+	AllocatedQty       float64    `json:"allocated_qty"`
+	BackorderQty       float64    `json:"backorder_qty"`
+	AllocationStatus   int16      `json:"allocation_status"`
+	AllocationStrategy *int16     `json:"allocation_strategy,omitempty"`
+	AllocationPriority *int       `json:"allocation_priority,omitempty"`
+	OutboundHeaderID   *uuid.UUID `json:"outbound_header_id,omitempty"`
+	AllocatedAt        time.Time  `json:"allocated_at"`
+}
+
+type AllocateSalesOrderLineResponse struct {
+	LineID       uuid.UUID `json:"line_id"`
+	ProductID    uuid.UUID `json:"product_id"`
+	OrderedQty   float64   `json:"ordered_qty"`
+	AllocatedQty float64   `json:"allocated_qty"`
+	BackorderQty float64   `json:"backorder_qty"`
+	LineStatus   int16     `json:"line_status"`
+}
+
+type AllocateSalesOrderResponse struct {
+	OrderID          uuid.UUID                        `json:"order_id"`
+	OrderNo          string                           `json:"order_no"`
+	OrderStatus      int16                            `json:"order_status"`
+	OutboundHeaderID *uuid.UUID                       `json:"outbound_header_id,omitempty"`
+	Lines            []AllocateSalesOrderLineResponse `json:"lines"`
+	HardAllocation   bool                             `json:"hard_allocation"`
 }
 
 type OrderStatusHistoryResponse struct {
@@ -146,6 +174,9 @@ func NewHandler(
 	getUC *usecase.GetOrdersUseCase,
 	getOrderByIDUC *usecase.GetOrderByIDUseCase,
 	createUC *usecase.CreateSalesOrderUseCase,
+	updateUC *usecase.UpdateSalesOrderUseCase,
+	workflowUC *usecase.SalesOrderWorkflowUseCase,
+	allocateUC *usecase.AllocateSalesOrderUseCase,
 	getPurchaseOrdersUC *usecase.GetPurchaseOrdersUseCase,
 	getPurchaseOrderByIDUC *usecase.GetPurchaseOrderByIDUseCase,
 	createPurchaseOrderUC *usecase.CreatePurchaseOrderUseCase,
@@ -159,6 +190,9 @@ func NewHandler(
 		getOrdersUC:            getUC,
 		getOrderByIDUC:         getOrderByIDUC,
 		createOrderUC:          createUC,
+		updateOrderUC:          updateUC,
+		orderWorkflowUC:        workflowUC,
+		allocateOrderUC:        allocateUC,
 		getPurchaseOrdersUC:    getPurchaseOrdersUC,
 		getPurchaseOrderByIDUC: getPurchaseOrderByIDUC,
 		createPurchaseOrderUC:  createPurchaseOrderUC,
@@ -193,8 +227,10 @@ func toSalesOrderResponse(order *domain.SalesOrder) SalesOrderResponse {
 	return SalesOrderResponse{
 		ID:                order.ID,
 		TenantID:          order.TenantID,
+		WarehouseID:       order.WarehouseID,
 		OrderNo:           order.OrderNo,
 		CustomerID:        order.CustomerID,
+		CustomerCode:      order.CustomerCode,
 		OrderStatus:       int16(order.OrderStatus),
 		OrderDate:         order.OrderDate,
 		RequestedShipDate: order.RequestedShipDate,
@@ -247,12 +283,15 @@ func toAllocationResponse(row *domain.Allocation) AllocationResponse {
 		ID:                 row.ID,
 		TenantID:           row.TenantID,
 		SalesOrderID:       row.SalesOrderID,
+		SalesOrderDetailID: row.SalesOrderDetailID,
 		ProductID:          row.ProductID,
 		WarehouseID:        row.WarehouseID,
 		AllocatedQty:       row.AllocatedQty,
+		BackorderQty:       row.BackorderQty,
 		AllocationStatus:   int16(row.AllocationStatus),
 		AllocationStrategy: strategy,
 		AllocationPriority: row.AllocationPriority,
+		OutboundHeaderID:   row.OutboundHeaderID,
 		AllocatedAt:        row.AllocatedAt,
 	}
 }
@@ -347,16 +386,10 @@ func (h *Handler) GetOrders(c *gin.Context) {
 }
 
 func (h *Handler) GetOrderByID(c *gin.Context) {
-	orderID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		response.ValidationError(c, map[string]string{"id": "invalid uuid"})
-		return
-	}
-
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 
-	order, err := h.getOrderByIDUC.Execute(ctx, tenantID, orderID)
+	order, err := h.getOrderByIDUC.ExecuteByRef(ctx, tenantID, c.Param("id"))
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -366,19 +399,27 @@ func (h *Handler) GetOrderByID(c *gin.Context) {
 
 // CreateOrderLineRequest represents a single order line.
 type CreateOrderLineRequest struct {
-	ProductID string  `json:"product_id"   validate:"required,uuid"`
-	Quantity  float64 `json:"quantity"     validate:"required,positive_qty"`
-	UnitPrice float64 `json:"unit_price"   validate:"required,min=0"`
-	Discount  float64 `json:"discount"     validate:"omitempty,min=0"`
-	TaxAmount float64 `json:"tax_amount"   validate:"omitempty,min=0"`
+	ProductCode string  `json:"product_code" validate:"omitempty"`
+	SKUCode     string  `json:"sku_code"      validate:"omitempty"`
+	ProductID   string  `json:"product_id"    validate:"omitempty,uuid"`
+	Quantity    float64 `json:"quantity"      validate:"required,positive_qty"`
+	UnitPrice   float64 `json:"unit_price"    validate:"required,min=0"`
+	Discount    float64 `json:"discount"      validate:"omitempty,min=0"`
+	TaxAmount   float64 `json:"tax_amount"    validate:"omitempty,min=0"`
 }
 
 // CreateOrderRequest is the POST /oms/orders request body.
 type CreateOrderRequest struct {
-	CustomerID        string                   `json:"customer_id"         validate:"required,uuid"`
+	CustomerCode      string                   `json:"customer_code"       validate:"omitempty"`
+	CustomerID        string                   `json:"customer_id"         validate:"omitempty,uuid"`
+	WarehouseCode     string                   `json:"warehouse_code"      validate:"omitempty"`
+	WarehouseID       string                   `json:"warehouse_id"        validate:"omitempty,uuid"`
+	PriorityLevel     *int16                   `json:"priority_level"      validate:"omitempty,min=1,max=4"`
+	DeliveryAddress   json.RawMessage          `json:"delivery_address"    validate:"omitempty"`
+	BillingAddress    json.RawMessage          `json:"billing_address"     validate:"omitempty"`
 	RequestedShipDate *time.Time               `json:"requested_ship_date" validate:"omitempty"`
 	SLADeadline       *time.Time               `json:"sla_deadline"        validate:"omitempty"`
-	Lines             []CreateOrderLineRequest `json:"lines"               validate:"required,min=1,dive"`
+	Lines             []CreateOrderLineRequest `json:"lines"               validate:"omitempty,dive"`
 }
 
 // CreateOrder handles POST /api/v1/oms/orders
@@ -401,30 +442,71 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 		response.ValidationError(c, errs)
 		return
 	}
+	if req.CustomerCode == "" && req.CustomerID == "" {
+		response.ValidationError(c, map[string]string{"customer_code": "customer_code is required"})
+		return
+	}
+	if len(req.Lines) == 0 {
+		response.ValidationError(c, map[string]string{"lines": "at least one line is required"})
+		return
+	}
 
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	userID := uuid.UUID(shared.UserIDFrom(ctx))
 
-	custUUID, _ := uuid.Parse(req.CustomerID)
+	var customerID *uuid.UUID
+	if req.CustomerID != "" {
+		parsed, _ := uuid.Parse(req.CustomerID)
+		customerID = &parsed
+	}
+	var warehouseID *uuid.UUID
+	if req.WarehouseID != "" {
+		parsed, _ := uuid.Parse(req.WarehouseID)
+		warehouseID = &parsed
+	}
+	var priority *domain.PriorityLevel
+	if req.PriorityLevel != nil {
+		value := domain.PriorityLevel(*req.PriorityLevel)
+		priority = &value
+	}
 
 	lines := make([]usecase.CreateSalesOrderLineInput, len(req.Lines))
 	for i, l := range req.Lines {
-		prodUUID, _ := uuid.Parse(l.ProductID)
+		var productID *uuid.UUID
+		if l.ProductID != "" {
+			parsed, _ := uuid.Parse(l.ProductID)
+			productID = &parsed
+		}
+		productCode := l.ProductCode
+		if productCode == "" {
+			productCode = l.SKUCode
+		}
+		if productCode == "" && productID == nil {
+			response.ValidationError(c, map[string]string{"product_code": "product_code is required for every line"})
+			return
+		}
 		lines[i] = usecase.CreateSalesOrderLineInput{
-			ProductID: prodUUID,
-			Quantity:  l.Quantity,
-			UnitPrice: l.UnitPrice,
-			Discount:  l.Discount,
-			TaxAmount: l.TaxAmount,
+			ProductID:   productID,
+			ProductCode: productCode,
+			Quantity:    l.Quantity,
+			UnitPrice:   l.UnitPrice,
+			Discount:    l.Discount,
+			TaxAmount:   l.TaxAmount,
 		}
 	}
 
 	out, err := h.createOrderUC.Execute(ctx, usecase.CreateSalesOrderInput{
 		TenantID:          tenantID,
-		CustomerID:        custUUID,
+		WarehouseID:       warehouseID,
+		WarehouseCode:     req.WarehouseCode,
+		CustomerID:        customerID,
+		CustomerCode:      req.CustomerCode,
 		RequestedShipDate: req.RequestedShipDate,
 		SLADeadline:       req.SLADeadline,
+		PriorityLevel:     priority,
+		DeliveryAddress:   rawJSONOrNil(req.DeliveryAddress),
+		BillingAddress:    rawJSONOrNil(req.BillingAddress),
 		Lines:             lines,
 		CreatedBy:         &userID,
 	})
@@ -432,7 +514,211 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.Created(c, "order created", gin.H{"order_id": out.OrderID})
+	response.Created(c, "order created", gin.H{"order_no": out.OrderNo, "order_id": out.OrderID})
+}
+
+func rawJSONOrNil(raw json.RawMessage) []byte {
+	if len(raw) == 0 {
+		return nil
+	}
+	return []byte(raw)
+}
+
+// UpdateOrder handles PUT /api/v1/oms/sales-orders/:id.
+func (h *Handler) UpdateOrder(c *gin.Context) {
+	var req CreateOrderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	var customerID *uuid.UUID
+	if req.CustomerID != "" {
+		parsed, _ := uuid.Parse(req.CustomerID)
+		customerID = &parsed
+	}
+	var warehouseID *uuid.UUID
+	if req.WarehouseID != "" {
+		parsed, _ := uuid.Parse(req.WarehouseID)
+		warehouseID = &parsed
+	}
+	var priority *domain.PriorityLevel
+	if req.PriorityLevel != nil {
+		value := domain.PriorityLevel(*req.PriorityLevel)
+		priority = &value
+	}
+
+	var lines []usecase.CreateSalesOrderLineInput
+	if req.Lines != nil {
+		lines = make([]usecase.CreateSalesOrderLineInput, len(req.Lines))
+		for i, l := range req.Lines {
+			var productID *uuid.UUID
+			if l.ProductID != "" {
+				parsed, _ := uuid.Parse(l.ProductID)
+				productID = &parsed
+			}
+			productCode := l.ProductCode
+			if productCode == "" {
+				productCode = l.SKUCode
+			}
+			if productCode == "" && productID == nil {
+				response.ValidationError(c, map[string]string{"product_code": "product_code is required for every line"})
+				return
+			}
+			lines[i] = usecase.CreateSalesOrderLineInput{
+				ProductID:   productID,
+				ProductCode: productCode,
+				Quantity:    l.Quantity,
+				UnitPrice:   l.UnitPrice,
+				Discount:    l.Discount,
+				TaxAmount:   l.TaxAmount,
+			}
+		}
+	}
+
+	order, err := h.updateOrderUC.Execute(ctx, usecase.UpdateSalesOrderInput{
+		TenantID:          tenantID,
+		OrderRef:          c.Param("id"),
+		WarehouseID:       warehouseID,
+		WarehouseCode:     req.WarehouseCode,
+		CustomerID:        customerID,
+		CustomerCode:      req.CustomerCode,
+		RequestedShipDate: req.RequestedShipDate,
+		SLADeadline:       req.SLADeadline,
+		PriorityLevel:     priority,
+		DeliveryAddress:   rawJSONOrNil(req.DeliveryAddress),
+		BillingAddress:    rawJSONOrNil(req.BillingAddress),
+		Lines:             lines,
+		UpdatedBy:         &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "order updated", toSalesOrderResponse(order))
+}
+
+type SalesOrderActionRequest struct {
+	Reason string `json:"reason" validate:"omitempty"`
+}
+
+func (h *Handler) SubmitOrder(c *gin.Context) {
+	h.runOrderWorkflow(c, func(ctx context.Context, input usecase.SalesOrderWorkflowInput) (*domain.SalesOrder, error) {
+		return h.orderWorkflowUC.Submit(ctx, input)
+	}, "order submitted")
+}
+
+func (h *Handler) ApproveOrder(c *gin.Context) {
+	h.runOrderWorkflow(c, func(ctx context.Context, input usecase.SalesOrderWorkflowInput) (*domain.SalesOrder, error) {
+		return h.orderWorkflowUC.Approve(ctx, input)
+	}, "order approved")
+}
+
+func (h *Handler) CancelOrder(c *gin.Context) {
+	h.runOrderWorkflow(c, func(ctx context.Context, input usecase.SalesOrderWorkflowInput) (*domain.SalesOrder, error) {
+		return h.orderWorkflowUC.Cancel(ctx, input)
+	}, "order cancelled")
+}
+
+func (h *Handler) runOrderWorkflow(
+	c *gin.Context,
+	fn func(context.Context, usecase.SalesOrderWorkflowInput) (*domain.SalesOrder, error),
+	successMessage string,
+) {
+	var req SalesOrderActionRequest
+	if c.Request.Body != nil && c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	order, err := fn(ctx, usecase.SalesOrderWorkflowInput{
+		TenantID: tenantID,
+		OrderRef: c.Param("id"),
+		UserID:   &userID,
+		Reason:   req.Reason,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, successMessage, toSalesOrderResponse(order))
+}
+
+type AllocateSalesOrderRequest struct {
+	WarehouseCode string `json:"warehouse_code" validate:"omitempty"`
+	WarehouseID   string `json:"warehouse_id"   validate:"omitempty,uuid"`
+	Strategy      *int16 `json:"strategy"       validate:"omitempty,min=1,max=3"`
+}
+
+func (h *Handler) AllocateOrder(c *gin.Context) {
+	var req AllocateSalesOrderRequest
+	if c.Request.Body != nil && c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.Error(c, err)
+			return
+		}
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	var warehouseID *uuid.UUID
+	if req.WarehouseID != "" {
+		parsed, _ := uuid.Parse(req.WarehouseID)
+		warehouseID = &parsed
+	}
+	var strategy *domain.AllocationStrategy
+	if req.Strategy != nil {
+		value := domain.AllocationStrategy(*req.Strategy)
+		strategy = &value
+	}
+
+	out, err := h.allocateOrderUC.Execute(ctx, usecase.AllocateSalesOrderInput{
+		TenantID:      tenantID,
+		OrderRef:      c.Param("id"),
+		WarehouseID:   warehouseID,
+		WarehouseCode: req.WarehouseCode,
+		Strategy:      strategy,
+		AllocatedBy:   &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	lines := make([]AllocateSalesOrderLineResponse, 0, len(out.Lines))
+	for _, line := range out.Lines {
+		lines = append(lines, AllocateSalesOrderLineResponse{
+			LineID:       line.LineID,
+			ProductID:    line.ProductID,
+			OrderedQty:   line.OrderedQty,
+			AllocatedQty: line.AllocatedQty,
+			BackorderQty: line.BackorderQty,
+			LineStatus:   int16(line.LineStatus),
+		})
+	}
+	response.OK(c, "order soft allocated", AllocateSalesOrderResponse{
+		OrderID:          out.OrderID,
+		OrderNo:          out.OrderNo,
+		OrderStatus:      int16(out.OrderStatus),
+		OutboundHeaderID: out.OutboundHeaderID,
+		Lines:            lines,
+		HardAllocation:   false,
+	})
 }
 
 type CreatePurchaseOrderLineRequest struct {
@@ -612,16 +898,15 @@ func (h *Handler) ListAllocations(c *gin.Context) {
 }
 
 func (h *Handler) ListOrderStatusHistory(c *gin.Context) {
-	orderID, err := uuid.Parse(c.Param("id"))
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	order, err := h.getOrderByIDUC.ExecuteByRef(ctx, tenantID, c.Param("id"))
 	if err != nil {
-		response.ValidationError(c, map[string]string{"id": "invalid uuid"})
+		response.Error(c, err)
 		return
 	}
 
-	ctx := shared.ContextFromGin(c)
-	tenantID := uuid.UUID(shared.MustTenantID(ctx))
-
-	rows, err := h.listStatusHistoryUC.Execute(ctx, tenantID, orderID)
+	rows, err := h.listStatusHistoryUC.Execute(ctx, tenantID, order.ID)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -689,48 +974,104 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	oms := rg.Group("/oms")
 	oms.Use(jwtMw, middleware.TenantScope())
 	{
+		oms.GET("/sales-orders",
+			middleware.RequirePermission(rbac.PermissionSalesOrderView),
+			h.GetOrders,
+		)
+		oms.GET("/sales-orders/:id",
+			middleware.RequirePermission(rbac.PermissionSalesOrderView),
+			h.GetOrderByID,
+		)
+		oms.PUT("/sales-orders/:id",
+			middleware.RequirePermission(rbac.PermissionSalesOrderUpdate),
+			h.UpdateOrder,
+		)
+		oms.POST("/sales-orders",
+			middleware.RequirePermission(rbac.PermissionSalesOrderCreate),
+			h.CreateOrder,
+		)
+		oms.POST("/sales-orders/:id/submit",
+			middleware.RequirePermission(rbac.PermissionSalesOrderUpdate),
+			h.SubmitOrder,
+		)
+		oms.POST("/sales-orders/:id/approve",
+			middleware.RequirePermission(rbac.PermissionSalesOrderApprove),
+			h.ApproveOrder,
+		)
+		oms.POST("/sales-orders/:id/allocate",
+			middleware.RequirePermission(rbac.PermissionSalesOrderAllocate),
+			h.AllocateOrder,
+		)
+		oms.POST("/sales-orders/:id/cancel",
+			middleware.RequirePermission(rbac.PermissionSalesOrderCancel),
+			h.CancelOrder,
+		)
+		oms.GET("/sales-orders/:id/status-history",
+			middleware.RequirePermission(rbac.PermissionSalesOrderView),
+			h.ListOrderStatusHistory,
+		)
 		oms.GET("/orders",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),
+			middleware.RequirePermission(rbac.PermissionSalesOrderView),
 			h.GetOrders,
 		)
 		oms.GET("/orders/:id",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),
+			middleware.RequirePermission(rbac.PermissionSalesOrderView),
 			h.GetOrderByID,
 		)
 		oms.GET("/orders/:id/status-history",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),
+			middleware.RequirePermission(rbac.PermissionSalesOrderView),
 			h.ListOrderStatusHistory,
 		)
 		oms.POST("/orders",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionCreate)),
+			middleware.RequirePermission(rbac.PermissionSalesOrderCreate),
 			h.CreateOrder,
 		)
+		oms.PUT("/orders/:id",
+			middleware.RequirePermission(rbac.PermissionSalesOrderUpdate),
+			h.UpdateOrder,
+		)
+		oms.POST("/orders/:id/submit",
+			middleware.RequirePermission(rbac.PermissionSalesOrderUpdate),
+			h.SubmitOrder,
+		)
+		oms.POST("/orders/:id/approve",
+			middleware.RequirePermission(rbac.PermissionSalesOrderApprove),
+			h.ApproveOrder,
+		)
+		oms.POST("/orders/:id/allocate",
+			middleware.RequirePermission(rbac.PermissionSalesOrderAllocate),
+			h.AllocateOrder,
+		)
+		oms.POST("/orders/:id/cancel",
+			middleware.RequirePermission(rbac.PermissionSalesOrderCancel),
+			h.CancelOrder,
+		)
 		oms.GET("/purchase-orders",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),
+			middleware.RequirePermission(rbac.PermissionPurchaseOrderView),
 			h.GetPurchaseOrders,
 		)
 		oms.GET("/purchase-orders/:id",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),
+			middleware.RequirePermission(rbac.PermissionPurchaseOrderView),
 			h.GetPurchaseOrderByID,
 		)
 		oms.POST("/purchase-orders",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionCreate)),
+			middleware.RequirePermission(rbac.PermissionPurchaseOrderCreate),
 			h.CreatePurchaseOrder,
 		)
 		oms.POST("/purchase-orders/:id/confirm",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionApprove)),
+			middleware.RequirePermission(rbac.PermissionPurchaseOrderApprove),
 			h.ConfirmPurchaseOrder,
 		)
 		oms.GET("/allocations",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),
+			middleware.RequirePermission(rbac.PermissionAllocationView),
 			h.ListAllocations,
 		)
 		oms.GET("/returns",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),
+			middleware.RequirePermission(rbac.PermissionReturnView),
 			h.ListReturnOrders,
 		)
 		oms.GET("/returns/:id",
-			middleware.RequirePermission(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)),
+			middleware.RequirePermission(rbac.PermissionReturnView),
 			h.GetReturnOrderByID,
 		)
 	}

@@ -6,17 +6,25 @@ package domain
 type OrderStatus int16
 
 const (
-	OrderStatusDraft     OrderStatus = 0
-	OrderStatusConfirmed OrderStatus = 1
-	OrderStatusAllocated OrderStatus = 2
-	OrderStatusPicking   OrderStatus = 3
-	OrderStatusPacked    OrderStatus = 4
-	OrderStatusShipped   OrderStatus = 5
-	OrderStatusDelivered OrderStatus = 6
-	OrderStatusCancelled OrderStatus = 7
-	OrderStatusOnHold    OrderStatus = 8
-	OrderStatusReturned  OrderStatus = 9
-	OrderStatusPartial   OrderStatus = 10
+	OrderStatusDraft              OrderStatus = 0
+	OrderStatusSubmitted          OrderStatus = 1
+	OrderStatusApproved           OrderStatus = 2
+	OrderStatusAllocated          OrderStatus = 3
+	OrderStatusPartiallyAllocated OrderStatus = 4
+	OrderStatusPicking            OrderStatus = 5
+	OrderStatusPacking            OrderStatus = 6
+	OrderStatusShipped            OrderStatus = 7
+	OrderStatusPartiallyShipped   OrderStatus = 8
+	OrderStatusCompleted          OrderStatus = 9
+	OrderStatusCancelled          OrderStatus = 10
+	OrderStatusOnHold             OrderStatus = 11
+	OrderStatusReturned           OrderStatus = 12
+
+	// Backward-compatible aliases used by existing code paths.
+	OrderStatusConfirmed = OrderStatusApproved
+	OrderStatusPacked    = OrderStatusPacking
+	OrderStatusDelivered = OrderStatusCompleted
+	OrderStatusPartial   = OrderStatusPartiallyAllocated
 )
 
 // ---- Order Type --------------------------------------------------------
@@ -36,12 +44,16 @@ type POStatus int16
 
 const (
 	POStatusDraft     POStatus = 0
-	POStatusConfirmed POStatus = 1
-	POStatusPartial   POStatus = 2
-	POStatusReceiving POStatus = 2
-	POStatusReceived  POStatus = 3
-	POStatusFulfilled POStatus = 3
-	POStatusCancelled POStatus = 4
+	POStatusSubmitted POStatus = 1
+	POStatusApproved  POStatus = 2
+	POStatusPartial   POStatus = 3
+	POStatusReceiving POStatus = 3
+	POStatusReceived  POStatus = 4
+	POStatusFulfilled POStatus = 4
+	POStatusCancelled POStatus = 5
+
+	// Backward-compatible alias used by the existing confirm endpoint.
+	POStatusConfirmed = POStatusApproved
 )
 
 // ---- Line Status -------------------------------------------------------
@@ -49,12 +61,30 @@ const (
 type LineStatus int16
 
 const (
-	LineStatusPending   LineStatus = 0
-	LineStatusAllocated LineStatus = 1
-	LineStatusPicked    LineStatus = 2
-	LineStatusShipped   LineStatus = 3
-	LineStatusCancelled LineStatus = 4
-	LineStatusBackorder LineStatus = 5
+	LineStatusOpen               LineStatus = 0
+	LineStatusAllocated          LineStatus = 1
+	LineStatusPartiallyAllocated LineStatus = 2
+	LineStatusBackordered        LineStatus = 3
+	LineStatusPicked             LineStatus = 4
+	LineStatusPacked             LineStatus = 5
+	LineStatusShipped            LineStatus = 6
+	LineStatusClosed             LineStatus = 7
+	LineStatusCancelled          LineStatus = 8
+
+	// Backward-compatible aliases used by existing code paths.
+	LineStatusPending   = LineStatusOpen
+	LineStatusBackorder = LineStatusBackordered
+)
+
+// ---- Approval Status ---------------------------------------------------
+
+type ApprovalStatus int16
+
+const (
+	ApprovalStatusNotRequired ApprovalStatus = 0
+	ApprovalStatusPending     ApprovalStatus = 1
+	ApprovalStatusApproved    ApprovalStatus = 2
+	ApprovalStatusRejected    ApprovalStatus = 3
 )
 
 // ---- Allocation Status -------------------------------------------------

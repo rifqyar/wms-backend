@@ -719,7 +719,53 @@ func seedPermissions(db *gorm.DB) (map[string]*iam_domain.Permission, error) {
 			result[code] = &p
 		}
 	}
+
+	for _, def := range enterprisePermissionDefs() {
+		perm := iam_domain.Permission{
+			PermissionCode: def.code,
+			PermissionName: def.name,
+			ModuleName:     def.module,
+		}
+		if err := db.Omit("ID").Where("permission_code = ?", def.code).
+			Assign(iam_domain.Permission{PermissionName: def.name, ModuleName: def.module}).
+			FirstOrCreate(&perm).Error; err != nil {
+			return nil, err
+		}
+		p := perm
+		result[def.code] = &p
+	}
+
 	return result, nil
+}
+
+type enterprisePermissionDef struct {
+	code   string
+	name   string
+	module string
+}
+
+func enterprisePermissionDefs() []enterprisePermissionDef {
+	return []enterprisePermissionDef{
+		{string(rbac.PermissionSalesOrderView), "Lihat Sales Order", rbac.ScopeSalesOrder},
+		{string(rbac.PermissionSalesOrderCreate), "Buat Sales Order", rbac.ScopeSalesOrder},
+		{string(rbac.PermissionSalesOrderUpdate), "Ubah Sales Order", rbac.ScopeSalesOrder},
+		{string(rbac.PermissionSalesOrderApprove), "Setujui Sales Order", rbac.ScopeSalesOrder},
+		{string(rbac.PermissionSalesOrderAllocate), "Alokasi Sales Order", rbac.ScopeSalesOrder},
+		{string(rbac.PermissionSalesOrderCancel), "Batalkan Sales Order", rbac.ScopeSalesOrder},
+		{string(rbac.PermissionPurchaseOrderView), "Lihat Purchase Order", rbac.ScopePurchaseOrder},
+		{string(rbac.PermissionPurchaseOrderCreate), "Buat Purchase Order", rbac.ScopePurchaseOrder},
+		{string(rbac.PermissionPurchaseOrderUpdate), "Ubah Purchase Order", rbac.ScopePurchaseOrder},
+		{string(rbac.PermissionPurchaseOrderApprove), "Setujui Purchase Order", rbac.ScopePurchaseOrder},
+		{string(rbac.PermissionPurchaseOrderCancel), "Batalkan Purchase Order", rbac.ScopePurchaseOrder},
+		{string(rbac.PermissionReturnView), "Lihat Return", rbac.ScopeReturn},
+		{string(rbac.PermissionReturnCreate), "Buat Return", rbac.ScopeReturn},
+		{string(rbac.PermissionReturnUpdate), "Ubah Return", rbac.ScopeReturn},
+		{string(rbac.PermissionReturnApprove), "Setujui Return", rbac.ScopeReturn},
+		{string(rbac.PermissionAllocationView), "Lihat Alokasi", rbac.ScopeAllocation},
+		{string(rbac.PermissionAllocationExecute), "Proses Alokasi", rbac.ScopeAllocation},
+		{string(rbac.PermissionApprovalView), "Lihat Approval", rbac.ScopeApproval},
+		{string(rbac.PermissionApprovalExecute), "Proses Approval", rbac.ScopeApproval},
+	}
 }
 
 func actionName(action string) string {
@@ -758,6 +804,30 @@ func moduleName(module string) string {
 }
 
 func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain.Permission) error {
+	tenantAdminPerms := allPermissionCodes(permissions)
+	salesAdminPerms := append(
+		permissionSet([]string{rbac.ModuleOMS, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}),
+		salesOrderPermissionSet()...,
+	)
+	salesAdminPerms = append(salesAdminPerms, returnPermissionSet()...)
+	salesAdminPerms = append(salesAdminPerms, allocationPermissionSet()...)
+	salesAdminPerms = append(salesAdminPerms, approvalPermissionSet()...)
+
+	purchasingAdminPerms := append(
+		permissionSet([]string{rbac.ModuleOMS, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionApprove}),
+		purchaseOrderPermissionSet()...,
+	)
+	purchasingAdminPerms = append(purchasingAdminPerms, []string{
+		string(rbac.PermissionSalesOrderView),
+		string(rbac.PermissionApprovalView),
+		string(rbac.PermissionApprovalExecute),
+	}...)
+
+	warehouseManagerPerms := append(
+		permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}),
+		warehouseOmsPermissionSet()...,
+	)
+
 	roleDefs := []struct {
 		code   string
 		name   string
@@ -765,11 +835,14 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		perms  []string
 	}{
 		{"SUPER_ADMIN", "Super Admin", true, allPermissionCodes(permissions)},
-		{"ADMIN_TENANT", "Admin Tenant", true, permissionSet([]string{rbac.ModuleIAM, rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute})},
-		{"MANAGER_TENANT", "Manager Tenant", true, permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute})},
-		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), string(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)))},
-		{"MANAGER_WAREHOUSE", "Manager / SPV Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), string(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)))},
-		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionExecute}), string(rbac.Of(rbac.ModuleOMS, rbac.ActionRead)))},
+		{"ADMIN_TENANT", "Admin Tenant", true, tenantAdminPerms},
+		{"SALES_ADMIN", "Sales Admin", true, salesAdminPerms},
+		{"PURCHASING_ADMIN", "Purchasing Admin", true, purchasingAdminPerms},
+		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
+		{"MANAGER_TENANT", "Manager Tenant", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...)},
+		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), warehouseOmsPermissionSet()...)},
+		{"MANAGER_WAREHOUSE", "Manager / SPV Gudang", true, warehouseManagerPerms},
+		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionExecute}), enterpriseReadOnlyPermissionSet()...)},
 	}
 
 	for tenantCode, tenant := range data.Tenants {
@@ -827,6 +900,81 @@ func permissionSet(modules, actions []string) []string {
 		}
 	}
 	return codes
+}
+
+func salesOrderPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionSalesOrderView),
+		string(rbac.PermissionSalesOrderCreate),
+		string(rbac.PermissionSalesOrderUpdate),
+		string(rbac.PermissionSalesOrderApprove),
+		string(rbac.PermissionSalesOrderAllocate),
+		string(rbac.PermissionSalesOrderCancel),
+	}
+}
+
+func purchaseOrderPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionPurchaseOrderView),
+		string(rbac.PermissionPurchaseOrderCreate),
+		string(rbac.PermissionPurchaseOrderUpdate),
+		string(rbac.PermissionPurchaseOrderApprove),
+		string(rbac.PermissionPurchaseOrderCancel),
+	}
+}
+
+func returnPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionReturnView),
+		string(rbac.PermissionReturnCreate),
+		string(rbac.PermissionReturnUpdate),
+		string(rbac.PermissionReturnApprove),
+	}
+}
+
+func allocationPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionAllocationView),
+		string(rbac.PermissionAllocationExecute),
+		string(rbac.PermissionSalesOrderAllocate),
+	}
+}
+
+func approvalPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionApprovalView),
+		string(rbac.PermissionApprovalExecute),
+	}
+}
+
+func enterpriseReadOnlyPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionSalesOrderView),
+		string(rbac.PermissionPurchaseOrderView),
+		string(rbac.PermissionReturnView),
+		string(rbac.PermissionAllocationView),
+	}
+}
+
+func enterpriseReadAndApprovalPermissionSet() []string {
+	perms := enterpriseReadOnlyPermissionSet()
+	perms = append(perms,
+		string(rbac.PermissionSalesOrderApprove),
+		string(rbac.PermissionPurchaseOrderApprove),
+		string(rbac.PermissionReturnApprove),
+		string(rbac.PermissionApprovalView),
+		string(rbac.PermissionApprovalExecute),
+	)
+	return perms
+}
+
+func warehouseOmsPermissionSet() []string {
+	perms := enterpriseReadOnlyPermissionSet()
+	perms = append(perms,
+		string(rbac.PermissionAllocationExecute),
+		string(rbac.PermissionSalesOrderAllocate),
+	)
+	return perms
 }
 
 func seedUsers(db *gorm.DB, data *seededData) error {

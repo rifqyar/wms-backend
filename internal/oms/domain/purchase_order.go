@@ -9,18 +9,34 @@ import (
 // PurchaseOrder represents an inbound purchase order from a supplier.
 // Table: oms.oms_purchase_orders
 type PurchaseOrder struct {
-	ID                  uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID            uuid.UUID  `gorm:"type:uuid;not null"`
-	PONo                string     `gorm:"type:varchar(50);not null"`
-	SupplierID          uuid.UUID  `gorm:"type:uuid;not null"`
-	POStatus            POStatus   `gorm:"type:smallint;not null;default:0"`
-	OrderDate           time.Time  `gorm:"type:timestamptz;not null"`
-	ExpectedArrivalDate *time.Time `gorm:"type:timestamptz"`
-	DeliveryAddress     []byte     `gorm:"type:jsonb"`
-	BillingAddress      []byte     `gorm:"type:jsonb"`
-	ExtensionData       []byte     `gorm:"type:jsonb"`
-	CreatedBy           *uuid.UUID `gorm:"type:uuid"`
-	CreatedAt           time.Time  `gorm:"type:timestamptz;default:now()"`
+	ID                  uuid.UUID      `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID            uuid.UUID      `gorm:"type:uuid;not null"`
+	WarehouseID         *uuid.UUID     `gorm:"type:uuid"`
+	PONo                string         `gorm:"type:varchar(50);not null"`
+	SupplierID          uuid.UUID      `gorm:"type:uuid;not null"`
+	SupplierCode        string         `gorm:"type:varchar(50)"`
+	POStatus            POStatus       `gorm:"type:smallint;not null;default:0"`
+	OrderDate           time.Time      `gorm:"type:timestamptz;not null"`
+	ExpectedArrivalDate *time.Time     `gorm:"type:timestamptz"`
+	DeliveryAddress     []byte         `gorm:"type:jsonb"`
+	BillingAddress      []byte         `gorm:"type:jsonb"`
+	SourceDocumentType  string         `gorm:"type:varchar(30)"`
+	SourceDocumentID    *uuid.UUID     `gorm:"type:uuid"`
+	SourceDocumentNo    string         `gorm:"type:varchar(50)"`
+	LinkedSalesOrderID  *uuid.UUID     `gorm:"type:uuid"`
+	Intercompany        bool           `gorm:"not null;default:false"`
+	BuyingTenantID      *uuid.UUID     `gorm:"type:uuid"`
+	SellingTenantID     *uuid.UUID     `gorm:"type:uuid"`
+	ApprovalStatus      ApprovalStatus `gorm:"type:smallint;not null;default:0"`
+	SubmittedAt         *time.Time     `gorm:"type:timestamptz"`
+	ApprovedAt          *time.Time     `gorm:"type:timestamptz"`
+	ApprovedBy          *uuid.UUID     `gorm:"type:uuid"`
+	CancelledAt         *time.Time     `gorm:"type:timestamptz"`
+	CancelledBy         *uuid.UUID     `gorm:"type:uuid"`
+	CancelReason        string         `gorm:"type:text"`
+	ExtensionData       []byte         `gorm:"type:jsonb"`
+	CreatedBy           *uuid.UUID     `gorm:"type:uuid"`
+	CreatedAt           time.Time      `gorm:"type:timestamptz;default:now()"`
 
 	Details []PurchaseOrderDetail `gorm:"foreignKey:PurchaseOrderID"`
 }

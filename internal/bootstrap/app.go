@@ -193,10 +193,14 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// ---- OMS Module ----------------------------------------------------
 
 	orderRepo := omsRepo.NewOrderRepository(dbManager.Core())
+	omsLookupRepo := omsRepo.NewMasterLookupRepository(dbManager.Core())
 	demandRepo := omsRepo.NewDemandRepository(dbManager.Core())
 	getOrdersUC := omsUC.NewGetOrdersUseCase(orderRepo)
 	getOrderByIDUC := omsUC.NewGetOrderByIDUseCase(orderRepo)
-	createOrderUC := omsUC.NewCreateSalesOrderUseCase(coreTxManager, orderRepo, log)
+	createOrderUC := omsUC.NewCreateSalesOrderUseCase(coreTxManager, orderRepo, omsLookupRepo, log)
+	updateOrderUC := omsUC.NewUpdateSalesOrderUseCase(coreTxManager, orderRepo, omsLookupRepo, log)
+	orderWorkflowUC := omsUC.NewSalesOrderWorkflowUseCase(coreTxManager, orderRepo, log)
+	allocateOrderUC := omsUC.NewAllocateSalesOrderUseCase(coreTxManager, orderRepo, omsLookupRepo, log)
 	getPurchaseOrdersUC := omsUC.NewGetPurchaseOrdersUseCase(orderRepo)
 	getPurchaseOrderByIDUC := omsUC.NewGetPurchaseOrderByIDUseCase(orderRepo)
 	createPurchaseOrderUC := omsUC.NewCreatePurchaseOrderUseCase(coreTxManager, orderRepo, log)
@@ -210,6 +214,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		getOrdersUC,
 		getOrderByIDUC,
 		createOrderUC,
+		updateOrderUC,
+		orderWorkflowUC,
+		allocateOrderUC,
 		getPurchaseOrdersUC,
 		getPurchaseOrderByIDUC,
 		createPurchaseOrderUC,

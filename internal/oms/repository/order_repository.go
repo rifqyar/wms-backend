@@ -4,12 +4,15 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
+	wmsDomain "github.com/rifqyar/wms-backend/internal/wms/domain"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
@@ -20,6 +23,13 @@ type OrderRepository interface {
 	FindByOrderNumber(ctx context.Context, tenantID uuid.UUID, orderNumber string) (*domain.SalesOrder, error)
 	List(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.OrderStatus) ([]*domain.SalesOrder, int64, error)
 	Update(ctx context.Context, order *domain.SalesOrder) error
+	ReplaceSalesOrderDetails(ctx context.Context, tenantID, orderID uuid.UUID, details []domain.SalesOrderDetail) error
+	SaveStatusHistory(ctx context.Context, history *domain.OrderStatusHistory) error
+	GetSoftAvailableQty(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (float64, error)
+	SaveAllocations(ctx context.Context, allocations []domain.Allocation) error
+	UpdateSalesOrderDetailAllocation(ctx context.Context, detail *domain.SalesOrderDetail) error
+	UpdateSalesOrderStatus(ctx context.Context, tenantID, orderID uuid.UUID, status domain.OrderStatus) error
+	CreateOutboundFromSalesOrder(ctx context.Context, outbound *wmsDomain.OutboundHeader) error
 	SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error
 	FindPurchaseOrderByID(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.PurchaseOrder, error)
 	UpdatePurchaseOrderStatus(ctx context.Context, tenantID, orderID uuid.UUID, status domain.POStatus) error
@@ -106,6 +116,89 @@ func (r *orderRepository) Update(ctx context.Context, order *domain.SalesOrder) 
 	return r.db(ctx).WithContext(ctx).
 		Where("tenant_id = ? AND id = ?", order.TenantID, order.ID).
 		Save(order).Error
+}
+
+func (r *orderRepository) ReplaceSalesOrderDetails(ctx context.Context, tenantID, orderID uuid.UUID, details []domain.SalesOrderDetail) error {
+	db := r.db(ctx).WithContext(ctx)
+	if err := db.Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
+		Delete(&domain.SalesOrderDetail{}).Error; err != nil {
+		return err
+	}
+	if len(details) == 0 {
+		return nil
+	}
+	return db.Create(&details).Error
+}
+
+func (r *orderRepository) SaveStatusHistory(ctx context.Context, history *domain.OrderStatusHistory) error {
+	return r.db(ctx).WithContext(ctx).Create(history).Error
+}
+
+func (r *orderRepository) GetSoftAvailableQty(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (float64, error) {
+	tx := r.db(ctx).WithContext(ctx)
+
+	var availability struct {
+		AllocatableQty float64
+	}
+	err := tx.Table("projection.availability_read_model").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("allocatable_qty").
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID).
+		Scan(&availability).Error
+	if err != nil {
+		return 0, fmt.Errorf("lock availability: %w", err)
+	}
+
+	var softAllocated float64
+	if err := tx.Model(&domain.Allocation{}).
+		Select("COALESCE(SUM(allocated_qty), 0)").
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID).
+		Where("allocation_status IN ?", []domain.AllocationStatus{domain.AllocationStatusPending, domain.AllocationStatusAllocated}).
+		Scan(&softAllocated).Error; err != nil {
+		return 0, err
+	}
+
+	qty := availability.AllocatableQty - softAllocated
+	if qty < 0 {
+		return 0, nil
+	}
+	return qty, nil
+}
+
+func (r *orderRepository) SaveAllocations(ctx context.Context, allocations []domain.Allocation) error {
+	if len(allocations) == 0 {
+		return nil
+	}
+	return r.db(ctx).WithContext(ctx).Create(&allocations).Error
+}
+
+func (r *orderRepository) UpdateSalesOrderDetailAllocation(ctx context.Context, detail *domain.SalesOrderDetail) error {
+	return r.db(ctx).WithContext(ctx).
+		Model(&domain.SalesOrderDetail{}).
+		Where("tenant_id = ? AND id = ?", detail.TenantID, detail.ID).
+		Updates(map[string]any{
+			"allocated_qty": detail.AllocatedQty,
+			"backorder_qty": detail.BackorderQty,
+			"line_status":   detail.LineStatus,
+		}).Error
+}
+
+func (r *orderRepository) UpdateSalesOrderStatus(ctx context.Context, tenantID, orderID uuid.UUID, status domain.OrderStatus) error {
+	res := r.db(ctx).WithContext(ctx).
+		Model(&domain.SalesOrder{}).
+		Where("tenant_id = ? AND id = ?", tenantID, orderID).
+		Update("order_status", status)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return apperr.ErrNotFound("sales order")
+	}
+	return nil
+}
+
+func (r *orderRepository) CreateOutboundFromSalesOrder(ctx context.Context, outbound *wmsDomain.OutboundHeader) error {
+	return r.db(ctx).WithContext(ctx).Create(outbound).Error
 }
 
 func (r *orderRepository) SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error {

@@ -10,23 +10,39 @@ import (
 // SalesOrder is the OMS aggregate root for outbound sales orders.
 // Table: oms.oms_sales_orders
 type SalesOrder struct {
-	ID                uuid.UUID     `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID          uuid.UUID     `gorm:"type:uuid;not null"`
-	OrderNo           string        `gorm:"type:varchar(50);not null"`
-	CustomerID        uuid.UUID     `gorm:"type:uuid;not null"`
-	OrderStatus       OrderStatus   `gorm:"type:smallint;not null;default:0"`
-	OrderDate         time.Time     `gorm:"type:timestamptz;not null"`
-	RequestedShipDate *time.Time    `gorm:"type:timestamptz"`
-	PriorityLevel     PriorityLevel `gorm:"type:smallint;default:1"`
-	ExtensionData     []byte        `gorm:"type:jsonb"`
-	DeliveryAddress   []byte        `gorm:"type:jsonb"`
-	BillingAddress    []byte        `gorm:"type:jsonb"`
-	InvoiceStatus     InvoiceStatus `gorm:"type:smallint;default:0"`
-	PaymentStatus     PaymentStatus `gorm:"type:smallint;default:0"`
-	SLADeadline       *time.Time    `gorm:"type:timestamptz"`
-	OrderType         *OrderType    `gorm:"type:smallint"`
-	CreatedBy         *uuid.UUID    `gorm:"type:uuid"`
-	CreatedAt         time.Time     `gorm:"type:timestamptz;default:now()"`
+	ID                    uuid.UUID      `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID              uuid.UUID      `gorm:"type:uuid;not null"`
+	WarehouseID           *uuid.UUID     `gorm:"type:uuid"`
+	OrderNo               string         `gorm:"type:varchar(50);not null"`
+	CustomerID            uuid.UUID      `gorm:"type:uuid;not null"`
+	CustomerCode          string         `gorm:"type:varchar(50)"`
+	OrderStatus           OrderStatus    `gorm:"type:smallint;not null;default:0"`
+	OrderDate             time.Time      `gorm:"type:timestamptz;not null"`
+	RequestedShipDate     *time.Time     `gorm:"type:timestamptz"`
+	PriorityLevel         PriorityLevel  `gorm:"type:smallint;default:1"`
+	ExtensionData         []byte         `gorm:"type:jsonb"`
+	DeliveryAddress       []byte         `gorm:"type:jsonb"`
+	BillingAddress        []byte         `gorm:"type:jsonb"`
+	InvoiceStatus         InvoiceStatus  `gorm:"type:smallint;default:0"`
+	PaymentStatus         PaymentStatus  `gorm:"type:smallint;default:0"`
+	SLADeadline           *time.Time     `gorm:"type:timestamptz"`
+	OrderType             *OrderType     `gorm:"type:smallint"`
+	SourceDocumentType    string         `gorm:"type:varchar(30)"`
+	SourceDocumentID      *uuid.UUID     `gorm:"type:uuid"`
+	SourceDocumentNo      string         `gorm:"type:varchar(50)"`
+	LinkedPurchaseOrderID *uuid.UUID     `gorm:"type:uuid"`
+	Intercompany          bool           `gorm:"not null;default:false"`
+	BuyingTenantID        *uuid.UUID     `gorm:"type:uuid"`
+	SellingTenantID       *uuid.UUID     `gorm:"type:uuid"`
+	ApprovalStatus        ApprovalStatus `gorm:"type:smallint;not null;default:0"`
+	SubmittedAt           *time.Time     `gorm:"type:timestamptz"`
+	ApprovedAt            *time.Time     `gorm:"type:timestamptz"`
+	ApprovedBy            *uuid.UUID     `gorm:"type:uuid"`
+	CancelledAt           *time.Time     `gorm:"type:timestamptz"`
+	CancelledBy           *uuid.UUID     `gorm:"type:uuid"`
+	CancelReason          string         `gorm:"type:text"`
+	CreatedBy             *uuid.UUID     `gorm:"type:uuid"`
+	CreatedAt             time.Time      `gorm:"type:timestamptz;default:now()"`
 
 	// Associations
 	Details []SalesOrderDetail `gorm:"foreignKey:SalesOrderID"`
@@ -36,12 +52,15 @@ func (SalesOrder) TableName() string { return "oms.oms_sales_orders" }
 
 // CanAllocate returns true if the order is in a state where stock can be allocated.
 func (o *SalesOrder) CanAllocate() bool {
-	return o.OrderStatus == OrderStatusConfirmed
+	return o.OrderStatus == OrderStatusApproved
 }
 
 // CanCancel returns true if the order can be cancelled.
 func (o *SalesOrder) CanCancel() bool {
-	return o.OrderStatus == OrderStatusDraft || o.OrderStatus == OrderStatusConfirmed
+	return o.OrderStatus == OrderStatusDraft ||
+		o.OrderStatus == OrderStatusSubmitted ||
+		o.OrderStatus == OrderStatusApproved ||
+		o.OrderStatus == OrderStatusPartiallyAllocated
 }
 
 // SalesOrderDetail represents a single line item within a sales order.

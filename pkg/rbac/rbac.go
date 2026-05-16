@@ -10,27 +10,71 @@ type Permission string
 
 // Action constants.
 const (
-	ActionRead   = "read"
-	ActionCreate = "create"
-	ActionUpdate = "update"
-	ActionDelete = "delete"
+	ActionRead    = "read"
+	ActionCreate  = "create"
+	ActionUpdate  = "update"
+	ActionDelete  = "delete"
 	ActionApprove = "approve"
 	ActionExecute = "execute"
 )
 
+// Enterprise action aliases used by document-scoped permissions.
+const (
+	ActionView     = "view"
+	ActionAllocate = "allocate"
+	ActionCancel   = "cancel"
+)
+
 // Module constants.
 const (
-	ModuleInventory  = "inventory"
-	ModuleOMS        = "oms"
-	ModuleWMS        = "wms"
-	ModuleIAM        = "iam"
-	ModuleForms      = "forms"
-	ModuleWorkflow   = "workflow"
-	ModuleRules      = "rules"
-	ModuleTask       = "task"
-	ModulePlatform   = "platform"
-	ModuleAuditLog   = "auditlog"
-	ModuleReports    = "reports"
+	ModuleInventory = "inventory"
+	ModuleOMS       = "oms"
+	ModuleWMS       = "wms"
+	ModuleIAM       = "iam"
+	ModuleForms     = "forms"
+	ModuleWorkflow  = "workflow"
+	ModuleRules     = "rules"
+	ModuleTask      = "task"
+	ModulePlatform  = "platform"
+	ModuleAuditLog  = "auditlog"
+	ModuleReports   = "reports"
+)
+
+// Enterprise document scopes.
+const (
+	ScopeSalesOrder    = "sales_order"
+	ScopePurchaseOrder = "purchase_order"
+	ScopeReturn        = "return"
+	ScopeAllocation    = "allocation"
+	ScopeApproval      = "approval"
+)
+
+// Enterprise OMS/WMS permissions. These are intentionally document-scoped so
+// approvals, allocation, returns, sales, and purchasing can be separated.
+const (
+	PermissionSalesOrderView     Permission = "sales_order.view"
+	PermissionSalesOrderCreate   Permission = "sales_order.create"
+	PermissionSalesOrderUpdate   Permission = "sales_order.update"
+	PermissionSalesOrderApprove  Permission = "sales_order.approve"
+	PermissionSalesOrderAllocate Permission = "sales_order.allocate"
+	PermissionSalesOrderCancel   Permission = "sales_order.cancel"
+
+	PermissionPurchaseOrderView    Permission = "purchase_order.view"
+	PermissionPurchaseOrderCreate  Permission = "purchase_order.create"
+	PermissionPurchaseOrderUpdate  Permission = "purchase_order.update"
+	PermissionPurchaseOrderApprove Permission = "purchase_order.approve"
+	PermissionPurchaseOrderCancel  Permission = "purchase_order.cancel"
+
+	PermissionReturnView    Permission = "return.view"
+	PermissionReturnCreate  Permission = "return.create"
+	PermissionReturnUpdate  Permission = "return.update"
+	PermissionReturnApprove Permission = "return.approve"
+
+	PermissionAllocationView    Permission = "allocation.view"
+	PermissionAllocationExecute Permission = "allocation.execute"
+
+	PermissionApprovalView    Permission = "approval.view"
+	PermissionApprovalExecute Permission = "approval.execute"
 )
 
 // Of constructs a Permission string from module and action.
@@ -52,6 +96,16 @@ type Principal struct {
 // HasPermission checks if the principal holds the specified permission.
 // Supports wildcard: "inventory:*" grants all inventory actions.
 func (p *Principal) HasPermission(perm Permission) bool {
+	target := string(perm)
+	for _, granted := range p.Permissions {
+		if granted == "*" || granted == target {
+			return true
+		}
+		if strings.HasSuffix(granted, ".*") && strings.HasPrefix(target, strings.TrimSuffix(granted, ".*")+".") {
+			return true
+		}
+	}
+
 	parts := strings.SplitN(string(perm), ":", 2)
 	if len(parts) != 2 {
 		return false

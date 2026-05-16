@@ -58,17 +58,18 @@ func (Product) TableName() string { return "master.ms_products" }
 // Customer represents a customer master record.
 // Table: master.ms_customers
 type Customer struct {
-	ID            uuid.UUID    `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID      uuid.UUID    `gorm:"type:uuid;not null"`
-	CustomerCode  string       `gorm:"type:varchar(50);not null"`
-	CustomerName  string       `gorm:"type:varchar(100);not null"`
-	Address       string       `gorm:"type:text"`
-	Phone         string       `gorm:"type:varchar(30)"`
-	Email         string       `gorm:"type:varchar(100)"`
-	CustomerType  CustomerType `gorm:"type:smallint;default:1"`
-	ExtensionData []byte       `gorm:"type:jsonb"`
-	IsActive      bool         `gorm:"default:true"`
-	CreatedAt     time.Time    `gorm:"type:timestamptz;default:now()"`
+	ID               uuid.UUID    `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID         uuid.UUID    `gorm:"type:uuid;not null"`
+	CustomerCode     string       `gorm:"type:varchar(50);not null"`
+	CustomerName     string       `gorm:"type:varchar(100);not null"`
+	Address          string       `gorm:"type:text"`
+	Phone            string       `gorm:"type:varchar(30)"`
+	Email            string       `gorm:"type:varchar(100)"`
+	CustomerType     CustomerType `gorm:"type:smallint;default:1"`
+	InternalTenantID *uuid.UUID   `gorm:"type:uuid"`
+	ExtensionData    []byte       `gorm:"type:jsonb"`
+	IsActive         bool         `gorm:"default:true"`
+	CreatedAt        time.Time    `gorm:"type:timestamptz;default:now()"`
 }
 
 func (Customer) TableName() string { return "master.ms_customers" }
@@ -76,16 +77,17 @@ func (Customer) TableName() string { return "master.ms_customers" }
 // Supplier represents a supplier/vendor master record.
 // Table: master.ms_suppliers
 type Supplier struct {
-	ID            uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID      uuid.UUID `gorm:"type:uuid;not null"`
-	SupplierCode  string    `gorm:"type:varchar(50);not null"`
-	SupplierName  string    `gorm:"type:varchar(100);not null"`
-	Address       string    `gorm:"type:text"`
-	Phone         string    `gorm:"type:varchar(30)"`
-	Email         string    `gorm:"type:varchar(100)"`
-	ExtensionData []byte    `gorm:"type:jsonb"`
-	IsActive      bool      `gorm:"default:true"`
-	CreatedAt     time.Time `gorm:"type:timestamptz;default:now()"`
+	ID               uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID         uuid.UUID  `gorm:"type:uuid;not null"`
+	SupplierCode     string     `gorm:"type:varchar(50);not null"`
+	SupplierName     string     `gorm:"type:varchar(100);not null"`
+	Address          string     `gorm:"type:text"`
+	Phone            string     `gorm:"type:varchar(30)"`
+	Email            string     `gorm:"type:varchar(100)"`
+	InternalTenantID *uuid.UUID `gorm:"type:uuid"`
+	ExtensionData    []byte     `gorm:"type:jsonb"`
+	IsActive         bool       `gorm:"default:true"`
+	CreatedAt        time.Time  `gorm:"type:timestamptz;default:now()"`
 }
 
 func (Supplier) TableName() string { return "master.ms_suppliers" }
