@@ -42,3 +42,8 @@ type TenantRepository interface {
 type WarehouseRepository interface {
 	FindByTenant(ctx context.Context, tenantID uuid.UUID) ([]*shared_domain.Warehouse, error)
 }
+
+// WarehouseAccessRepository defines the contract for user warehouse assignments.
+type WarehouseAccessRepository interface {
+	FindWarehouseIDsByUserTenant(ctx context.Context, userID, tenantID uuid.UUID) ([]string, error)
+}

@@ -17,23 +17,24 @@ import (
 
 // LoginInput is the input DTO for the login use case.
 type LoginInput struct {
-	Email    string
-	Password string
+	Email     string
+	Password  string
 	IPAddress string
 	UserAgent string
 }
 
 // LoginOutput is the result of a successful login.
 type LoginOutput struct {
-	User         *domain.User
-	TokenPair    *jwtutil.TokenPair
-	SessionID    uuid.UUID
+	User      *domain.User
+	TokenPair *jwtutil.TokenPair
+	SessionID uuid.UUID
 }
 
 // LoginUseCase handles the user authentication flow.
 type LoginUseCase struct {
 	userRepo    repository.UserRepository
 	credRepo    repository.CredentialRepository
+	accessRepo  repository.WarehouseAccessRepository
 	sessionRepo repository.SessionRepository
 	jwtManager  *jwtutil.Manager
 	log         *zap.Logger
@@ -43,6 +44,7 @@ type LoginUseCase struct {
 func NewLoginUseCase(
 	userRepo repository.UserRepository,
 	credRepo repository.CredentialRepository,
+	accessRepo repository.WarehouseAccessRepository,
 	sessionRepo repository.SessionRepository,
 	jwtManager *jwtutil.Manager,
 	log *zap.Logger,
@@ -51,6 +53,7 @@ func NewLoginUseCase(
 	return &LoginUseCase{
 		userRepo:    userRepo,
 		credRepo:    credRepo,
+		accessRepo:  accessRepo,
 		sessionRepo: sessionRepo,
 		jwtManager:  jwtManager,
 		log:         log,
@@ -98,7 +101,10 @@ func (uc *LoginUseCase) Execute(ctx context.Context, input LoginInput) (*LoginOu
 		roles = append(roles, r.RoleCode)
 	}
 	permissions := user.CollectPermissions()
-	warehouseIDs := []string{"*"} // TODO: link with organization access
+	warehouseIDs, err := uc.resolveWarehouseIDs(ctx, user, roles)
+	if err != nil {
+		return nil, apperr.ErrInternal("warehouse access resolution failed").WithCause(err)
+	}
 
 	// 5. Mint tokens
 	sessionID := uuid.New()
@@ -132,4 +138,22 @@ func (uc *LoginUseCase) Execute(ctx context.Context, input LoginInput) (*LoginOu
 		TokenPair: tokenPair,
 		SessionID: sessionID,
 	}, nil
+}
+
+func (uc *LoginUseCase) resolveWarehouseIDs(ctx context.Context, user *domain.User, roles []string) ([]string, error) {
+	if user.IsSuperAdmin || hasTenantScopedRole(roles) {
+		return []string{"*"}, nil
+	}
+
+	return uc.accessRepo.FindWarehouseIDsByUserTenant(ctx, user.ID, user.TenantID)
+}
+
+func hasTenantScopedRole(roles []string) bool {
+	for _, role := range roles {
+		switch role {
+		case "SUPER_ADMIN", "SUPERADMIN", "ADMIN_TENANT", "MANAGER_TENANT":
+			return true
+		}
+	}
+	return false
 }

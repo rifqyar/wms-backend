@@ -89,19 +89,23 @@ func (r *stockRepository) FindAvailableByProduct(
 	strategy domain.InventoryStrategy,
 ) ([]*domain.InventoryBalance, error) {
 	var balances []*domain.InventoryBalance
+	outboundStagingBinID := uuid.NewMD5(uuid.NameSpaceOID, []byte("virtual-outbound-staging-"+warehouseID.String()))
 
 	q := r.db(ctx).WithContext(ctx).
+		Table("inventory.inv_inventory_balance AS ib").
+		Select("ib.*").
 		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND inventory_status = ? AND qty_available > 0",
+		Where("ib.tenant_id = ? AND ib.warehouse_id = ? AND ib.product_id = ? AND ib.inventory_status = ? AND ib.qty_available > 0",
 			tenantID, warehouseID, productID, domain.InventoryStatusAvailable)
+	q = q.Order("CASE WHEN ib.bin_location_id = '" + outboundStagingBinID.String() + "' OR EXISTS (SELECT 1 FROM shared.shared_bin_locations bl WHERE bl.id = ib.bin_location_id AND bl.tenant_id = ib.tenant_id AND bl.warehouse_id = ib.warehouse_id AND (bl.bin_type = 3 OR UPPER(COALESCE(bl.bin_code, '')) LIKE 'STG%')) THEN 0 ELSE 1 END ASC")
 
 	switch strategy {
 	case domain.StrategyFEFO:
-		q = q.Order("expiry_date ASC NULLS LAST, updated_at ASC")
+		q = q.Order("ib.expiry_date ASC NULLS LAST, ib.updated_at ASC")
 	case domain.StrategyLIFO:
-		q = q.Order("updated_at DESC")
+		q = q.Order("ib.updated_at DESC")
 	default: // StrategyFIFO
-		q = q.Order("updated_at ASC")
+		q = q.Order("ib.updated_at ASC")
 	}
 
 	if err := q.Find(&balances).Error; err != nil {
@@ -112,10 +116,14 @@ func (r *stockRepository) FindAvailableByProduct(
 
 func (r *stockRepository) FindAvailableByProductAndWarehouse(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) ([]*domain.InventoryBalance, error) {
 	var balances []*domain.InventoryBalance
+	outboundStagingBinID := uuid.NewMD5(uuid.NameSpaceOID, []byte("virtual-outbound-staging-"+warehouseID.String()))
 	err := r.db(ctx).WithContext(ctx).
-		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND inventory_status = ? AND qty_available > 0",
+		Table("inventory.inv_inventory_balance AS ib").
+		Select("ib.*").
+		Where("ib.tenant_id = ? AND ib.warehouse_id = ? AND ib.product_id = ? AND ib.inventory_status = ? AND ib.qty_available > 0",
 			tenantID, warehouseID, productID, domain.InventoryStatusAvailable).
-		Order("updated_at ASC").
+		Order("CASE WHEN ib.bin_location_id = '" + outboundStagingBinID.String() + "' OR EXISTS (SELECT 1 FROM shared.shared_bin_locations bl WHERE bl.id = ib.bin_location_id AND bl.tenant_id = ib.tenant_id AND bl.warehouse_id = ib.warehouse_id AND (bl.bin_type = 3 OR UPPER(COALESCE(bl.bin_code, '')) LIKE 'STG%')) THEN 0 ELSE 1 END ASC").
+		Order("ib.updated_at ASC").
 		Find(&balances).Error
 	if err != nil {
 		return nil, fmt.Errorf("find available stock: %w", err)
@@ -139,7 +147,7 @@ func (r *stockRepository) UpdateBalance(ctx context.Context, balance *domain.Inv
 		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
 			balance.TenantID, balance.WarehouseID, balance.ProductID, balance.BinLocationID, balance.InventoryStatus, balance.BatchNo, balance.SerialNo).
 		Updates(map[string]interface{}{
-			"qty_on_hand":    balance.QtyOnHand,
+			"qty_on_hand":   balance.QtyOnHand,
 			"qty_allocated": balance.QtyAllocated,
 			"qty_available": balance.QtyAvailable,
 			"updated_at":    balance.UpdatedAt,

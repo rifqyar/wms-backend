@@ -321,6 +321,7 @@ func seedReferenceData() error {
 		{"MASTER", "Data Master", 1},
 		{"WMS", "Manajemen Gudang", 1},
 		{"OMS", "Manajemen Pesanan", 1},
+		{"OUTBOUND", "Operasi Outbound", 1},
 		{"INVENTORY", "Persediaan", 1},
 		{"FORMS", "Form Dinamis", 1},
 	}

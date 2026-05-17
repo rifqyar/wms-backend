@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +27,7 @@ import (
 type AllocationStrategyResolution struct {
 	Strategy         int16
 	AllowPartial     bool
+	ShortageBehavior domain.AllocationShortageBehavior
 	RespectHold      bool
 	RespectExpiry    bool
 	MinShelfLifeDays int
@@ -132,12 +134,25 @@ func allocationStockEligible(balance *inv_domain.InventoryBalance, strategy Allo
 	return balance.QtyAvailable > 0
 }
 
+func outboundStagingVirtualBinID(warehouseID uuid.UUID) uuid.UUID {
+	return uuid.NewMD5(uuid.NameSpaceOID, []byte("virtual-outbound-staging-"+warehouseID.String()))
+}
+
+func prioritizeOutboundStagingBalances(balances []*inv_domain.InventoryBalance, warehouseID uuid.UUID, strategy inv_domain.InventoryStrategy) {
+	stagingVirtualBinID := outboundStagingVirtualBinID(warehouseID)
+	inv_domain.SortByStrategy(balances, strategy)
+	sort.SliceStable(balances, func(i, j int) bool {
+		return balances[i].BinLocationID == stagingVirtualBinID && balances[j].BinLocationID != stagingVirtualBinID
+	})
+}
+
 // ResolveAllocationStrategy determines the allocation strategy using the preference hierarchy:
 // 1. Product-level, 2. Category-level, 3. Tenant-level, 4. System default (FIFO)
 func (uc *BaseAllocationUseCase) resolveStrategy(ctx context.Context, tenantID, warehouseID, categoryID, productID uuid.UUID) AllocationStrategyResolution {
 	defaultStrategy := AllocationStrategyResolution{
 		Strategy:         int16(inv_domain.StrategyFIFO),
 		AllowPartial:     true,
+		ShortageBehavior: domain.AllocShortageBackorder,
 		RespectHold:      true,
 		RespectExpiry:    true,
 		MinShelfLifeDays: 0,
@@ -153,6 +168,7 @@ func (uc *BaseAllocationUseCase) resolveStrategy(ctx context.Context, tenantID, 
 	res := AllocationStrategyResolution{
 		Strategy:         pref.AllocationStrategy,
 		AllowPartial:     pref.AllowPartialAllocation,
+		ShortageBehavior: pref.ShortageBehavior,
 		RespectHold:      pref.RespectHold,
 		RespectExpiry:    pref.RespectExpiry,
 		MinShelfLifeDays: pref.MinShelfLifeDays,
@@ -169,7 +185,38 @@ func (uc *BaseAllocationUseCase) resolveStrategy(ctx context.Context, tenantID, 
 	default:
 		res.Source = "tenant"
 	}
+	if !res.AllowPartial {
+		res.ShortageBehavior = domain.AllocShortageBlock
+	}
+	if res.ShortageBehavior == 0 {
+		res.ShortageBehavior = domain.AllocShortageBackorder
+	}
 	return res
+}
+
+func shortageBehaviorName(b domain.AllocationShortageBehavior) string {
+	switch b {
+	case domain.AllocShortagePartialAllocation:
+		return "partial_allocation"
+	case domain.AllocShortageBackorder:
+		return "backorder"
+	case domain.AllocShortageSplitLine:
+		return "split_line_backorder"
+	case domain.AllocShortageBlock:
+		return "block"
+	default:
+		return "backorder"
+	}
+}
+
+func shortageReason(backorderQty float64, behavior domain.AllocationShortageBehavior) string {
+	if backorderQty <= 0 {
+		return ""
+	}
+	if behavior == domain.AllocShortageBlock {
+		return "insufficient_stock_blocked_by_preference"
+	}
+	return "insufficient_stock"
 }
 
 // ---- Evaluate Allocation (preview only, no reservations created) ----
@@ -188,12 +235,14 @@ type EvaluateAllocationInput struct {
 }
 
 type AllocationLineResult struct {
-	ProductID      uuid.UUID `json:"product_id"`
-	RequestedQty   float64   `json:"requested_qty"`
-	AllocatableQty float64   `json:"allocatable_qty"`
-	BackorderQty   float64   `json:"backorder_qty"`
-	Strategy       string    `json:"strategy"`
-	StrategySource string    `json:"strategy_source"`
+	ProductID        uuid.UUID `json:"product_id"`
+	RequestedQty     float64   `json:"requested_qty"`
+	AllocatableQty   float64   `json:"allocatable_qty"`
+	BackorderQty     float64   `json:"backorder_qty"`
+	Strategy         string    `json:"strategy"`
+	StrategySource   string    `json:"strategy_source"`
+	ShortageBehavior string    `json:"shortage_behavior"`
+	ShortageReason   string    `json:"shortage_reason,omitempty"`
 }
 
 type EvaluateAllocationOutput struct {
@@ -249,12 +298,14 @@ func (uc *EvaluateAllocationUseCase) Execute(ctx context.Context, input Evaluate
 		if err != nil {
 			uc.Log.Warn("failed to query stock for allocation evaluation", zap.Error(err), zap.String("product_id", line.ProductID.String()))
 			output.Lines = append(output.Lines, AllocationLineResult{
-				ProductID:      line.ProductID,
-				RequestedQty:   line.Qty,
-				AllocatableQty: 0,
-				BackorderQty:   line.Qty,
-				Strategy:       strategyName(strategyRes.Strategy),
-				StrategySource: strategyRes.Source,
+				ProductID:        line.ProductID,
+				RequestedQty:     line.Qty,
+				AllocatableQty:   0,
+				BackorderQty:     line.Qty,
+				Strategy:         strategyName(strategyRes.Strategy),
+				StrategySource:   strategyRes.Source,
+				ShortageBehavior: shortageBehaviorName(strategyRes.ShortageBehavior),
+				ShortageReason:   "stock_query_failed",
 			})
 			allAllocatable = false
 			continue
@@ -275,7 +326,7 @@ func (uc *EvaluateAllocationUseCase) Execute(ctx context.Context, input Evaluate
 		}
 		if totalAvailable < line.Qty {
 			backorder = line.Qty - totalAvailable
-			if !strategyRes.AllowPartial {
+			if strategyRes.ShortageBehavior == domain.AllocShortageBlock {
 				allocatable = 0
 				backorder = line.Qty
 			}
@@ -283,12 +334,14 @@ func (uc *EvaluateAllocationUseCase) Execute(ctx context.Context, input Evaluate
 		}
 
 		output.Lines = append(output.Lines, AllocationLineResult{
-			ProductID:      line.ProductID,
-			RequestedQty:   line.Qty,
-			AllocatableQty: allocatable,
-			BackorderQty:   backorder,
-			Strategy:       strategyName(strategyRes.Strategy),
-			StrategySource: strategyRes.Source,
+			ProductID:        line.ProductID,
+			RequestedQty:     line.Qty,
+			AllocatableQty:   allocatable,
+			BackorderQty:     backorder,
+			Strategy:         strategyName(strategyRes.Strategy),
+			StrategySource:   strategyRes.Source,
+			ShortageBehavior: shortageBehaviorName(strategyRes.ShortageBehavior),
+			ShortageReason:   shortageReason(backorder, strategyRes.ShortageBehavior),
 		})
 	}
 
@@ -339,6 +392,7 @@ type AllocateOutput struct {
 	Lines             []AllocateLineResult `json:"lines"`
 	Allocated         bool                 `json:"allocated"`
 	PartialAllocation bool                 `json:"partial_allocation"`
+	ShortageBehavior  string               `json:"shortage_behavior,omitempty"`
 }
 
 type AllocateUseCase struct {
@@ -347,6 +401,50 @@ type AllocateUseCase struct {
 
 func NewAllocateUseCase(base BaseAllocationUseCase) *AllocateUseCase {
 	return &AllocateUseCase{BaseAllocationUseCase: base}
+}
+
+func (uc *AllocateUseCase) preflightBlockedShortages(ctx context.Context, input AllocateInput) error {
+	for _, line := range input.Lines {
+		var categoryID uuid.UUID
+		if line.CategoryID != nil {
+			categoryID = *line.CategoryID
+		}
+		strategyRes := uc.resolveStrategy(ctx, input.TenantID, input.WarehouseID, categoryID, line.ProductID)
+		if strategyRes.ShortageBehavior != domain.AllocShortageBlock {
+			continue
+		}
+		strategy := strategyRes.Strategy
+		if input.Strategy != nil {
+			strategy = *input.Strategy
+		}
+		balances, err := uc.StockRepo.FindAvailableByProduct(ctx, input.TenantID, input.WarehouseID, line.ProductID, inv_domain.InventoryStrategy(strategy))
+		if err != nil {
+			return fmt.Errorf("find available stock for product %s: %w", line.ProductID, err)
+		}
+		prioritizeOutboundStagingBalances(balances, input.WarehouseID, inv_domain.InventoryStrategy(strategy))
+		var eligibleAvailable float64
+		for _, b := range balances {
+			if allocationStockEligible(b, strategyRes) {
+				eligibleAvailable += b.QtyAvailable
+			}
+		}
+		if eligibleAvailable < line.OrderedQty {
+			_ = uc.emitOutboxEvent(ctx, input.TenantID, input.SalesOrderID, "SalesOrder", "InventoryAllocationFailed", map[string]any{
+				"sales_order_id":    input.SalesOrderID.String(),
+				"warehouse_id":      input.WarehouseID.String(),
+				"product_id":        line.ProductID.String(),
+				"requested_qty":     line.OrderedQty,
+				"available_qty":     eligibleAvailable,
+				"shortage_qty":      line.OrderedQty - eligibleAvailable,
+				"shortage_behavior": shortageBehaviorName(strategyRes.ShortageBehavior),
+				"failure_reason":    "insufficient_stock_blocked_by_preference",
+				"strategy":          strategyName(strategy),
+				"strategy_source":   strategyRes.Source,
+			})
+			return apperr.ErrConflict("cannot allocate: insufficient stock and tenant preference blocks allocation")
+		}
+	}
+	return nil
 }
 
 func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*AllocateOutput, error) {
@@ -366,6 +464,10 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 	}
 
 	output := &AllocateOutput{Lines: make([]AllocateLineResult, 0, len(input.Lines))}
+
+	if err := uc.preflightBlockedShortages(ctx, input); err != nil {
+		return nil, err
+	}
 
 	err = uc.Uow.Do(ctx, func(txCtx context.Context) error {
 		now := time.Now().UTC()
@@ -414,8 +516,9 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 				return fmt.Errorf("find available stock for product %s: %w", line.ProductID, err)
 			}
 
-			// Sort balances by strategy
-			inv_domain.SortByStrategy(balances, inv_domain.InventoryStrategy(strategy))
+			// Outbound staging (including cross-docked stock) must always be consumed before deep storage,
+			// then each group follows the selected FEFO/FIFO/LIFO strategy.
+			prioritizeOutboundStagingBalances(balances, input.WarehouseID, inv_domain.InventoryStrategy(strategy))
 
 			var eligibleAvailable float64
 			for _, b := range balances {
@@ -429,35 +532,8 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 			var sourceBinID *uuid.UUID
 			var batchNo string
 
-			if !strategyRes.AllowPartial && eligibleAvailable < line.OrderedQty {
-				backorderQty := line.OrderedQty
-				outboundDetail := &domain.OutboundDetail{
-					ID:                 uuid.New(),
-					TenantID:           input.TenantID,
-					OutboundHeaderID:   outboundHeader.ID,
-					LineNo:             i + 1,
-					ProductID:          line.ProductID,
-					SalesOrderDetailID: line.SalesOrderDetailID,
-					OrderedQty:         line.OrderedQty,
-					PickedQty:          0,
-					ShippedQty:         0,
-					LineStatus:         domain.OutboundLineOpen,
-					AllocationStrategy: &strategy,
-				}
-				if err := uc.OutboundRepo.SaveDetail(txCtx, outboundDetail); err != nil {
-					return fmt.Errorf("save outbound detail: %w", err)
-				}
-				output.Lines = append(output.Lines, AllocateLineResult{
-					ProductID:    line.ProductID,
-					AllocatedQty: 0,
-					BackorderQty: backorderQty,
-					AllocationID: outboundDetail.ID,
-					SourceBinID:  nil,
-					BatchNo:      "",
-				})
-				partialAllocation = true
-				allAllocated = false
-				continue
+			if strategyRes.ShortageBehavior == domain.AllocShortageBlock && eligibleAvailable < line.OrderedQty {
+				return apperr.ErrConflict("cannot allocate: insufficient stock and tenant preference blocks allocation")
 			}
 
 			for _, b := range balances {
@@ -526,9 +602,16 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 			if backorderQty > 0 {
 				partialAllocation = true
 				allAllocated = false
+				if output.ShortageBehavior == "" {
+					output.ShortageBehavior = shortageBehaviorName(strategyRes.ShortageBehavior)
+				}
 			}
 
 			lineNo := i + 1
+			detailOrderedQty := line.OrderedQty
+			if strategyRes.ShortageBehavior == domain.AllocShortageSplitLine && totalAllocated > 0 && backorderQty > 0 {
+				detailOrderedQty = totalAllocated
+			}
 			outboundDetail := &domain.OutboundDetail{
 				ID:                 uuid.New(),
 				TenantID:           input.TenantID,
@@ -536,7 +619,7 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 				LineNo:             lineNo,
 				ProductID:          line.ProductID,
 				SalesOrderDetailID: line.SalesOrderDetailID,
-				OrderedQty:         line.OrderedQty,
+				OrderedQty:         detailOrderedQty,
 				PickedQty:          0,
 				ShippedQty:         0,
 				SourceBinID:        sourceBinID,
@@ -551,9 +634,43 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 			} else {
 				outboundDetail.LineStatus = domain.OutboundLineOpen
 			}
+			if backorderQty > 0 {
+				outboundDetail.ExtensionData, _ = json.Marshal(map[string]any{
+					"shortage_behavior": shortageBehaviorName(strategyRes.ShortageBehavior),
+					"shortage_qty":      backorderQty,
+					"requested_qty":     line.OrderedQty,
+					"allocated_qty":     totalAllocated,
+					"reason":            "insufficient_stock",
+				})
+			}
 
 			if err := uc.OutboundRepo.SaveDetail(txCtx, outboundDetail); err != nil {
 				return fmt.Errorf("save outbound detail: %w", err)
+			}
+
+			if strategyRes.ShortageBehavior == domain.AllocShortageSplitLine && backorderQty > 0 {
+				shortageDetail := &domain.OutboundDetail{
+					ID:                 uuid.New(),
+					TenantID:           input.TenantID,
+					OutboundHeaderID:   outboundHeader.ID,
+					LineNo:             (i + 1) * 1000,
+					ProductID:          line.ProductID,
+					SalesOrderDetailID: line.SalesOrderDetailID,
+					OrderedQty:         backorderQty,
+					PickedQty:          0,
+					ShippedQty:         0,
+					LineStatus:         domain.OutboundLineOpen,
+					AllocationStrategy: &strategy,
+				}
+				shortageDetail.ExtensionData, _ = json.Marshal(map[string]any{
+					"shortage_behavior": shortageBehaviorName(strategyRes.ShortageBehavior),
+					"shortage_qty":      backorderQty,
+					"parent_line_no":    lineNo,
+					"reason":            "insufficient_stock",
+				})
+				if err := uc.OutboundRepo.SaveDetail(txCtx, shortageDetail); err != nil {
+					return fmt.Errorf("save split shortage detail: %w", err)
+				}
 			}
 
 			output.Lines = append(output.Lines, AllocateLineResult{
@@ -589,6 +706,7 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 			"sales_order_id":     input.SalesOrderID.String(),
 			"fully_allocated":    allAllocated,
 			"partial":            partialAllocation,
+			"shortage_behavior":  output.ShortageBehavior,
 		})
 
 		return nil
@@ -807,6 +925,7 @@ type UpsertAllocationPreferenceInput struct {
 	ProductID              *uuid.UUID `json:"product_id,omitempty"`
 	AllocationStrategy     int16      `json:"allocation_strategy"`
 	AllowPartialAllocation bool       `json:"allow_partial_allocation"`
+	ShortageBehavior       int16      `json:"shortage_behavior"`
 	RespectHold            bool       `json:"respect_hold"`
 	RespectExpiry          bool       `json:"respect_expiry"`
 	MinShelfLifeDays       int        `json:"min_shelf_life_days"`
@@ -826,6 +945,13 @@ func NewUpsertAllocationPreferenceUseCase(base BaseAllocationUseCase) *UpsertAll
 }
 
 func (uc *UpsertAllocationPreferenceUseCase) Execute(ctx context.Context, input UpsertAllocationPreferenceInput) (*UpsertAllocationPreferenceOutput, error) {
+	shortageBehavior := domain.AllocationShortageBehavior(input.ShortageBehavior)
+	if shortageBehavior == 0 {
+		shortageBehavior = domain.AllocShortageBackorder
+	}
+	if !input.AllowPartialAllocation {
+		shortageBehavior = domain.AllocShortageBlock
+	}
 	pref := &domain.AllocationPreference{
 		ID:                     uuid.New(),
 		TenantID:               input.TenantID,
@@ -835,6 +961,7 @@ func (uc *UpsertAllocationPreferenceUseCase) Execute(ctx context.Context, input 
 		ProductID:              input.ProductID,
 		AllocationStrategy:     input.AllocationStrategy,
 		AllowPartialAllocation: input.AllowPartialAllocation,
+		ShortageBehavior:       shortageBehavior,
 		RespectHold:            input.RespectHold,
 		RespectExpiry:          input.RespectExpiry,
 		MinShelfLifeDays:       input.MinShelfLifeDays,

@@ -207,6 +207,7 @@ type AllocationPreferenceResponse struct {
 	ProductID              *uuid.UUID `json:"product_id,omitempty"`
 	AllocationStrategy     int16      `json:"allocation_strategy"`
 	AllowPartialAllocation bool       `json:"allow_partial_allocation"`
+	ShortageBehavior       int16      `json:"shortage_behavior"`
 	RespectHold            bool       `json:"respect_hold"`
 	RespectExpiry          bool       `json:"respect_expiry"`
 	MinShelfLifeDays       int        `json:"min_shelf_life_days"`
@@ -493,6 +494,7 @@ type UpsertAllocationPreferenceRequest struct {
 	ProductID              *string `json:"product_id,omitempty"       validate:"omitempty,uuid"`
 	AllocationStrategy     int16   `json:"allocation_strategy"        validate:"required"`
 	AllowPartialAllocation bool    `json:"allow_partial_allocation"`
+	ShortageBehavior       int16   `json:"shortage_behavior"`
 	RespectHold            bool    `json:"respect_hold"`
 	RespectExpiry          bool    `json:"respect_expiry"`
 	MinShelfLifeDays       int     `json:"min_shelf_life_days"`
@@ -533,6 +535,7 @@ func (h *Handler) UpsertAllocationPreference(c *gin.Context) {
 		ProductID:              productID,
 		AllocationStrategy:     req.AllocationStrategy,
 		AllowPartialAllocation: req.AllowPartialAllocation,
+		ShortageBehavior:       req.ShortageBehavior,
 		RespectHold:            req.RespectHold,
 		RespectExpiry:          req.RespectExpiry,
 		MinShelfLifeDays:       req.MinShelfLifeDays,

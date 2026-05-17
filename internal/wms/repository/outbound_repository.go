@@ -14,6 +14,7 @@ type OutboundRepository interface {
 	SaveHeader(ctx context.Context, header *domain.OutboundHeader) error
 	SaveDetail(ctx context.Context, detail *domain.OutboundDetail) error
 	FindHeaderByID(ctx context.Context, id uuid.UUID) (*domain.OutboundHeader, error)
+	FindHeaderByDetailID(ctx context.Context, tenantID, detailID uuid.UUID) (*domain.OutboundHeader, error)
 	FindHeaderBySalesOrderID(ctx context.Context, tenantID, salesOrderID uuid.UUID) (*domain.OutboundHeader, error)
 	ListHeaders(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.OutboundStatus) ([]*domain.OutboundHeader, int64, error)
 	UpdateHeader(ctx context.Context, header *domain.OutboundHeader) error
@@ -50,6 +51,16 @@ func (r *outboundRepository) FindHeaderByID(ctx context.Context, id uuid.UUID) (
 		return nil, err
 	}
 	return &header, nil
+}
+
+func (r *outboundRepository) FindHeaderByDetailID(ctx context.Context, tenantID, detailID uuid.UUID) (*domain.OutboundHeader, error) {
+	var detail domain.OutboundDetail
+	if err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", tenantID, detailID).
+		First(&detail).Error; err != nil {
+		return nil, err
+	}
+	return r.FindHeaderByID(ctx, detail.OutboundHeaderID)
 }
 
 func (r *outboundRepository) FindHeaderBySalesOrderID(ctx context.Context, tenantID, salesOrderID uuid.UUID) (*domain.OutboundHeader, error) {

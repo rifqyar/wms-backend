@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
@@ -24,6 +26,7 @@ type BasePickingUseCase struct {
 	PickingRepo     repository.PickingRepository
 	WaveRepo        repository.WaveRepository
 	TaskRepo        task_repo.TaskRepository
+	LaborRepo       task_repo.LaborRepository
 	StockRepo       inv_repo.StockRepository
 	ReservationRepo inv_repo.ReservationRepository
 	MovementRepo    inv_repo.MovementRepository
@@ -49,10 +52,13 @@ func (uc *BasePickingUseCase) emitOutboxEvent(ctx context.Context, tenantID, agg
 // ---- Generate Picking ----------------------------------------------------
 
 type GeneratePickingInput struct {
-	TenantID    uuid.UUID
-	WarehouseID uuid.UUID
-	WaveID      uuid.UUID
-	UserID      uuid.UUID
+	TenantID        uuid.UUID
+	WarehouseID     uuid.UUID
+	WaveID          uuid.UUID
+	UserID          uuid.UUID
+	PickingStrategy int16
+	ClusterSize     int
+	CartID          string
 }
 
 type GeneratePickingOutput struct {
@@ -65,6 +71,72 @@ type PickingTaskSummary struct {
 	OutboundHeaderID uuid.UUID `json:"outbound_header_id"`
 	TotalLines       int       `json:"total_lines"`
 	TotalQty         float64   `json:"total_qty"`
+	PickingStrategy  string    `json:"picking_strategy"`
+	ClusterID        string    `json:"cluster_id,omitempty"`
+	CartID           string    `json:"cart_id,omitempty"`
+	ZoneID           string    `json:"zone_id,omitempty"`
+}
+
+type PickingStrategy int16
+
+const (
+	PickingStrategyOrder   PickingStrategy = 1
+	PickingStrategyZone    PickingStrategy = 2
+	PickingStrategyCluster PickingStrategy = 3
+)
+
+type pickingMetadata struct {
+	PickingStrategy     string      `json:"picking_strategy"`
+	PickingStrategyCode int16       `json:"picking_strategy_code"`
+	WaveID              string      `json:"wave_id,omitempty"`
+	ZoneID              *uuid.UUID  `json:"zone_id,omitempty"`
+	ClusterID           string      `json:"cluster_id,omitempty"`
+	CartID              string      `json:"cart_id,omitempty"`
+	OutboundHeaderIDs   []uuid.UUID `json:"outbound_header_ids,omitempty"`
+}
+
+type pickCandidate struct {
+	Header       *domain.OutboundHeader
+	Detail       domain.OutboundDetail
+	SourceBinID  uuid.UUID
+	SourceZoneID uuid.UUID
+}
+
+func normalizePickingStrategy(strategy int16) PickingStrategy {
+	switch PickingStrategy(strategy) {
+	case PickingStrategyZone, PickingStrategyCluster:
+		return PickingStrategy(strategy)
+	default:
+		return PickingStrategyOrder
+	}
+}
+
+func pickingStrategyName(strategy PickingStrategy) string {
+	switch strategy {
+	case PickingStrategyZone:
+		return "zone"
+	case PickingStrategyCluster:
+		return "cluster"
+	default:
+		return "order"
+	}
+}
+
+func sourceZoneIDForBin(warehouseID, binID uuid.UUID) uuid.UUID {
+	return uuid.NewMD5(uuid.NameSpaceOID, []byte("wms-pick-zone:"+warehouseID.String()+":"+binID.String()))
+}
+
+func encodePickingMetadata(metadata pickingMetadata) []byte {
+	raw, _ := json.Marshal(metadata)
+	return raw
+}
+
+func decodePickingMetadata(raw []byte) pickingMetadata {
+	var metadata pickingMetadata
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &metadata)
+	}
+	return metadata
 }
 
 type GeneratePickingUseCase struct {
@@ -95,7 +167,13 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 
 		now := time.Now().UTC()
 		docType := int16(9) // SourceDocOutbound
+		strategy := normalizePickingStrategy(input.PickingStrategy)
+		clusterSize := input.ClusterSize
+		if clusterSize <= 0 {
+			clusterSize = 6
+		}
 
+		candidates := make([]pickCandidate, 0)
 		for _, wo := range wave.Orders {
 			header, err := uc.OutboundRepo.FindHeaderByID(txCtx, wo.OutboundHeaderID)
 			if err != nil {
@@ -112,22 +190,6 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 				continue
 			}
 
-			pickingNo := fmt.Sprintf("PK-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
-			var totalLines int
-			var totalQty float64
-
-			picking := &domain.Picking{
-				ID:               uuid.New(),
-				TenantID:         input.TenantID,
-				WarehouseID:      input.WarehouseID,
-				PickingNo:        pickingNo,
-				OutboundHeaderID: header.ID,
-				WaveID:           &input.WaveID,
-				PickingStatus:    domain.PickingStatusPending,
-				CreatedAt:        now,
-			}
-
-			details := make([]domain.PickingDetail, 0, len(header.Details))
 			for _, d := range header.Details {
 				if d.LineStatus == domain.OutboundLineCancelled {
 					continue
@@ -145,72 +207,235 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 					sourceBinID = balances[0].BinLocationID
 				}
 
+				candidates = append(candidates, pickCandidate{
+					Header:       header,
+					Detail:       d,
+					SourceBinID:  sourceBinID,
+					SourceZoneID: sourceZoneIDForBin(input.WarehouseID, sourceBinID),
+				})
+			}
+		}
+
+		if len(candidates) == 0 {
+			return nil
+		}
+
+		createPicking := func(group []pickCandidate, metadata pickingMetadata) error {
+			if len(group) == 0 {
+				return nil
+			}
+			sort.SliceStable(group, func(i, j int) bool {
+				if group[i].SourceZoneID != group[j].SourceZoneID {
+					return group[i].SourceZoneID.String() < group[j].SourceZoneID.String()
+				}
+				if group[i].SourceBinID != group[j].SourceBinID {
+					return group[i].SourceBinID.String() < group[j].SourceBinID.String()
+				}
+				return group[i].Detail.ProductID.String() < group[j].Detail.ProductID.String()
+			})
+
+			pickingID := uuid.New()
+			pickingNo := fmt.Sprintf("PK-%s-%d", now.Format("20060102"), time.Now().UnixNano()%100000)
+			headerIDs := make([]uuid.UUID, 0)
+			headerSeen := make(map[uuid.UUID]bool)
+			var totalLines int
+			var totalQty float64
+			maxPriority := group[0].Header.Priority
+			details := make([]domain.PickingDetail, 0, len(group))
+
+			for _, candidate := range group {
+				if !headerSeen[candidate.Header.ID] {
+					headerSeen[candidate.Header.ID] = true
+					headerIDs = append(headerIDs, candidate.Header.ID)
+				}
+				if candidate.Header.Priority > maxPriority {
+					maxPriority = candidate.Header.Priority
+				}
+
 				pd := domain.PickingDetail{
 					ID:               uuid.New(),
 					TenantID:         input.TenantID,
-					PickingID:        picking.ID,
-					OutboundDetailID: d.ID,
-					ProductID:        d.ProductID,
-					SourceBinID:      sourceBinID,
-					PickedQty:        d.OrderedQty,
+					PickingID:        pickingID,
+					OutboundDetailID: candidate.Detail.ID,
+					ProductID:        candidate.Detail.ProductID,
+					SourceBinID:      candidate.SourceBinID,
+					PickedQty:        candidate.Detail.OrderedQty,
 					ConfirmedQty:     0,
 					ShortQty:         0,
-					BatchNo:          d.BatchNo,
-					SerialNo:         d.SerialNo,
+					BatchNo:          candidate.Detail.BatchNo,
+					SerialNo:         candidate.Detail.SerialNo,
 					LineStatus:       domain.PickingLinePending,
 				}
 				details = append(details, pd)
 				totalLines++
-				totalQty += d.OrderedQty
+				totalQty += candidate.Detail.OrderedQty
 
+				taskPayload, _ := json.Marshal(map[string]any{
+					"picking_id":            pickingID.String(),
+					"picking_detail_id":     pd.ID.String(),
+					"product_id":            candidate.Detail.ProductID.String(),
+					"ordered_qty":           candidate.Detail.OrderedQty,
+					"picking_strategy":      metadata.PickingStrategy,
+					"picking_strategy_code": metadata.PickingStrategyCode,
+					"cluster_id":            metadata.ClusterID,
+					"cart_id":               metadata.CartID,
+					"wave_id":               input.WaveID.String(),
+					"outbound_header_id":    candidate.Header.ID.String(),
+					"source_zone_id":        candidate.SourceZoneID.String(),
+				})
 				task := &task_domain.Task{
 					ID:                 uuid.New(),
 					TenantID:           input.TenantID,
 					WarehouseID:        input.WarehouseID,
 					TaskType:           task_domain.TaskTypePicking,
 					TaskStatus:         task_domain.TaskStatusPending,
-					PriorityLevel:      header.Priority,
+					PriorityLevel:      maxPriority,
 					SourceDocumentType: &docType,
-					SourceDocumentID:   &header.ID,
-					SourceBinID:        &sourceBinID,
-					ExtensionData:      []byte(fmt.Sprintf(`{"picking_id":"%s","picking_detail_id":"%s","product_id":"%s","ordered_qty":%f}`, picking.ID, pd.ID, d.ProductID, d.OrderedQty)),
+					SourceDocumentID:   &candidate.Header.ID,
+					SourceBinID:        &candidate.SourceBinID,
+					SourceZoneID:       &candidate.SourceZoneID,
+					ExtensionData:      taskPayload,
 				}
 				if err := uc.TaskRepo.Save(txCtx, task); err != nil {
 					return fmt.Errorf("save picking task: %w", err)
 				}
 			}
 
-			if len(details) == 0 {
-				continue
+			metadata.OutboundHeaderIDs = headerIDs
+			picking := &domain.Picking{
+				ID:               pickingID,
+				TenantID:         input.TenantID,
+				WarehouseID:      input.WarehouseID,
+				PickingNo:        pickingNo,
+				OutboundHeaderID: group[0].Header.ID,
+				WaveID:           &input.WaveID,
+				PickingStatus:    domain.PickingStatusPending,
+				TotalLines:       totalLines,
+				TotalQty:         totalQty,
+				Details:          details,
+				ExtensionData:    encodePickingMetadata(metadata),
+				CreatedAt:        now,
 			}
-
 			picking.Details = details
-			picking.TotalLines = totalLines
-			picking.TotalQty = totalQty
 
 			if err := uc.PickingRepo.Save(txCtx, picking); err != nil {
 				return fmt.Errorf("save picking: %w", err)
 			}
 
-			header.OutboundStatus = domain.OutboundStatusPicking
-			if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
-				return fmt.Errorf("update outbound status to picking: %w", err)
+			for _, headerID := range headerIDs {
+				header, err := uc.OutboundRepo.FindHeaderByID(txCtx, headerID)
+				if err != nil {
+					return fmt.Errorf("reload outbound for picking status: %w", err)
+				}
+				header.OutboundStatus = domain.OutboundStatusPicking
+				if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
+					return fmt.Errorf("update outbound status to picking: %w", err)
+				}
 			}
 
+			zoneID := ""
+			if metadata.ZoneID != nil {
+				zoneID = metadata.ZoneID.String()
+			}
 			output.PickingTasks = append(output.PickingTasks, PickingTaskSummary{
 				PickingID:        picking.ID,
 				PickingNo:        pickingNo,
-				OutboundHeaderID: header.ID,
+				OutboundHeaderID: group[0].Header.ID,
 				TotalLines:       totalLines,
 				TotalQty:         totalQty,
+				PickingStrategy:  metadata.PickingStrategy,
+				ClusterID:        metadata.ClusterID,
+				CartID:           metadata.CartID,
+				ZoneID:           zoneID,
 			})
 
 			_ = uc.emitOutboxEvent(txCtx, input.TenantID, picking.ID, "Picking", "PickingTaskCreated", map[string]any{
-				"picking_id":         picking.ID.String(),
-				"picking_no":         pickingNo,
-				"outbound_header_id": header.ID.String(),
-				"wave_id":            input.WaveID.String(),
+				"picking_id":          picking.ID.String(),
+				"picking_no":          pickingNo,
+				"outbound_header_ids": headerIDs,
+				"wave_id":             input.WaveID.String(),
+				"picking_strategy":    metadata.PickingStrategy,
+				"cluster_id":          metadata.ClusterID,
+				"cart_id":             metadata.CartID,
+				"zone_id":             zoneID,
 			})
+
+			return nil
+		}
+
+		switch strategy {
+		case PickingStrategyZone:
+			grouped := make(map[uuid.UUID][]pickCandidate)
+			for _, candidate := range candidates {
+				grouped[candidate.SourceZoneID] = append(grouped[candidate.SourceZoneID], candidate)
+			}
+			zoneIDs := make([]uuid.UUID, 0, len(grouped))
+			for zoneID := range grouped {
+				zoneIDs = append(zoneIDs, zoneID)
+			}
+			sort.Slice(zoneIDs, func(i, j int) bool { return zoneIDs[i].String() < zoneIDs[j].String() })
+			for _, zoneID := range zoneIDs {
+				metadata := pickingMetadata{
+					PickingStrategy:     pickingStrategyName(strategy),
+					PickingStrategyCode: int16(strategy),
+					WaveID:              input.WaveID.String(),
+					ZoneID:              &zoneID,
+				}
+				if err := createPicking(grouped[zoneID], metadata); err != nil {
+					return err
+				}
+			}
+		case PickingStrategyCluster:
+			headerOrder := make([]uuid.UUID, 0)
+			headerSeen := make(map[uuid.UUID]bool)
+			byHeader := make(map[uuid.UUID][]pickCandidate)
+			for _, candidate := range candidates {
+				if !headerSeen[candidate.Header.ID] {
+					headerSeen[candidate.Header.ID] = true
+					headerOrder = append(headerOrder, candidate.Header.ID)
+				}
+				byHeader[candidate.Header.ID] = append(byHeader[candidate.Header.ID], candidate)
+			}
+			for i := 0; i < len(headerOrder); i += clusterSize {
+				end := i + clusterSize
+				if end > len(headerOrder) {
+					end = len(headerOrder)
+				}
+				clusterID := fmt.Sprintf("CL-%s-%03d", now.Format("20060102"), (i/clusterSize)+1)
+				group := make([]pickCandidate, 0)
+				for _, headerID := range headerOrder[i:end] {
+					group = append(group, byHeader[headerID]...)
+				}
+				metadata := pickingMetadata{
+					PickingStrategy:     pickingStrategyName(strategy),
+					PickingStrategyCode: int16(strategy),
+					WaveID:              input.WaveID.String(),
+					ClusterID:           clusterID,
+					CartID:              input.CartID,
+				}
+				if err := createPicking(group, metadata); err != nil {
+					return err
+				}
+			}
+		default:
+			grouped := make(map[uuid.UUID][]pickCandidate)
+			headerOrder := make([]uuid.UUID, 0)
+			for _, candidate := range candidates {
+				if _, ok := grouped[candidate.Header.ID]; !ok {
+					headerOrder = append(headerOrder, candidate.Header.ID)
+				}
+				grouped[candidate.Header.ID] = append(grouped[candidate.Header.ID], candidate)
+			}
+			for _, headerID := range headerOrder {
+				metadata := pickingMetadata{
+					PickingStrategy:     pickingStrategyName(strategy),
+					PickingStrategyCode: int16(strategy),
+					WaveID:              input.WaveID.String(),
+				}
+				if err := createPicking(grouped[headerID], metadata); err != nil {
+					return err
+				}
+			}
 		}
 
 		return nil
@@ -259,6 +484,32 @@ func (uc *StartPickingUseCase) Execute(ctx context.Context, input StartPickingIn
 		}
 		if picking.PickingStatus != domain.PickingStatusPending {
 			return apperr.ErrConflict("picking must be in PENDING status to start")
+		}
+
+		metadata := decodePickingMetadata(picking.ExtensionData)
+		if metadata.PickingStrategy == pickingStrategyName(PickingStrategyZone) && metadata.ZoneID != nil {
+			if uc.LaborRepo == nil {
+				return apperr.ErrConflict("zone picking requires worker labor profile support")
+			}
+			profile, err := uc.LaborRepo.FindWorkerProfile(txCtx, input.UserID)
+			if err != nil {
+				if err == gorm.ErrRecordNotFound {
+					return apperr.ErrForbidden("worker profile is required for zone picking")
+				}
+				return fmt.Errorf("find worker profile: %w", err)
+			}
+			if profile.TenantID != input.TenantID || profile.WarehouseID != input.WarehouseID {
+				return apperr.ErrForbidden("worker profile is outside current warehouse scope")
+			}
+			if profile.ZoneID == nil || *profile.ZoneID != *metadata.ZoneID {
+				return apperr.ErrForbidden("worker is not assigned to this picking zone")
+			}
+			if !profile.HasSkill(task_domain.TaskTypePicking) {
+				return apperr.ErrForbidden("worker is not configured for picking tasks")
+			}
+			if !profile.CanAcceptTask() {
+				return apperr.ErrConflict("worker has no available task capacity")
+			}
 		}
 
 		now := time.Now().UTC()
@@ -571,18 +822,24 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 			return fmt.Errorf("update picking: %w", err)
 		}
 
-		header, err := uc.OutboundRepo.FindHeaderByID(txCtx, picking.OutboundHeaderID)
-		if err != nil {
-			uc.Log.Warn("outbound header not found on picking completion", zap.Error(err))
-		} else {
+		confirmedByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
+		shortByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
+		for _, d := range picking.Details {
+			confirmedByOutboundDetail[d.OutboundDetailID] = d.ConfirmedQty
+			shortByOutboundDetail[d.OutboundDetailID] = d.ShortQty
+		}
+		updatedHeaders := make(map[uuid.UUID]bool)
+		for outboundDetailID := range confirmedByOutboundDetail {
+			header, err := uc.OutboundRepo.FindHeaderByDetailID(txCtx, input.TenantID, outboundDetailID)
+			if err != nil {
+				uc.Log.Warn("outbound header not found on picking completion", zap.Error(err), zap.String("outbound_detail_id", outboundDetailID.String()))
+				continue
+			}
+			if updatedHeaders[header.ID] {
+				continue
+			}
 			if header.TenantID != input.TenantID || header.WarehouseID != input.WarehouseID {
 				return apperr.ErrForbidden("outbound is outside current warehouse scope")
-			}
-			confirmedByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
-			shortByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
-			for _, d := range picking.Details {
-				confirmedByOutboundDetail[d.OutboundDetailID] = d.ConfirmedQty
-				shortByOutboundDetail[d.OutboundDetailID] = d.ShortQty
 			}
 			for _, d := range header.Details {
 				confirmedQty, ok := confirmedByOutboundDetail[d.ID]
@@ -604,6 +861,7 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 			if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
 				uc.Log.Warn("failed to update outbound header on picking complete", zap.Error(err))
 			}
+			updatedHeaders[header.ID] = true
 		}
 
 		output = CompletePickingOutput{

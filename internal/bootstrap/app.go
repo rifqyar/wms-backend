@@ -134,12 +134,13 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	userRepo := iamRepo.NewUserRepository(dbManager.IAM())
 	sessionRepo := iamRepo.NewSessionRepository(dbManager.IAM())
 	credRepo := iamRepo.NewCredentialRepository(dbManager.IAM())
+	warehouseAccessRepo := iamRepo.NewWarehouseAccessRepository(dbManager.IAM())
 	_ = iamRepo.NewRoleRepository(dbManager.IAM())
 	tenantRepo := iamRepo.NewTenantRepository(dbManager.Core())
 	iamWarehouseRepo := iamRepo.NewWarehouseRepository(dbManager.Core())
 
-	loginUC := iamUC.NewLoginUseCase(userRepo, credRepo, sessionRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
-	refreshUC := iamUC.NewRefreshTokenUseCase(sessionRepo, userRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
+	loginUC := iamUC.NewLoginUseCase(userRepo, credRepo, warehouseAccessRepo, sessionRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
+	refreshUC := iamUC.NewRefreshTokenUseCase(sessionRepo, userRepo, warehouseAccessRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
 	logoutUC := iamUC.NewLogoutUseCase(sessionRepo, log)
 	sessionUC := iamUC.NewSessionUseCase(sessionRepo, log)
 	tenantUC := iamUC.NewTenantUseCase(tenantRepo, log)
@@ -441,6 +442,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	createLoadPlanUC := wmsUC.NewCreateLoadPlanUseCase(baseWave)
 	getLoadPlanByIDUC := wmsUC.NewGetLoadPlanByIDUseCase(baseWave)
 	listLoadPlansUC := wmsUC.NewListLoadPlansUseCase(baseWave)
+	laborRepo := taskRepoPkg.NewLaborRepository(dbManager.Core())
 
 	// Outbound — Picking usecases
 	basePicking := wmsUC.BasePickingUseCase{
@@ -448,6 +450,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		PickingRepo:     wmsRepo.NewPickingRepository(dbManager.Core()),
 		WaveRepo:        waveRepo,
 		TaskRepo:        taskRepo,
+		LaborRepo:       laborRepo,
 		StockRepo:       stockRepo,
 		ReservationRepo: reservationRepo,
 		MovementRepo:    movementRepo,
@@ -626,7 +629,6 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	// ---- Task Orchestration Module -------------------------------------
 
-	laborRepo := taskRepoPkg.NewLaborRepository(dbManager.Core())
 	baseTaskOrch := taskUC.BaseTaskOrchestration{
 		TaskRepo:   taskRepo,
 		OutboxRepo: outboxRepo,

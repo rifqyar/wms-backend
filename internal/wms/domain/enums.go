@@ -427,9 +427,20 @@ const (
 type AllocationPreferenceScope int16
 
 const (
-	AllocPrefScopeTenant    AllocationPreferenceScope = 0
-	AllocPrefScopeCategory  AllocationPreferenceScope = 1
-	AllocPrefScopeProduct   AllocationPreferenceScope = 2
+	AllocPrefScopeTenant   AllocationPreferenceScope = 0
+	AllocPrefScopeCategory AllocationPreferenceScope = 1
+	AllocPrefScopeProduct  AllocationPreferenceScope = 2
+)
+
+// ---- Allocation Shortage Behavior ---------------------------------------
+
+type AllocationShortageBehavior int16
+
+const (
+	AllocShortagePartialAllocation AllocationShortageBehavior = 1
+	AllocShortageBackorder         AllocationShortageBehavior = 2
+	AllocShortageSplitLine         AllocationShortageBehavior = 3
+	AllocShortageBlock             AllocationShortageBehavior = 4
 )
 
 // ---- Load Plan Status ---------------------------------------------------
@@ -448,11 +459,11 @@ const (
 type OutboundExceptionType int16
 
 const (
-	OutboundExceptionShortage   OutboundExceptionType = 1
-	OutboundExceptionPickDenial OutboundExceptionType = 2
+	OutboundExceptionShortage    OutboundExceptionType = 1
+	OutboundExceptionPickDenial  OutboundExceptionType = 2
 	OutboundExceptionQualityHold OutboundExceptionType = 3
-	OutboundExceptionDamaged    OutboundExceptionType = 4
-	OutboundExceptionOther      OutboundExceptionType = 5
+	OutboundExceptionDamaged     OutboundExceptionType = 4
+	OutboundExceptionOther       OutboundExceptionType = 5
 )
 
 // ---- Outbound Exception Status ------------------------------------------
@@ -460,8 +471,8 @@ const (
 type OutboundExceptionStatus int16
 
 const (
-	OutboundExceptionOpen     OutboundExceptionStatus = 0
-	OutboundExceptionResolved OutboundExceptionStatus = 1
+	OutboundExceptionOpen      OutboundExceptionStatus = 0
+	OutboundExceptionResolved  OutboundExceptionStatus = 1
 	OutboundExceptionCancelled OutboundExceptionStatus = 2
 )
 
@@ -471,9 +482,9 @@ type OutboundExceptionSourceType int16
 
 const (
 	OutboundExceptionSourcePicking  OutboundExceptionSourceType = 1
-	OutboundExceptionSourcePacking   OutboundExceptionSourceType = 2
-	OutboundExceptionSourceVAS       OutboundExceptionSourceType = 3
-	OutboundExceptionSourceDispatch   OutboundExceptionSourceType = 4
+	OutboundExceptionSourcePacking  OutboundExceptionSourceType = 2
+	OutboundExceptionSourceVAS      OutboundExceptionSourceType = 3
+	OutboundExceptionSourceDispatch OutboundExceptionSourceType = 4
 )
 
 // ---- Outbound Line Status -----------------------------------------------
@@ -485,7 +496,7 @@ const (
 	OutboundLineAllocated OutboundLineStatus = 1
 	OutboundLinePartial   OutboundLineStatus = 2
 	OutboundLinePicked    OutboundLineStatus = 3
-	OutboundLinePacked   OutboundLineStatus = 4
+	OutboundLinePacked    OutboundLineStatus = 4
 	OutboundLineShipped   OutboundLineStatus = 5
 	OutboundLineCancelled OutboundLineStatus = 8
 	OutboundLineOnHold    OutboundLineStatus = 9
@@ -496,8 +507,8 @@ const (
 type OutboundApprovalType int16
 
 const (
-	OutboundApprovalRelease   OutboundApprovalType = 1
-	OutboundApprovalDispatch   OutboundApprovalType = 2
+	OutboundApprovalRelease      OutboundApprovalType = 1
+	OutboundApprovalDispatch     OutboundApprovalType = 2
 	OutboundApprovalCancellation OutboundApprovalType = 3
 )
 
@@ -507,8 +518,8 @@ type LabelType int16
 
 const (
 	LabelTypeShipping LabelType = 1
-	LabelTypePackage   LabelType = 2
-	LabelTypePallet    LabelType = 3
+	LabelTypePackage  LabelType = 2
+	LabelTypePallet   LabelType = 3
 )
 
 func (s OutboundApprovalStatus) String() string {

@@ -17,6 +17,7 @@ import (
 type RefreshTokenUseCase struct {
 	sessionRepo repository.SessionRepository
 	userRepo    repository.UserRepository
+	accessRepo  repository.WarehouseAccessRepository
 	jwtManager  *jwtutil.Manager
 	log         *zap.Logger
 	refreshTTL  time.Duration
@@ -25,12 +26,13 @@ type RefreshTokenUseCase struct {
 func NewRefreshTokenUseCase(
 	sessionRepo repository.SessionRepository,
 	userRepo repository.UserRepository,
+	accessRepo repository.WarehouseAccessRepository,
 	jwtManager *jwtutil.Manager,
 	log *zap.Logger,
 	refreshTTL time.Duration,
 ) *RefreshTokenUseCase {
 	return &RefreshTokenUseCase{sessionRepo: sessionRepo, userRepo: userRepo,
-		jwtManager: jwtManager, log: log, refreshTTL: refreshTTL}
+		accessRepo: accessRepo, jwtManager: jwtManager, log: log, refreshTTL: refreshTTL}
 }
 
 func (uc *RefreshTokenUseCase) Execute(ctx context.Context, rawRefreshToken string) (*jwtutil.TokenPair, error) {
@@ -51,6 +53,10 @@ func (uc *RefreshTokenUseCase) Execute(ctx context.Context, rawRefreshToken stri
 	for _, r := range user.Roles {
 		roles = append(roles, r.RoleCode)
 	}
+	warehouseIDs, err := uc.resolveWarehouseIDs(ctx, user, roles)
+	if err != nil {
+		return nil, apperr.ErrInternal("warehouse access resolution failed").WithCause(err)
+	}
 
 	if err := uc.sessionRepo.Revoke(ctx, session.ID); err != nil {
 		return nil, apperr.ErrInternal("session rotation failed")
@@ -59,7 +65,7 @@ func (uc *RefreshTokenUseCase) Execute(ctx context.Context, rawRefreshToken stri
 	newSessionID := uuid.New()
 	tokenPair, err := uc.jwtManager.GenerateTokenPair(
 		user.ID.String(), tenantID.String(), newSessionID.String(),
-		[]string{"*"}, roles, user.CollectPermissions(),
+		warehouseIDs, roles, user.CollectPermissions(),
 	)
 	if err != nil {
 		return nil, apperr.ErrInternal("token generation failed")
@@ -77,6 +83,14 @@ func (uc *RefreshTokenUseCase) Execute(ctx context.Context, rawRefreshToken stri
 		return nil, apperr.ErrInternal("session creation failed")
 	}
 	return tokenPair, nil
+}
+
+func (uc *RefreshTokenUseCase) resolveWarehouseIDs(ctx context.Context, user *domain.User, roles []string) ([]string, error) {
+	if user.IsSuperAdmin || hasTenantScopedRole(roles) {
+		return []string{"*"}, nil
+	}
+
+	return uc.accessRepo.FindWarehouseIDsByUserTenant(ctx, user.ID, user.TenantID)
 }
 
 // LogoutUseCase revokes the active session.

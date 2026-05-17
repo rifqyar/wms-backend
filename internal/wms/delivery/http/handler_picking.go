@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -34,22 +35,23 @@ type PickingDetailResponse struct {
 }
 
 type PickingResponse struct {
-	ID               uuid.UUID             `json:"id"`
-	TenantID         uuid.UUID             `json:"tenant_id"`
-	WarehouseID      uuid.UUID             `json:"warehouse_id"`
-	PickingNo        string                `json:"picking_no"`
-	OutboundHeaderID uuid.UUID             `json:"outbound_header_id"`
-	WaveID           *uuid.UUID            `json:"wave_id,omitempty"`
-	PickingStatus    int16                 `json:"picking_status"`
-	PickedBy         *uuid.UUID            `json:"picked_by,omitempty"`
-	PickedAt         *string               `json:"picked_at,omitempty"`
-	AssignedTo       *uuid.UUID            `json:"assigned_to,omitempty"`
-	TotalLines       int                   `json:"total_lines"`
-	TotalQty         float64               `json:"total_qty"`
-	PickedQty        float64               `json:"picked_qty"`
-	ShortQty         float64               `json:"short_qty"`
+	ID               uuid.UUID               `json:"id"`
+	TenantID         uuid.UUID               `json:"tenant_id"`
+	WarehouseID      uuid.UUID               `json:"warehouse_id"`
+	PickingNo        string                  `json:"picking_no"`
+	OutboundHeaderID uuid.UUID               `json:"outbound_header_id"`
+	WaveID           *uuid.UUID              `json:"wave_id,omitempty"`
+	PickingStatus    int16                   `json:"picking_status"`
+	PickedBy         *uuid.UUID              `json:"picked_by,omitempty"`
+	PickedAt         *string                 `json:"picked_at,omitempty"`
+	AssignedTo       *uuid.UUID              `json:"assigned_to,omitempty"`
+	TotalLines       int                     `json:"total_lines"`
+	TotalQty         float64                 `json:"total_qty"`
+	PickedQty        float64                 `json:"picked_qty"`
+	ShortQty         float64                 `json:"short_qty"`
 	Details          []PickingDetailResponse `json:"details,omitempty"`
-	CreatedAt        string                `json:"created_at"`
+	Metadata         map[string]any          `json:"metadata,omitempty"`
+	CreatedAt        string                  `json:"created_at"`
 }
 
 func toPickingResponse(p *domain.Picking) PickingResponse {
@@ -72,6 +74,12 @@ func toPickingResponse(p *domain.Picking) PickingResponse {
 	if p.PickedAt != nil {
 		s := p.PickedAt.Format("2006-01-02T15:04:05Z")
 		resp.PickedAt = &s
+	}
+	if len(p.ExtensionData) > 0 {
+		var metadata map[string]any
+		if err := json.Unmarshal(p.ExtensionData, &metadata); err == nil {
+			resp.Metadata = metadata
+		}
 	}
 	if len(p.Details) > 0 {
 		resp.Details = make([]PickingDetailResponse, len(p.Details))
@@ -100,7 +108,10 @@ func toPickingResponse(p *domain.Picking) PickingResponse {
 // ---- Generate Picking -----------------------------------------------------
 
 type GeneratePickingRequest struct {
-	WaveID string `json:"wave_id" validate:"required,uuid"`
+	WaveID          string `json:"wave_id" validate:"required,uuid"`
+	PickingStrategy int16  `json:"picking_strategy,omitempty"`
+	ClusterSize     int    `json:"cluster_size,omitempty"`
+	CartID          string `json:"cart_id,omitempty"`
 }
 
 func (h *Handler) GeneratePicking(c *gin.Context) {
@@ -122,10 +133,13 @@ func (h *Handler) GeneratePicking(c *gin.Context) {
 	waveID, _ := uuid.Parse(req.WaveID)
 
 	out, err := h.generatePickingUC.Execute(ctx, usecase.GeneratePickingInput{
-		TenantID:    tenantID,
-		WarehouseID: warehouseID,
-		WaveID:     waveID,
-		UserID:     userID,
+		TenantID:        tenantID,
+		WarehouseID:     warehouseID,
+		WaveID:          waveID,
+		UserID:          userID,
+		PickingStrategy: req.PickingStrategy,
+		ClusterSize:     req.ClusterSize,
+		CartID:          req.CartID,
 	})
 	if err != nil {
 		response.Error(c, err)
@@ -354,11 +368,11 @@ func (h *Handler) GetPickingByID(c *gin.Context) {
 // ---- Generate Replenishment -----------------------------------------------
 
 type GenerateReplenishmentRequest struct {
-	ProductID   string `json:"product_id"    validate:"required,uuid"`
-	SourceBinID string `json:"source_bin_id" validate:"required,uuid"`
-	TargetBinID string `json:"target_bin_id" validate:"required,uuid"`
+	ProductID   string  `json:"product_id"    validate:"required,uuid"`
+	SourceBinID string  `json:"source_bin_id" validate:"required,uuid"`
+	TargetBinID string  `json:"target_bin_id" validate:"required,uuid"`
 	Qty         float64 `json:"qty"           validate:"required,positive_qty"`
-	Priority    int16  `json:"priority,omitempty"`
+	Priority    int16   `json:"priority,omitempty"`
 }
 
 func (h *Handler) GenerateReplenishment(c *gin.Context) {
@@ -394,7 +408,7 @@ func (h *Handler) GenerateReplenishment(c *gin.Context) {
 		TargetBinID: targetBinID,
 		Qty:         req.Qty,
 		Priority:    priority,
-		UserID:     userID,
+		UserID:      userID,
 	})
 	if err != nil {
 		response.Error(c, err)

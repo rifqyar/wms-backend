@@ -17,13 +17,14 @@ type Picking struct {
 	PickedBy         *uuid.UUID    `gorm:"type:uuid"`
 	PickedAt         *time.Time    `gorm:"type:timestamptz"`
 	AssignedTo       *uuid.UUID    `gorm:"type:uuid"`
-	StartedAt       *time.Time    `gorm:"type:timestamptz"`
-	CompletedAt     *time.Time    `gorm:"type:timestamptz"`
-	TotalLines      int           `gorm:"default:0"`
-	TotalQty        float64       `gorm:"type:numeric(18,4);default:0"`
-	PickedQty       float64       `gorm:"type:numeric(18,4);default:0"`
-	ShortQty        float64       `gorm:"type:numeric(18,4);default:0"`
-	CreatedAt       time.Time     `gorm:"type:timestamptz;default:now()"`
+	StartedAt        *time.Time    `gorm:"type:timestamptz"`
+	CompletedAt      *time.Time    `gorm:"type:timestamptz"`
+	TotalLines       int           `gorm:"default:0"`
+	TotalQty         float64       `gorm:"type:numeric(18,4);default:0"`
+	PickedQty        float64       `gorm:"type:numeric(18,4);default:0"`
+	ShortQty         float64       `gorm:"type:numeric(18,4);default:0"`
+	CreatedAt        time.Time     `gorm:"type:timestamptz;default:now()"`
+	ExtensionData    []byte        `gorm:"type:jsonb"`
 
 	Details []PickingDetail `gorm:"foreignKey:PickingID"`
 }
@@ -45,7 +46,7 @@ type PickingDetail struct {
 	SerialNo         string            `gorm:"type:varchar(100);default:''"`
 	PickedBy         *uuid.UUID        `gorm:"type:uuid"`
 	PickedAt         *time.Time        `gorm:"type:timestamptz"`
-	ConfirmedAt     *time.Time        `gorm:"type:timestamptz"`
+	ConfirmedAt      *time.Time        `gorm:"type:timestamptz"`
 	LineStatus       PickingLineStatus `gorm:"type:smallint;default:0"`
 	DenialReason     *string           `gorm:"type:varchar(100)"`
 }
