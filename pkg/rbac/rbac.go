@@ -20,9 +20,11 @@ const (
 
 // Enterprise action aliases used by document-scoped permissions.
 const (
-	ActionView     = "view"
-	ActionAllocate = "allocate"
-	ActionCancel   = "cancel"
+	ActionView        = "view"
+	ActionAllocate    = "allocate"
+	ActionCancel      = "cancel"
+	ActionHold        = "hold"
+	ActionReleaseHold = "release_hold"
 )
 
 // Module constants.
@@ -52,12 +54,14 @@ const (
 // Enterprise OMS/WMS permissions. These are intentionally document-scoped so
 // approvals, allocation, returns, sales, and purchasing can be separated.
 const (
-	PermissionSalesOrderView     Permission = "sales_order.view"
-	PermissionSalesOrderCreate   Permission = "sales_order.create"
-	PermissionSalesOrderUpdate   Permission = "sales_order.update"
-	PermissionSalesOrderApprove  Permission = "sales_order.approve"
-	PermissionSalesOrderAllocate Permission = "sales_order.allocate"
-	PermissionSalesOrderCancel   Permission = "sales_order.cancel"
+	PermissionSalesOrderView        Permission = "sales_order.view"
+	PermissionSalesOrderCreate      Permission = "sales_order.create"
+	PermissionSalesOrderUpdate      Permission = "sales_order.update"
+	PermissionSalesOrderApprove     Permission = "sales_order.approve"
+	PermissionSalesOrderAllocate    Permission = "sales_order.allocate"
+	PermissionSalesOrderCancel      Permission = "sales_order.cancel"
+	PermissionSalesOrderHold        Permission = "sales_order.hold"
+	PermissionSalesOrderReleaseHold Permission = "sales_order.release_hold"
 
 	PermissionPurchaseOrderView    Permission = "purchase_order.view"
 	PermissionPurchaseOrderCreate  Permission = "purchase_order.create"
@@ -75,6 +79,18 @@ const (
 
 	PermissionApprovalView    Permission = "approval.view"
 	PermissionApprovalExecute Permission = "approval.execute"
+
+	// Outbound WMS permissions — document-scoped for enterprise separation.
+	PermissionOutboundView         Permission = "outbound.view"
+	PermissionOutboundCreate       Permission = "outbound.create"
+	PermissionOutboundAllocate     Permission = "outbound.allocate"
+	PermissionOutboundWaveGenerate Permission = "outbound.wave.generate"
+	PermissionOutboundWaveRelease Permission = "outbound.wave.release"
+	PermissionOutboundPick        Permission = "outbound.pick"
+	PermissionOutboundPack        Permission = "outbound.pack"
+	PermissionOutboundDispatch    Permission = "outbound.dispatch"
+	PermissionOutboundVAS         Permission = "outbound.vas"
+	PermissionOutboundApprove    Permission = "outbound.approve"
 )
 
 // Of constructs a Permission string from module and action.

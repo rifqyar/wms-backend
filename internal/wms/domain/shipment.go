@@ -6,8 +6,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// WmsShipment represents a physical shipment from the warehouse.
-// Table: wms.wms_shipments
 type WmsShipment struct {
 	ID               uuid.UUID         `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	TenantID         uuid.UUID         `gorm:"type:uuid;not null"`
@@ -18,7 +16,15 @@ type WmsShipment struct {
 	CarrierID        *uuid.UUID        `gorm:"type:uuid"`
 	VehicleNo        string            `gorm:"type:varchar(50)"`
 	DriverName       string            `gorm:"type:varchar(100)"`
+	DockDoorID       *uuid.UUID        `gorm:"type:uuid"`
+	StagingArea      *string           `gorm:"type:varchar(50)"`
+	LoadPlanID       *uuid.UUID        `gorm:"type:uuid"`
+	TrackingURL      *string           `gorm:"type:varchar(500)"`
+	LabelData        []byte            `gorm:"type:jsonb"`
+	LabelGeneratedAt *time.Time        `gorm:"type:timestamptz"`
+	DispatchedBy     *uuid.UUID        `gorm:"type:uuid"`
 	DepartureTime    *time.Time        `gorm:"type:timestamptz"`
+	DeliveredAt      *time.Time        `gorm:"type:timestamptz"`
 	CreatedAt        time.Time         `gorm:"type:timestamptz;default:now()"`
 
 	Details []WmsShipmentDetail `gorm:"foreignKey:ShipmentID"`
@@ -26,8 +32,6 @@ type WmsShipment struct {
 
 func (WmsShipment) TableName() string { return "wms.wms_shipments" }
 
-// WmsShipmentDetail represents a line in a WMS shipment.
-// Table: wms.wms_shipment_details
 type WmsShipmentDetail struct {
 	ID               uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	TenantID         uuid.UUID `gorm:"type:uuid;not null"`

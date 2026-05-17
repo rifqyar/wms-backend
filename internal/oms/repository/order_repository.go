@@ -21,10 +21,16 @@ type OrderRepository interface {
 	Save(ctx context.Context, order *domain.SalesOrder) error
 	FindByID(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.SalesOrder, error)
 	FindByOrderNumber(ctx context.Context, tenantID uuid.UUID, orderNumber string) (*domain.SalesOrder, error)
+	FindBySourceDocument(ctx context.Context, tenantID uuid.UUID, sourceType string, sourceID uuid.UUID) (*domain.SalesOrder, error)
 	List(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.OrderStatus) ([]*domain.SalesOrder, int64, error)
 	Update(ctx context.Context, order *domain.SalesOrder) error
 	ReplaceSalesOrderDetails(ctx context.Context, tenantID, orderID uuid.UUID, details []domain.SalesOrderDetail) error
 	SaveStatusHistory(ctx context.Context, history *domain.OrderStatusHistory) error
+	SaveOrderHold(ctx context.Context, hold *domain.OrderHold) error
+	FindActiveHold(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.OrderHold, error)
+	ReleaseActiveHolds(ctx context.Context, tenantID, orderID uuid.UUID, releasedBy *uuid.UUID, releaseReason string) error
+	MarkSalesOrderLinesOnHold(ctx context.Context, tenantID, orderID uuid.UUID) error
+	RestoreSalesOrderLinesAfterHold(ctx context.Context, tenantID, orderID uuid.UUID) error
 	GetSoftAvailableQty(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (float64, error)
 	SaveAllocations(ctx context.Context, allocations []domain.Allocation) error
 	UpdateSalesOrderDetailAllocation(ctx context.Context, detail *domain.SalesOrderDetail) error
@@ -33,6 +39,7 @@ type OrderRepository interface {
 	SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error
 	FindPurchaseOrderByID(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.PurchaseOrder, error)
 	UpdatePurchaseOrderStatus(ctx context.Context, tenantID, orderID uuid.UUID, status domain.POStatus) error
+	UpdatePurchaseOrderIntercompanyLink(ctx context.Context, tenantID, poID, soID uuid.UUID, soNo string, sellerTenantID uuid.UUID) error
 	IncrementPurchaseOrderReceivedQty(ctx context.Context, tenantID, orderID, productID uuid.UUID, qty float64) error
 	RefreshPurchaseOrderReceiptStatus(ctx context.Context, tenantID, orderID uuid.UUID) error
 	ListPurchaseOrders(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.POStatus) ([]*domain.PurchaseOrder, int64, error)
@@ -86,6 +93,18 @@ func (r *orderRepository) FindByOrderNumber(ctx context.Context, tenantID uuid.U
 	return &order, err
 }
 
+func (r *orderRepository) FindBySourceDocument(ctx context.Context, tenantID uuid.UUID, sourceType string, sourceID uuid.UUID) (*domain.SalesOrder, error) {
+	var order domain.SalesOrder
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND source_document_type = ? AND source_document_id = ?", tenantID, sourceType, sourceID).
+		First(&order).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("sales order")
+	}
+	return &order, err
+}
+
 func (r *orderRepository) List(
 	ctx context.Context,
 	tenantID uuid.UUID,
@@ -132,6 +151,60 @@ func (r *orderRepository) ReplaceSalesOrderDetails(ctx context.Context, tenantID
 
 func (r *orderRepository) SaveStatusHistory(ctx context.Context, history *domain.OrderStatusHistory) error {
 	return r.db(ctx).WithContext(ctx).Create(history).Error
+}
+
+func (r *orderRepository) SaveOrderHold(ctx context.Context, hold *domain.OrderHold) error {
+	return r.db(ctx).WithContext(ctx).Create(hold).Error
+}
+
+func (r *orderRepository) FindActiveHold(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.OrderHold, error) {
+	var hold domain.OrderHold
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND sales_order_id = ? AND released_at IS NULL", tenantID, orderID).
+		Order("created_at DESC").
+		First(&hold).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("active order hold")
+	}
+	return &hold, err
+}
+
+func (r *orderRepository) ReleaseActiveHolds(ctx context.Context, tenantID, orderID uuid.UUID, releasedBy *uuid.UUID, releaseReason string) error {
+	updates := map[string]any{
+		"released_at":    gorm.Expr("NOW()"),
+		"release_reason": releaseReason,
+	}
+	if releasedBy != nil {
+		updates["released_by"] = *releasedBy
+	}
+	return r.db(ctx).WithContext(ctx).
+		Model(&domain.OrderHold{}).
+		Where("tenant_id = ? AND sales_order_id = ? AND released_at IS NULL", tenantID, orderID).
+		Updates(updates).Error
+}
+
+func (r *orderRepository) MarkSalesOrderLinesOnHold(ctx context.Context, tenantID, orderID uuid.UUID) error {
+	return r.db(ctx).WithContext(ctx).
+		Model(&domain.SalesOrderDetail{}).
+		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
+		Where("line_status NOT IN ?", []domain.LineStatus{domain.LineStatusShipped, domain.LineStatusClosed, domain.LineStatusCancelled}).
+		Update("line_status", domain.LineStatusOnHold).Error
+}
+
+func (r *orderRepository) RestoreSalesOrderLinesAfterHold(ctx context.Context, tenantID, orderID uuid.UUID) error {
+	return r.db(ctx).WithContext(ctx).Exec(`
+		UPDATE oms.oms_sales_order_details
+		SET line_status = CASE
+			WHEN shipped_qty >= ordered_qty THEN ?
+			WHEN allocated_qty >= ordered_qty THEN ?
+			WHEN allocated_qty > 0 THEN ?
+			WHEN backorder_qty > 0 THEN ?
+			ELSE ?
+		END
+		WHERE tenant_id = ?
+		  AND sales_order_id = ?
+		  AND line_status = ?
+	`, domain.LineStatusClosed, domain.LineStatusAllocated, domain.LineStatusPartiallyAllocated, domain.LineStatusBackordered, domain.LineStatusOpen, tenantID, orderID, domain.LineStatusOnHold).Error
 }
 
 func (r *orderRepository) GetSoftAvailableQty(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (float64, error) {
@@ -222,6 +295,28 @@ func (r *orderRepository) UpdatePurchaseOrderStatus(ctx context.Context, tenantI
 		Model(&domain.PurchaseOrder{}).
 		Where("tenant_id = ? AND id = ?", tenantID, orderID).
 		Update("po_status", status)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return apperr.ErrNotFound("purchase order")
+	}
+	return nil
+}
+
+func (r *orderRepository) UpdatePurchaseOrderIntercompanyLink(ctx context.Context, tenantID, poID, soID uuid.UUID, soNo string, sellerTenantID uuid.UUID) error {
+	res := r.db(ctx).WithContext(ctx).
+		Model(&domain.PurchaseOrder{}).
+		Where("tenant_id = ? AND id = ?", tenantID, poID).
+		Updates(map[string]any{
+			"linked_sales_order_id": soID,
+			"linked_document_type":  "SALES_ORDER",
+			"linked_document_id":    soID,
+			"linked_document_no":    soNo,
+			"intercompany":          true,
+			"buying_tenant_id":      tenantID,
+			"selling_tenant_id":     sellerTenantID,
+		})
 	if res.Error != nil {
 		return res.Error
 	}

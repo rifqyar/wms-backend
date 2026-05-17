@@ -16,6 +16,9 @@ type StockRepository interface {
 	// FindBalance retrieves a specific stock line by its full composite key.
 	FindBalance(ctx context.Context, tenantID, warehouseID, productID, binLocationID uuid.UUID, status domain.InventoryStatus, batchNo, serialNo string) (*domain.InventoryBalance, error)
 
+	// FindBalanceByProductAndBatch retrieves a stock line by tenant, warehouse, product, batch, serial (regardless of status).
+	FindBalanceByProductAndBatch(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, batchNo, serialNo string) (*domain.InventoryBalance, error)
+
 	// FindForUpdate acquires a pessimistic row lock (SELECT FOR UPDATE).
 	FindForUpdate(ctx context.Context, tenantID, warehouseID, productID, binLocationID uuid.UUID, status domain.InventoryStatus, batchNo, serialNo string) (*domain.InventoryBalance, error)
 
@@ -23,11 +26,18 @@ type StockRepository interface {
 	// Uses SKIP LOCKED to avoid blocking concurrent transactions.
 	FindAvailableByProduct(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, strategy domain.InventoryStrategy) ([]*domain.InventoryBalance, error)
 
+	// FindAvailableByProductAndWarehouse returns available stock records for a product in a warehouse
+	// without requiring a specific strategy (defaults to FIFO).
+	FindAvailableByProductAndWarehouse(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) ([]*domain.InventoryBalance, error)
+
 	// Save persists a new stock record.
 	Save(ctx context.Context, balance *domain.InventoryBalance) error
 
 	// Update persists changes to a stock record.
 	Update(ctx context.Context, balance *domain.InventoryBalance) error
+
+	// UpdateBalance updates a balance by composite key.
+	UpdateBalance(ctx context.Context, balance *domain.InventoryBalance) error
 
 	// Upsert menambah stok jika belum ada, atau update qty jika PK sudah ada. (Dibutuhkan untuk Putaway)
 	Upsert(ctx context.Context, balance *domain.InventoryBalance) error
@@ -76,6 +86,10 @@ type ReservationRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.InventoryReservation, error)
 
 	FindByReference(ctx context.Context, tenantID, warehouseID uuid.UUID, docType domain.SourceDocumentType, docID uuid.UUID) ([]*domain.InventoryReservation, error)
+
+	FindBySourceDocument(ctx context.Context, tenantID, warehouseID, sourceDocumentID uuid.UUID) ([]*domain.InventoryReservation, error)
+
+	ReleaseBySourceDocument(ctx context.Context, tenantID, warehouseID, sourceDocumentID uuid.UUID) error
 
 	Delete(ctx context.Context, id uuid.UUID) error
 

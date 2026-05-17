@@ -16,6 +16,12 @@ type SalesOrder struct {
 	OrderNo               string         `gorm:"type:varchar(50);not null"`
 	CustomerID            uuid.UUID      `gorm:"type:uuid;not null"`
 	CustomerCode          string         `gorm:"type:varchar(50)"`
+	SoldToID              *uuid.UUID     `gorm:"type:uuid;column:sold_to_id"`
+	SoldToCode            string         `gorm:"type:varchar(50);column:sold_to_code"`
+	ShipToID              *uuid.UUID     `gorm:"type:uuid;column:ship_to_id"`
+	ShipToCode            string         `gorm:"type:varchar(50);column:ship_to_code"`
+	BillToID              *uuid.UUID     `gorm:"type:uuid;column:bill_to_id"`
+	BillToCode            string         `gorm:"type:varchar(50);column:bill_to_code"`
 	OrderStatus           OrderStatus    `gorm:"type:smallint;not null;default:0"`
 	OrderDate             time.Time      `gorm:"type:timestamptz;not null"`
 	RequestedShipDate     *time.Time     `gorm:"type:timestamptz"`
@@ -31,6 +37,9 @@ type SalesOrder struct {
 	SourceDocumentID      *uuid.UUID     `gorm:"type:uuid"`
 	SourceDocumentNo      string         `gorm:"type:varchar(50)"`
 	LinkedPurchaseOrderID *uuid.UUID     `gorm:"type:uuid"`
+	LinkedDocumentType    string         `gorm:"type:varchar(30)"`
+	LinkedDocumentID      *uuid.UUID     `gorm:"type:uuid"`
+	LinkedDocumentNo      string         `gorm:"type:varchar(50)"`
 	Intercompany          bool           `gorm:"not null;default:false"`
 	BuyingTenantID        *uuid.UUID     `gorm:"type:uuid"`
 	SellingTenantID       *uuid.UUID     `gorm:"type:uuid"`

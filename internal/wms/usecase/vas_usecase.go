@@ -23,6 +23,7 @@ import (
 type BaseVASUseCase struct {
 	VASRepo      repository.VASRepository
 	TaskRepo     task_repo.TaskRepository
+	StockRepo    inv_repo.StockRepository
 	MovementRepo inv_repo.MovementRepository
 	OutboxRepo   OutboxSaver
 	Uow          transaction.UnitOfWork
@@ -213,6 +214,15 @@ func (uc *StartVASTaskUseCase) Execute(ctx context.Context, input StartVASTaskIn
 		if task.TaskType != task_domain.TaskTypeVAS {
 			return apperr.ErrConflict("Not a VAS task")
 		}
+		if task.TenantID != input.TenantID {
+			return apperr.ErrForbidden("tenant mismatch")
+		}
+		if task.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("warehouse mismatch")
+		}
+		if task.TaskStatus != task_domain.TaskStatusPending && task.TaskStatus != task_domain.TaskStatusAssigned {
+			return apperr.ErrConflict("VAS task must be pending or assigned to start")
+		}
 
 		vasTask, err := uc.VASRepo.FindTaskByTaskID(txCtx, task.ID)
 		if err != nil {
@@ -269,6 +279,15 @@ func (uc *CompleteVASTaskUseCase) Execute(ctx context.Context, input CompleteVAS
 		if err != nil {
 			return err
 		}
+		if task.TenantID != input.TenantID {
+			return apperr.ErrForbidden("tenant mismatch")
+		}
+		if task.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("warehouse mismatch")
+		}
+		if task.TaskType != task_domain.TaskTypeVAS {
+			return apperr.ErrConflict("not a VAS task")
+		}
 
 		vasTask, err := uc.VASRepo.FindTaskByTaskID(txCtx, task.ID)
 		if err != nil {
@@ -283,6 +302,9 @@ func (uc *CompleteVASTaskUseCase) Execute(ctx context.Context, input CompleteVAS
 
 		// 1. Record Materials Consumed
 		for _, mInput := range input.ConsumedMaterials {
+			if mInput.Qty <= 0 {
+				return apperr.ErrBadRequest("consumed material quantity must be greater than zero")
+			}
 			mat := &domain.VASMaterial{
 				ID:          uuid.New(),
 				TenantID:    input.TenantID,
@@ -297,11 +319,32 @@ func (uc *CompleteVASTaskUseCase) Execute(ctx context.Context, input CompleteVAS
 
 			// Deduct material from Workstation Bin
 			if vasTask.WorkstationBinID != nil {
+				balances, err := uc.StockRepo.FindAvailableByProduct(txCtx, input.TenantID, input.WarehouseID, mInput.ProductID, inv_domain.StrategyFIFO)
+				if err != nil {
+					return fmt.Errorf("find VAS material stock: %w", err)
+				}
+				var source *inv_domain.InventoryBalance
+				for _, b := range balances {
+					if b.BinLocationID == *vasTask.WorkstationBinID && b.QtyAvailable >= mInput.Qty {
+						source = b
+						break
+					}
+				}
+				if source == nil {
+					return apperr.ErrConflict("insufficient VAS workstation stock")
+				}
+				if err := source.AdjustQty(-mInput.Qty); err != nil {
+					return fmt.Errorf("consume VAS material stock: %w", err)
+				}
+				if err := uc.StockRepo.UpdateBalance(txCtx, source); err != nil {
+					return fmt.Errorf("update VAS material stock: %w", err)
+				}
+
 				mov := inv_domain.NewInventoryMovement(
 					input.TenantID, input.WarehouseID, mInput.ProductID, vasTask.VASOrderID,
 					fmt.Sprintf("MOV-VAS-MAT-%d", now.UnixNano()),
 					inv_domain.MovementTypeAdjustment, inv_domain.ReferenceTypeOutbound, // Could be specialized ReferenceTypeVAS
-					vasTask.WorkstationBinID, uuid.Nil, inv_domain.InventoryStatusAvailable, "", "", -mInput.Qty, "PCS", now, &input.UserID,
+					vasTask.WorkstationBinID, uuid.Nil, inv_domain.InventoryStatusAvailable, source.BatchNo, source.SerialNo, -mInput.Qty, "PCS", now, &input.UserID,
 				)
 				if err := uc.MovementRepo.Append(txCtx, mov); err != nil {
 					return err
@@ -322,7 +365,7 @@ func (uc *CompleteVASTaskUseCase) Execute(ctx context.Context, input CompleteVAS
 		}
 
 		// 3. Emit Event based on Activity
-		eventName := "VASTaskCompleted"
+		eventName := "VASCompleted"
 		if vasTask.ActivityType == domain.VASActivityRepack {
 			eventName = "RepackCompleted"
 		} else if vasTask.ActivityType == domain.VASActivityRelabel {
@@ -369,11 +412,34 @@ func (uc *ExecuteKittingUseCase) Execute(ctx context.Context, input ExecuteKitti
 
 		// 1. Deduct Components
 		for _, comp := range input.Components {
+			if comp.Qty <= 0 {
+				return apperr.ErrBadRequest("component quantity must be greater than zero")
+			}
+			balances, err := uc.StockRepo.FindAvailableByProduct(txCtx, input.TenantID, input.WarehouseID, comp.ProductID, inv_domain.StrategyFIFO)
+			if err != nil {
+				return fmt.Errorf("find kitting component stock: %w", err)
+			}
+			var source *inv_domain.InventoryBalance
+			for _, b := range balances {
+				if b.BinLocationID == input.WorkstationBinID && b.QtyAvailable >= comp.Qty {
+					source = b
+					break
+				}
+			}
+			if source == nil {
+				return apperr.ErrConflict("insufficient kitting component stock")
+			}
+			if err := source.AdjustQty(-comp.Qty); err != nil {
+				return fmt.Errorf("consume kitting component stock: %w", err)
+			}
+			if err := uc.StockRepo.UpdateBalance(txCtx, source); err != nil {
+				return fmt.Errorf("update kitting component stock: %w", err)
+			}
 			movOut := inv_domain.NewInventoryMovement(
 				input.TenantID, input.WarehouseID, comp.ProductID, refID,
 				fmt.Sprintf("MOV-KIT-OUT-%d", now.UnixNano()),
 				inv_domain.MovementTypeAdjustment, inv_domain.ReferenceTypeOutbound, // Special Ref type would be better
-				&input.WorkstationBinID, uuid.Nil, inv_domain.InventoryStatusAvailable, "", "", -comp.Qty, "PCS", now, &input.UserID,
+				&input.WorkstationBinID, uuid.Nil, inv_domain.InventoryStatusAvailable, source.BatchNo, source.SerialNo, -comp.Qty, "PCS", now, &input.UserID,
 			)
 			if err := uc.MovementRepo.Append(txCtx, movOut); err != nil {
 				return err
@@ -381,6 +447,24 @@ func (uc *ExecuteKittingUseCase) Execute(ctx context.Context, input ExecuteKitti
 		}
 
 		// 2. Add Finished Kit
+		if input.QtyProduced <= 0 {
+			return apperr.ErrBadRequest("kit produced quantity must be greater than zero")
+		}
+		kitBalance := &inv_domain.InventoryBalance{
+			TenantID:        input.TenantID,
+			WarehouseID:     input.WarehouseID,
+			ProductID:       input.KitProductID,
+			BinLocationID:   input.WorkstationBinID,
+			InventoryStatus: inv_domain.InventoryStatusAvailable,
+			BatchNo:         "",
+			SerialNo:        "",
+			QtyOnHand:       input.QtyProduced,
+			QtyAvailable:    input.QtyProduced,
+			UpdatedAt:       now,
+		}
+		if err := uc.StockRepo.Upsert(txCtx, kitBalance); err != nil {
+			return fmt.Errorf("receive kitted product stock: %w", err)
+		}
 		movIn := inv_domain.NewInventoryMovement(
 			input.TenantID, input.WarehouseID, input.KitProductID, refID,
 			fmt.Sprintf("MOV-KIT-IN-%d", now.UnixNano()),

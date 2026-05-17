@@ -24,14 +24,16 @@ func (OrderStatusHistory) TableName() string { return "oms.oms_order_status_hist
 // OrderHold represents a hold placed on an order preventing fulfillment.
 // Table: oms.oms_order_holds
 type OrderHold struct {
-	ID           uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID     uuid.UUID  `gorm:"type:uuid;not null"`
-	SalesOrderID uuid.UUID  `gorm:"type:uuid;not null"`
-	HoldType     HoldType   `gorm:"type:smallint;not null"`
-	HoldReason   string     `gorm:"type:text"`
-	ReleasedBy   *uuid.UUID `gorm:"type:uuid"`
-	ReleasedAt   *time.Time `gorm:"type:timestamptz"`
-	CreatedAt    time.Time  `gorm:"type:timestamptz;default:now()"`
+	ID             uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID       uuid.UUID  `gorm:"type:uuid;not null"`
+	SalesOrderID   uuid.UUID  `gorm:"type:uuid;not null"`
+	HoldType       HoldType   `gorm:"type:smallint;not null"`
+	HoldReason     string     `gorm:"type:text"`
+	PreviousStatus *int16     `gorm:"type:smallint"`
+	ReleasedBy     *uuid.UUID `gorm:"type:uuid"`
+	ReleasedAt     *time.Time `gorm:"type:timestamptz"`
+	ReleaseReason  string     `gorm:"type:text"`
+	CreatedAt      time.Time  `gorm:"type:timestamptz;default:now()"`
 }
 
 func (OrderHold) TableName() string { return "oms.oms_order_holds" }

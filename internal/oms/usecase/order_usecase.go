@@ -89,6 +89,12 @@ type CreateSalesOrderInput struct {
 	WarehouseCode     string
 	CustomerID        *uuid.UUID
 	CustomerCode      string
+	SoldToID          *uuid.UUID
+	SoldToCode        string
+	ShipToID          *uuid.UUID
+	ShipToCode        string
+	BillToID          *uuid.UUID
+	BillToCode        string
 	RequestedShipDate *time.Time
 	SLADeadline       *time.Time
 	PriorityLevel     *domain.PriorityLevel
@@ -154,6 +160,12 @@ func (uc *CreateSalesOrderUseCase) Execute(ctx context.Context, input CreateSale
 		OrderStatus:       domain.OrderStatusDraft,
 		CustomerID:        customer.ID,
 		CustomerCode:      customer.CustomerCode,
+		SoldToID:          input.SoldToID,
+		SoldToCode:        input.SoldToCode,
+		ShipToID:          input.ShipToID,
+		ShipToCode:        input.ShipToCode,
+		BillToID:          input.BillToID,
+		BillToCode:        input.BillToCode,
 		OrderDate:         time.Now().UTC(),
 		RequestedShipDate: input.RequestedShipDate,
 		PriorityLevel:     priority,
@@ -270,6 +282,12 @@ type UpdateSalesOrderInput struct {
 	WarehouseCode     string
 	CustomerID        *uuid.UUID
 	CustomerCode      string
+	SoldToID          *uuid.UUID
+	SoldToCode        string
+	ShipToID          *uuid.UUID
+	ShipToCode        string
+	BillToID          *uuid.UUID
+	BillToCode        string
 	RequestedShipDate *time.Time
 	SLADeadline       *time.Time
 	PriorityLevel     *domain.PriorityLevel
@@ -338,6 +356,24 @@ func (uc *UpdateSalesOrderUseCase) Execute(ctx context.Context, input UpdateSale
 		if input.BillingAddress != nil {
 			order.BillingAddress = input.BillingAddress
 		}
+		if input.SoldToID != nil {
+			order.SoldToID = input.SoldToID
+		}
+		if input.SoldToCode != "" {
+			order.SoldToCode = input.SoldToCode
+		}
+		if input.ShipToID != nil {
+			order.ShipToID = input.ShipToID
+		}
+		if input.ShipToCode != "" {
+			order.ShipToCode = input.ShipToCode
+		}
+		if input.BillToID != nil {
+			order.BillToID = input.BillToID
+		}
+		if input.BillToCode != "" {
+			order.BillToCode = input.BillToCode
+		}
 
 		if err := uc.orderRepo.Update(txCtx, order); err != nil {
 			return err
@@ -405,6 +441,14 @@ type SalesOrderWorkflowInput struct {
 	Reason   string
 }
 
+type SalesOrderHoldInput struct {
+	TenantID uuid.UUID
+	OrderRef string
+	UserID   *uuid.UUID
+	HoldType domain.HoldType
+	Reason   string
+}
+
 type SalesOrderWorkflowUseCase struct {
 	uow       transaction.UnitOfWork
 	orderRepo repository.OrderRepository
@@ -449,6 +493,121 @@ func (uc *SalesOrderWorkflowUseCase) Cancel(ctx context.Context, input SalesOrde
 			uc.log.Error("failed to create sales order cancelled outbox event", zap.Error(err))
 		}
 		updated = order
+		return nil
+	})
+	return updated, err
+}
+
+func (uc *SalesOrderWorkflowUseCase) PlaceHold(ctx context.Context, input SalesOrderHoldInput) (*domain.SalesOrder, error) {
+	var updated *domain.SalesOrder
+	err := uc.uow.Do(ctx, func(txCtx context.Context) error {
+		order, err := findSalesOrderByRef(txCtx, uc.orderRepo, input.TenantID, input.OrderRef)
+		if err != nil {
+			return err
+		}
+		if !canPlaceHold(order.OrderStatus) {
+			return apperr.ErrBadRequest("sales order cannot be placed on hold from current status")
+		}
+		if _, err := uc.orderRepo.FindActiveHold(txCtx, input.TenantID, order.ID); err == nil {
+			return apperr.ErrConflict("sales order already has an active hold")
+		} else if !isNotFound(err) {
+			return err
+		}
+
+		oldStatus := int16(order.OrderStatus)
+		hold := &domain.OrderHold{
+			ID:             uuid.New(),
+			TenantID:       input.TenantID,
+			SalesOrderID:   order.ID,
+			HoldType:       input.HoldType,
+			HoldReason:     strings.TrimSpace(input.Reason),
+			PreviousStatus: &oldStatus,
+			CreatedAt:      time.Now().UTC(),
+		}
+		if err := uc.orderRepo.SaveOrderHold(txCtx, hold); err != nil {
+			return err
+		}
+		order.OrderStatus = domain.OrderStatusOnHold
+		if err := uc.orderRepo.Update(txCtx, order); err != nil {
+			return err
+		}
+		if err := uc.orderRepo.MarkSalesOrderLinesOnHold(txCtx, input.TenantID, order.ID); err != nil {
+			return err
+		}
+		if err := uc.recordHistory(txCtx, order, &oldStatus, int16(domain.OrderStatusOnHold), input.UserID, "hold placed: "+hold.HoldReason); err != nil {
+			return err
+		}
+		if err := saveSalesOrderEvent(txCtx, input.TenantID, order.ID, "SalesOrderPlacedOnHold", map[string]any{
+			"tenant_id":       input.TenantID,
+			"order_id":        order.ID,
+			"order_no":        order.OrderNo,
+			"hold_id":         hold.ID,
+			"hold_type":       input.HoldType,
+			"reason":          hold.HoldReason,
+			"previous_status": oldStatus,
+			"user_id":         input.UserID,
+		}); err != nil {
+			uc.log.Error("failed to create sales order hold outbox event", zap.Error(err))
+		}
+		refreshed, err := uc.orderRepo.FindByID(txCtx, input.TenantID, order.ID)
+		if err != nil {
+			return err
+		}
+		updated = refreshed
+		return nil
+	})
+	return updated, err
+}
+
+func (uc *SalesOrderWorkflowUseCase) ReleaseHold(ctx context.Context, input SalesOrderWorkflowInput) (*domain.SalesOrder, error) {
+	var updated *domain.SalesOrder
+	err := uc.uow.Do(ctx, func(txCtx context.Context) error {
+		order, err := findSalesOrderByRef(txCtx, uc.orderRepo, input.TenantID, input.OrderRef)
+		if err != nil {
+			return err
+		}
+		if order.OrderStatus != domain.OrderStatusOnHold {
+			return apperr.ErrBadRequest("sales order is not on hold")
+		}
+		hold, err := uc.orderRepo.FindActiveHold(txCtx, input.TenantID, order.ID)
+		if err != nil {
+			return err
+		}
+
+		newStatus := domain.OrderStatusSubmitted
+		if hold.PreviousStatus != nil {
+			newStatus = domain.OrderStatus(*hold.PreviousStatus)
+		}
+		oldStatus := int16(order.OrderStatus)
+		if err := uc.orderRepo.ReleaseActiveHolds(txCtx, input.TenantID, order.ID, input.UserID, strings.TrimSpace(input.Reason)); err != nil {
+			return err
+		}
+		order.OrderStatus = newStatus
+		if err := uc.orderRepo.Update(txCtx, order); err != nil {
+			return err
+		}
+		if err := uc.orderRepo.RestoreSalesOrderLinesAfterHold(txCtx, input.TenantID, order.ID); err != nil {
+			return err
+		}
+		if err := uc.recordHistory(txCtx, order, &oldStatus, int16(newStatus), input.UserID, "hold released: "+strings.TrimSpace(input.Reason)); err != nil {
+			return err
+		}
+		if err := saveSalesOrderEvent(txCtx, input.TenantID, order.ID, "SalesOrderHoldReleased", map[string]any{
+			"tenant_id":  input.TenantID,
+			"order_id":   order.ID,
+			"order_no":   order.OrderNo,
+			"hold_id":    hold.ID,
+			"reason":     input.Reason,
+			"new_status": newStatus,
+			"user_id":    input.UserID,
+		}); err != nil {
+			uc.log.Error("failed to create sales order hold release outbox event", zap.Error(err))
+		}
+		refreshed, err := uc.orderRepo.FindByID(txCtx, input.TenantID, order.ID)
+		if err != nil {
+			return err
+		}
+		updated = refreshed
 		return nil
 	})
 	return updated, err
@@ -504,6 +663,19 @@ func (uc *SalesOrderWorkflowUseCase) recordHistory(ctx context.Context, order *d
 		ChangedBy:    userID,
 		ChangedAt:    time.Now().UTC(),
 	})
+}
+
+func canPlaceHold(status domain.OrderStatus) bool {
+	switch status {
+	case domain.OrderStatusDraft,
+		domain.OrderStatusSubmitted,
+		domain.OrderStatusApproved,
+		domain.OrderStatusAllocated,
+		domain.OrderStatusPartiallyAllocated:
+		return true
+	default:
+		return false
+	}
 }
 
 func findSalesOrderByRef(ctx context.Context, repo repository.OrderRepository, tenantID uuid.UUID, ref string) (*domain.SalesOrder, error) {
@@ -606,6 +778,11 @@ func (uc *AllocateSalesOrderUseCase) Execute(ctx context.Context, input Allocate
 	err := uc.uow.Do(ctx, func(txCtx context.Context) error {
 		order, err := findSalesOrderByRef(txCtx, uc.orderRepo, input.TenantID, input.OrderRef)
 		if err != nil {
+			return err
+		}
+		if _, err := uc.orderRepo.FindActiveHold(txCtx, input.TenantID, order.ID); err == nil || order.OrderStatus == domain.OrderStatusOnHold {
+			return apperr.ErrBadRequest("sales order is on hold and cannot be allocated")
+		} else if !isNotFound(err) {
 			return err
 		}
 		if order.OrderStatus != domain.OrderStatusApproved && order.OrderStatus != domain.OrderStatusPartiallyAllocated {
@@ -918,13 +1095,14 @@ func (uc *CreatePurchaseOrderUseCase) Execute(ctx context.Context, input CreateP
 			"tenant_id":         input.TenantID,
 			"purchase_order_id": order.ID,
 			"supplier_id":       input.SupplierID,
+			"po_no":             order.PONo,
 		})
 		outboxEvent := &int_domain.IntegrationOutbox{
 			ID:            uuid.New(),
 			TenantID:      input.TenantID,
 			AggregateType: "PurchaseOrder",
 			AggregateID:   order.ID,
-			EventType:     "PurchaseOrderCreatedEvent",
+			EventType:     EventPurchaseOrderCreated,
 			EventPayload:  eventPayload,
 		}
 		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {

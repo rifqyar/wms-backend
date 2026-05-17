@@ -1,0 +1,476 @@
+package http
+
+import (
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/rifqyar/wms-backend/internal/wms/domain"
+	"github.com/rifqyar/wms-backend/internal/wms/usecase"
+	"github.com/rifqyar/wms-backend/pkg/pagination"
+	"github.com/rifqyar/wms-backend/pkg/response"
+	"github.com/rifqyar/wms-backend/pkg/validator"
+)
+
+// ---- Picking Response DTOs ----------------------------------------------
+
+type PickingDetailResponse struct {
+	ID               uuid.UUID  `json:"id"`
+	TenantID         uuid.UUID  `json:"tenant_id"`
+	PickingID        uuid.UUID  `json:"picking_id"`
+	OutboundDetailID uuid.UUID  `json:"outbound_detail_id"`
+	ProductID        uuid.UUID  `json:"product_id"`
+	SourceBinID      uuid.UUID  `json:"source_bin_id"`
+	TargetBinID      *uuid.UUID `json:"target_bin_id,omitempty"`
+	PickedQty        float64    `json:"picked_qty"`
+	ConfirmedQty     float64    `json:"confirmed_qty"`
+	ShortQty         float64    `json:"short_qty"`
+	BatchNo          string     `json:"batch_no,omitempty"`
+	SerialNo         string     `json:"serial_no,omitempty"`
+	LineStatus       int16      `json:"line_status"`
+	DenialReason     *string    `json:"denial_reason,omitempty"`
+}
+
+type PickingResponse struct {
+	ID               uuid.UUID             `json:"id"`
+	TenantID         uuid.UUID             `json:"tenant_id"`
+	WarehouseID      uuid.UUID             `json:"warehouse_id"`
+	PickingNo        string                `json:"picking_no"`
+	OutboundHeaderID uuid.UUID             `json:"outbound_header_id"`
+	WaveID           *uuid.UUID            `json:"wave_id,omitempty"`
+	PickingStatus    int16                 `json:"picking_status"`
+	PickedBy         *uuid.UUID            `json:"picked_by,omitempty"`
+	PickedAt         *string               `json:"picked_at,omitempty"`
+	AssignedTo       *uuid.UUID            `json:"assigned_to,omitempty"`
+	TotalLines       int                   `json:"total_lines"`
+	TotalQty         float64               `json:"total_qty"`
+	PickedQty        float64               `json:"picked_qty"`
+	ShortQty         float64               `json:"short_qty"`
+	Details          []PickingDetailResponse `json:"details,omitempty"`
+	CreatedAt        string                `json:"created_at"`
+}
+
+func toPickingResponse(p *domain.Picking) PickingResponse {
+	resp := PickingResponse{
+		ID:               p.ID,
+		TenantID:         p.TenantID,
+		WarehouseID:      p.WarehouseID,
+		PickingNo:        p.PickingNo,
+		OutboundHeaderID: p.OutboundHeaderID,
+		WaveID:           p.WaveID,
+		PickingStatus:    int16(p.PickingStatus),
+		PickedBy:         p.PickedBy,
+		AssignedTo:       p.AssignedTo,
+		TotalLines:       p.TotalLines,
+		TotalQty:         p.TotalQty,
+		PickedQty:        p.PickedQty,
+		ShortQty:         p.ShortQty,
+		CreatedAt:        p.CreatedAt.Format("2006-01-02T15:04:05Z"),
+	}
+	if p.PickedAt != nil {
+		s := p.PickedAt.Format("2006-01-02T15:04:05Z")
+		resp.PickedAt = &s
+	}
+	if len(p.Details) > 0 {
+		resp.Details = make([]PickingDetailResponse, len(p.Details))
+		for i, d := range p.Details {
+			resp.Details[i] = PickingDetailResponse{
+				ID:               d.ID,
+				TenantID:         d.TenantID,
+				PickingID:        d.PickingID,
+				OutboundDetailID: d.OutboundDetailID,
+				ProductID:        d.ProductID,
+				SourceBinID:      d.SourceBinID,
+				TargetBinID:      d.TargetBinID,
+				PickedQty:        d.PickedQty,
+				ConfirmedQty:     d.ConfirmedQty,
+				ShortQty:         d.ShortQty,
+				BatchNo:          d.BatchNo,
+				SerialNo:         d.SerialNo,
+				LineStatus:       int16(d.LineStatus),
+				DenialReason:     d.DenialReason,
+			}
+		}
+	}
+	return resp
+}
+
+// ---- Generate Picking -----------------------------------------------------
+
+type GeneratePickingRequest struct {
+	WaveID string `json:"wave_id" validate:"required,uuid"`
+}
+
+func (h *Handler) GeneratePicking(c *gin.Context) {
+	var req GeneratePickingRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	waveID, _ := uuid.Parse(req.WaveID)
+
+	out, err := h.generatePickingUC.Execute(ctx, usecase.GeneratePickingInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		WaveID:     waveID,
+		UserID:     userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "picking tasks generated", out)
+}
+
+// ---- Start Picking -------------------------------------------------------
+
+func (h *Handler) StartPicking(c *gin.Context) {
+	pickingID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.startPickingUC.Execute(ctx, usecase.StartPickingInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		PickingID:   pickingID,
+		UserID:      userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "picking started", out)
+}
+
+// ---- Confirm Pick Line ---------------------------------------------------
+
+type ConfirmPickLineRequest struct {
+	ConfirmedQty float64 `json:"confirmed_qty" validate:"required,positive_qty"`
+	BatchNo      string  `json:"batch_no,omitempty"`
+	SerialNo     string  `json:"serial_no,omitempty"`
+}
+
+func (h *Handler) ConfirmPickLine(c *gin.Context) {
+	pickingID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	detailID, err := uuid.Parse(c.Param("detailId"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	var req ConfirmPickLineRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.confirmPickLineUC.Execute(ctx, usecase.ConfirmPickLineInput{
+		TenantID:     tenantID,
+		WarehouseID:  warehouseID,
+		PickingID:    pickingID,
+		DetailID:     detailID,
+		ConfirmedQty: req.ConfirmedQty,
+		BatchNo:      req.BatchNo,
+		SerialNo:     req.SerialNo,
+		UserID:       userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "pick line confirmed", out)
+}
+
+// ---- Short Pick ----------------------------------------------------------
+
+type ShortPickRequest struct {
+	ShortQty     float64 `json:"short_qty"      validate:"required,positive_qty"`
+	DenialReason string  `json:"denial_reason"   validate:"required"`
+}
+
+func (h *Handler) ShortPick(c *gin.Context) {
+	pickingID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	detailID, err := uuid.Parse(c.Param("detailId"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	var req ShortPickRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.shortPickUC.Execute(ctx, usecase.ShortPickInput{
+		TenantID:     tenantID,
+		WarehouseID:  warehouseID,
+		PickingID:    pickingID,
+		DetailID:     detailID,
+		ShortQty:     req.ShortQty,
+		DenialReason: req.DenialReason,
+		UserID:       userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "short pick recorded", out)
+}
+
+// ---- Complete Picking ----------------------------------------------------
+
+func (h *Handler) CompletePicking(c *gin.Context) {
+	pickingID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.completePickingUC.Execute(ctx, usecase.CompletePickingInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		PickingID:   pickingID,
+		UserID:      userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "picking completed", out)
+}
+
+// ---- List Pickings -------------------------------------------------------
+
+func (h *Handler) ListPickings(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	page := pagination.FromGin(c)
+
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	var statusPtr *domain.PickingStatus
+	if s := c.Query("status"); s != "" {
+		if parsed, err := strconv.Atoi(s); err == nil {
+			status := domain.PickingStatus(parsed)
+			statusPtr = &status
+		}
+	}
+
+	out, err := h.listPickingsUC.Execute(ctx, usecase.ListPickingsInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		Limit:       page.Limit,
+		Offset:      page.Offset(),
+		Status:      statusPtr,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	pickings := make([]PickingResponse, len(out.Pickings))
+	for i, p := range out.Pickings {
+		pickings[i] = toPickingResponse(p)
+	}
+	response.Paginated(c, "pickings retrieved", pickings, pagination.NewMeta(page, out.Total))
+}
+
+// ---- Get Picking By ID ---------------------------------------------------
+
+func (h *Handler) GetPickingByID(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	out, err := h.getPickingByIDUC.Execute(ctx, usecase.GetPickingByIDInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		ID:          id,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "picking retrieved", toPickingResponse(out.Picking))
+}
+
+// ---- Generate Replenishment -----------------------------------------------
+
+type GenerateReplenishmentRequest struct {
+	ProductID   string `json:"product_id"    validate:"required,uuid"`
+	SourceBinID string `json:"source_bin_id" validate:"required,uuid"`
+	TargetBinID string `json:"target_bin_id" validate:"required,uuid"`
+	Qty         float64 `json:"qty"           validate:"required,positive_qty"`
+	Priority    int16  `json:"priority,omitempty"`
+}
+
+func (h *Handler) GenerateReplenishment(c *gin.Context) {
+	var req GenerateReplenishmentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	productID, _ := uuid.Parse(req.ProductID)
+	sourceBinID, _ := uuid.Parse(req.SourceBinID)
+	targetBinID, _ := uuid.Parse(req.TargetBinID)
+
+	priority := req.Priority
+	if priority == 0 {
+		priority = 3
+	}
+
+	out, err := h.generateReplenishmentUC.Execute(ctx, usecase.GenerateReplenishmentInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		ProductID:   productID,
+		SourceBinID: sourceBinID,
+		TargetBinID: targetBinID,
+		Qty:         req.Qty,
+		Priority:    priority,
+		UserID:     userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "replenishment task generated", out)
+}
+
+// ---- Start Replenishment --------------------------------------------------
+
+func (h *Handler) StartReplenishment(c *gin.Context) {
+	taskID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.startReplenishmentUC.Execute(ctx, usecase.StartReplenishmentInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		TaskID:      taskID,
+		UserID:      userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "replenishment started", out)
+}
+
+// ---- Complete Replenishment -----------------------------------------------
+
+func (h *Handler) CompleteReplenishment(c *gin.Context) {
+	taskID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.completeReplenishmentUC.Execute(ctx, usecase.CompleteReplenishmentInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		TaskID:      taskID,
+		UserID:      userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "replenishment completed", out)
+}
+
+// ---- List Replenishments --------------------------------------------------
+
+func (h *Handler) ListReplenishments(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	out, err := h.listReplenishmentsUC.Execute(ctx, usecase.ListReplenishmentsInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "replenishment tasks retrieved", out)
+}

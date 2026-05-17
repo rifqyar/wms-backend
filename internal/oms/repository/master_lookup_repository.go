@@ -17,6 +17,8 @@ import (
 type MasterLookupRepository interface {
 	FindCustomerByCode(ctx context.Context, tenantID uuid.UUID, code string) (*masterDomain.Customer, error)
 	FindCustomerByID(ctx context.Context, tenantID, customerID uuid.UUID) (*masterDomain.Customer, error)
+	FindCustomerByInternalTenant(ctx context.Context, tenantID, internalTenantID uuid.UUID) (*masterDomain.Customer, error)
+	FindSupplierByID(ctx context.Context, tenantID, supplierID uuid.UUID) (*masterDomain.Supplier, error)
 	FindProductBySKU(ctx context.Context, tenantID uuid.UUID, skuCode string) (*masterDomain.Product, error)
 	FindProductByID(ctx context.Context, tenantID, productID uuid.UUID) (*masterDomain.Product, error)
 	FindWarehouseByCode(ctx context.Context, tenantID uuid.UUID, code string) (*domain.Warehouse, error)
@@ -51,6 +53,28 @@ func (r *masterLookupRepository) FindCustomerByID(ctx context.Context, tenantID,
 		return nil, apperr.ErrNotFound("customer")
 	}
 	return &customer, err
+}
+
+func (r *masterLookupRepository) FindCustomerByInternalTenant(ctx context.Context, tenantID, internalTenantID uuid.UUID) (*masterDomain.Customer, error) {
+	var customer masterDomain.Customer
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND internal_tenant_id = ? AND is_active = ?", tenantID, internalTenantID, true).
+		First(&customer).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("internal customer mapping")
+	}
+	return &customer, err
+}
+
+func (r *masterLookupRepository) FindSupplierByID(ctx context.Context, tenantID, supplierID uuid.UUID) (*masterDomain.Supplier, error) {
+	var supplier masterDomain.Supplier
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND id = ? AND is_active = ?", tenantID, supplierID, true).
+		First(&supplier).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("supplier")
+	}
+	return &supplier, err
 }
 
 func (r *masterLookupRepository) FindProductBySKU(ctx context.Context, tenantID uuid.UUID, skuCode string) (*masterDomain.Product, error) {

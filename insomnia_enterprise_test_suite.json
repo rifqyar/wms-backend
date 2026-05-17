@@ -26,8 +26,15 @@
         "platform_tenant_id": "00000000-0000-0000-0000-000000000001",
         "frozen_tenant_id": "11111111-1111-1111-1111-111111111111",
         "steel_tenant_id": "22222222-2222-2222-2222-222222222222",
+        "indofood_tenant_id": "33333333-3333-3333-3333-333333333333",
         "super_admin_email": "superadmin@wms.local",
-        "super_admin_pass": "SuperAdmin123!",
+        "super_admin_pass": "Password123!",
+        "frozen_admin_email": "admin.tenant@FROZEN.wms.local",
+        "frozen_admin_pass": "Password123!",
+        "demo_sales_order_no": "SO-DEMO-FROZEN-ALLOC",
+        "demo_hold_order_no": "SO-DEMO-FROZEN-HOLD",
+        "demo_intercompany_po_no": "PO-DEMO-FROZEN-INTERCO",
+        "demo_intercompany_so_no": "SO-DEMO-INDO-INTERCO",
         "csrf_token": ""
       },
       "isPrivate": false,
@@ -604,12 +611,12 @@
       "parentId": "fld_1005",
       "modified": 1778351994872,
       "created": 1778351994872,
-      "url": "{{ _.base_url }}/oms/orders/sales",
+      "url": "{{ _.base_url }}/oms/sales-orders",
       "name": "Create Sales Order",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"customer_id\": \"REPLACE_ME\",\n  \"priority_level\": 1,\n  \"lines\": [\n    {\n      \"product_id\": \"REPLACE_ME\",\n      \"ordered_qty\": 50,\n      \"unit_price\": 100.0\n    }\n  ]\n}"
+        "text": "{\n  \"customer_code\": \"CUST-FROZEN-01\",\n  \"warehouse_code\": \"WH-FROZEN-JKT\",\n  \"priority_level\": 2,\n  \"delivery_address\": {\n    \"label\": \"Alfamart DC Cakung\",\n    \"city\": \"Jakarta\"\n  },\n  \"billing_address\": {\n    \"label\": \"PT Sumber Alfaria Trijaya Tbk\"\n  },\n  \"lines\": [\n    {\n      \"product_code\": \"FRZ-AYAM-UTUH-001\",\n      \"quantity\": 40,\n      \"unit_price\": 42000\n    },\n    {\n      \"product_code\": \"FRZ-DAGING-SAPI-001\",\n      \"quantity\": 20,\n      \"unit_price\": 68000\n    }\n  ]\n}"
       },
       "headers": [
         {
@@ -632,12 +639,12 @@
       "parentId": "fld_1005",
       "modified": 1778351994872,
       "created": 1778351994872,
-      "url": "{{ _.base_url }}/oms/orders/purchase",
+      "url": "{{ _.base_url }}/oms/purchase-orders",
       "name": "Create Purchase Order",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"supplier_id\": \"REPLACE_ME\",\n  \"lines\": [\n    {\n      \"product_id\": \"REPLACE_ME\",\n      \"ordered_qty\": 5000,\n      \"unit_price\": 10.0\n    }\n  ]\n}"
+        "text": "{\n  \"supplier_id\": \"REPLACE_WITH_INT_INDOFOOD_SUPPLIER_UUID\",\n  \"lines\": [\n    {\n      \"product_id\": \"REPLACE_WITH_FRZ_AYAM_PRODUCT_UUID\",\n      \"quantity\": 60\n    }\n  ]\n}"
       },
       "headers": [
         {
@@ -660,11 +667,111 @@
       "parentId": "fld_1005",
       "modified": 1778351994872,
       "created": 1778351994872,
-      "url": "{{ _.base_url }}/oms/orders/sales/REPLACE_ME/approve",
+      "url": "{{ _.base_url }}/oms/sales-orders/REPLACE_ME/approve",
       "name": "Approve Sales Order",
       "method": "POST",
       "body": {},
       "headers": [
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1035a",
+      "parentId": "fld_1005",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/sales-orders/{{ _.demo_sales_order_no }}",
+      "name": "Get Demo Sales Order by Number",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1035b",
+      "parentId": "fld_1005",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/sales-orders/{{ _.demo_sales_order_no }}/allocate",
+      "name": "Soft Allocate Demo Sales Order",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"warehouse_code\": \"WH-FROZEN-JKT\",\n  \"strategy\": 1\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1035c",
+      "parentId": "fld_1005",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/sales-orders/{{ _.demo_hold_order_no }}/hold",
+      "name": "Place Demo Credit Hold",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"hold_type\": \"CREDIT_HOLD\",\n  \"reason\": \"Customer credit limit exceeded\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1035d",
+      "parentId": "fld_1005",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/oms/sales-orders/{{ _.demo_hold_order_no }}/release-hold",
+      "name": "Release Demo Credit Hold",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"Credit manager approved temporary limit increase\"\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
         {
           "name": "X-CSRF-Token",
           "value": "{{ _.csrf_token }}"
@@ -1161,7 +1268,7 @@
       "parentId": "fld_1013",
       "modified": 1778351994872,
       "created": 1778351994872,
-      "url": "{{ _.base_url }}/oms/orders/sales?tenant_id=INVALID",
+      "url": "{{ _.base_url }}/oms/sales-orders?tenant_id=INVALID",
       "name": "Cross-Tenant Access Denial",
       "method": "GET",
       "body": {},
@@ -1182,7 +1289,7 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"email\": \"admin@frozenfood.local\",\n  \"password\": \"Admin123!\",\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\"\n}"
+        "text": "{\n  \"email\": \"{{ _.frozen_admin_email }}\",\n  \"password\": \"{{ _.frozen_admin_pass }}\",\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\"\n}"
       },
       "headers": [
         {
@@ -1218,12 +1325,12 @@
       "parentId": "fld_1014",
       "modified": 1778351994872,
       "created": 1778351994872,
-      "url": "{{ _.base_url }}/oms/orders/purchase",
+      "url": "{{ _.base_url }}/oms/purchase-orders",
       "name": "03. Create PO",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\",\n  \"lines\": []\n}"
+        "text": "{\n  \"supplier_id\": \"REPLACE_WITH_INT_INDOFOOD_SUPPLIER_UUID\",\n  \"lines\": [\n    {\n      \"product_id\": \"REPLACE_WITH_FRZ_AYAM_PRODUCT_UUID\",\n      \"quantity\": 60\n    }\n  ]\n}"
       },
       "headers": [
         {
@@ -1251,7 +1358,7 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"tenant_id\": \"{{ _.frozen_tenant_id }}\"\n}"
+        "text": "{\n  \"customer_code\": \"CUST-FROZEN-01\",\n  \"warehouse_code\": \"WH-FROZEN-JKT\",\n  \"priority_level\": 2,\n  \"lines\": [\n    {\n      \"product_code\": \"FRZ-AYAM-UTUH-001\",\n      \"quantity\": 40,\n      \"unit_price\": 42000\n    },\n    {\n      \"product_code\": \"FRZ-DAGING-SAPI-001\",\n      \"quantity\": 20,\n      \"unit_price\": 68000\n    }\n  ]\n}"
       },
       "headers": [
         {
@@ -1316,7 +1423,7 @@
       "parentId": "fld_1014",
       "modified": 1778351994872,
       "created": 1778351994872,
-      "url": "{{ _.base_url }}/oms/orders/sales",
+      "url": "{{ _.base_url }}/oms/sales-orders",
       "name": "07. Create Sales Order",
       "method": "POST",
       "body": {
@@ -1344,11 +1451,18 @@
       "parentId": "fld_1014",
       "modified": 1778351994872,
       "created": 1778351994872,
-      "url": "{{ _.base_url }}/inventory/allocate",
-      "name": "08. Allocate",
+      "url": "{{ _.base_url }}/oms/sales-orders/{{ _.demo_sales_order_no }}/allocate",
+      "name": "08. OMS Soft Allocate",
       "method": "POST",
-      "body": {},
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"warehouse_code\": \"WH-FROZEN-JKT\",\n  \"strategy\": 1\n}"
+      },
       "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
         {
           "name": "X-CSRF-Token",
           "value": "{{ _.csrf_token }}"

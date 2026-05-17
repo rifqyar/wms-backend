@@ -1,0 +1,878 @@
+package http
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/rifqyar/wms-backend/internal/wms/domain"
+	"github.com/rifqyar/wms-backend/internal/wms/usecase"
+	"github.com/rifqyar/wms-backend/pkg/pagination"
+	"github.com/rifqyar/wms-backend/pkg/response"
+	"github.com/rifqyar/wms-backend/pkg/validator"
+)
+
+// ---- Outbound Response DTOs ----------------------------------------------
+
+type OutboundDetailResponse struct {
+	ID                 uuid.UUID  `json:"id"`
+	LineNo             int        `json:"line_no"`
+	ProductID          uuid.UUID  `json:"product_id"`
+	SalesOrderDetailID *uuid.UUID `json:"sales_order_detail_id,omitempty"`
+	OrderedQty         float64    `json:"ordered_qty"`
+	PickedQty          float64    `json:"picked_qty"`
+	ShippedQty         float64    `json:"shipped_qty"`
+	BatchNo            string     `json:"batch_no,omitempty"`
+	SourceBinID        *uuid.UUID `json:"source_bin_id,omitempty"`
+	LineStatus         int16      `json:"line_status"`
+	AllocationStrategy *int16     `json:"allocation_strategy,omitempty"`
+}
+
+type OutboundHeaderResponse struct {
+	ID             uuid.UUID                `json:"id"`
+	TenantID       uuid.UUID                `json:"tenant_id"`
+	WarehouseID    uuid.UUID                `json:"warehouse_id"`
+	OutboundNo     string                   `json:"outbound_no"`
+	OutboundType   int16                    `json:"outbound_type"`
+	OutboundStatus int16                    `json:"outbound_status"`
+	Priority       int16                    `json:"priority"`
+	CustomerID     *uuid.UUID               `json:"customer_id,omitempty"`
+	SalesOrderID   *uuid.UUID               `json:"sales_order_id,omitempty"`
+	ApprovalStatus int16                    `json:"approval_status"`
+	WaveID         *uuid.UUID               `json:"wave_id,omitempty"`
+	CarrierID      *uuid.UUID               `json:"carrier_id,omitempty"`
+	DockDoorID     *uuid.UUID               `json:"dock_door_id,omitempty"`
+	StagingArea    *string                  `json:"staging_area,omitempty"`
+	ReferenceNo    *string                  `json:"reference_no,omitempty"`
+	Notes          *string                  `json:"notes,omitempty"`
+	ShipmentDate   *time.Time               `json:"shipment_date,omitempty"`
+	CreatedBy      *uuid.UUID               `json:"created_by,omitempty"`
+	CreatedAt      time.Time                `json:"created_at"`
+	Details        []OutboundDetailResponse `json:"details,omitempty"`
+}
+
+func toOutboundHeaderResponse(h *domain.OutboundHeader) OutboundHeaderResponse {
+	resp := OutboundHeaderResponse{
+		ID:             h.ID,
+		TenantID:       h.TenantID,
+		WarehouseID:    h.WarehouseID,
+		OutboundNo:     h.OutboundNo,
+		OutboundType:   int16(h.OutboundType),
+		OutboundStatus: int16(h.OutboundStatus),
+		Priority:       h.Priority,
+		CustomerID:     h.CustomerID,
+		SalesOrderID:   h.SalesOrderID,
+		ApprovalStatus: int16(h.ApprovalStatus),
+		WaveID:         h.WaveID,
+		CarrierID:      h.CarrierID,
+		DockDoorID:     h.DockDoorID,
+		StagingArea:    h.StagingArea,
+		ReferenceNo:    h.ReferenceNo,
+		Notes:          h.Notes,
+		ShipmentDate:   h.ShipmentDate,
+		CreatedBy:      h.CreatedBy,
+		CreatedAt:      h.CreatedAt,
+	}
+	if len(h.Details) > 0 {
+		resp.Details = make([]OutboundDetailResponse, len(h.Details))
+		for i, d := range h.Details {
+			resp.Details[i] = OutboundDetailResponse{
+				ID:                 d.ID,
+				LineNo:             d.LineNo,
+				ProductID:          d.ProductID,
+				SalesOrderDetailID: d.SalesOrderDetailID,
+				OrderedQty:         d.OrderedQty,
+				PickedQty:          d.PickedQty,
+				ShippedQty:         d.ShippedQty,
+				BatchNo:            d.BatchNo,
+				SourceBinID:        d.SourceBinID,
+				LineStatus:         int16(d.LineStatus),
+				AllocationStrategy: d.AllocationStrategy,
+			}
+		}
+	}
+	return resp
+}
+
+type WaveResponse struct {
+	ID               uuid.UUID  `json:"id"`
+	TenantID         uuid.UUID  `json:"tenant_id"`
+	WarehouseID      uuid.UUID  `json:"warehouse_id"`
+	WaveNo           string     `json:"wave_no"`
+	WaveStatus       int16      `json:"wave_status"`
+	WaveType         *int16     `json:"wave_type,omitempty"`
+	Priority         int16      `json:"priority"`
+	TotalOrders      int        `json:"total_orders"`
+	TotalLines       int        `json:"total_lines"`
+	TotalQty         float64    `json:"total_qty"`
+	PlannedShipDate  *time.Time `json:"planned_ship_date,omitempty"`
+	CarrierRoute     *string    `json:"carrier_route,omitempty"`
+	TemperatureClass *string    `json:"temperature_class,omitempty"`
+	ReleasedAt       *time.Time `json:"released_at,omitempty"`
+	CreatedBy        *uuid.UUID `json:"created_by,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+}
+
+func toWaveResponse(w *domain.Wave) WaveResponse {
+	var waveType *int16
+	if w.WaveType != nil {
+		wt := int16(*w.WaveType)
+		waveType = &wt
+	}
+	return WaveResponse{
+		ID:               w.ID,
+		TenantID:         w.TenantID,
+		WarehouseID:      w.WarehouseID,
+		WaveNo:           w.WaveNo,
+		WaveStatus:       int16(w.WaveStatus),
+		WaveType:         waveType,
+		Priority:         w.Priority,
+		TotalOrders:      w.TotalOrders,
+		TotalLines:       w.TotalLines,
+		TotalQty:         w.TotalQty,
+		PlannedShipDate:  w.PlannedShipDate,
+		CarrierRoute:     w.CarrierRoute,
+		TemperatureClass: w.TemperatureClass,
+		ReleasedAt:       w.ReleasedAt,
+		CreatedBy:        w.CreatedBy,
+		CreatedAt:        w.CreatedAt,
+	}
+}
+
+type LoadPlanDetailResponse struct {
+	ID               uuid.UUID `json:"id"`
+	LoadPlanID       uuid.UUID `json:"load_plan_id"`
+	OutboundHeaderID uuid.UUID `json:"outbound_header_id"`
+	LoadSequence     int       `json:"load_sequence"`
+}
+
+type LoadPlanResponse struct {
+	ID               uuid.UUID                `json:"id"`
+	TenantID         uuid.UUID                `json:"tenant_id"`
+	WarehouseID      uuid.UUID                `json:"warehouse_id"`
+	LoadPlanNo       string                   `json:"load_plan_no"`
+	WaveID           uuid.UUID                `json:"wave_id"`
+	CarrierID        *uuid.UUID               `json:"carrier_id,omitempty"`
+	VehicleNo        *string                  `json:"vehicle_no,omitempty"`
+	DockDoorID       *uuid.UUID               `json:"dock_door_id,omitempty"`
+	StagingArea      *string                  `json:"staging_area,omitempty"`
+	LoadSequence     int                      `json:"load_sequence"`
+	LoadStatus       int16                    `json:"load_status"`
+	PlannedDeparture *time.Time               `json:"planned_departure,omitempty"`
+	Details          []LoadPlanDetailResponse `json:"details,omitempty"`
+	CreatedBy        *uuid.UUID               `json:"created_by,omitempty"`
+	CreatedAt        time.Time                `json:"created_at"`
+}
+
+func toLoadPlanResponse(lp *domain.LoadPlan) LoadPlanResponse {
+	resp := LoadPlanResponse{
+		ID:               lp.ID,
+		TenantID:         lp.TenantID,
+		WarehouseID:      lp.WarehouseID,
+		LoadPlanNo:       lp.LoadPlanNo,
+		WaveID:           lp.WaveID,
+		CarrierID:        lp.CarrierID,
+		VehicleNo:        lp.VehicleNo,
+		DockDoorID:       lp.DockDoorID,
+		StagingArea:      lp.StagingArea,
+		LoadSequence:     lp.LoadSequence,
+		LoadStatus:       int16(lp.LoadStatus),
+		PlannedDeparture: lp.PlannedDeparture,
+		CreatedBy:        lp.CreatedBy,
+		CreatedAt:        lp.CreatedAt,
+	}
+	if len(lp.Details) > 0 {
+		resp.Details = make([]LoadPlanDetailResponse, len(lp.Details))
+		for i, d := range lp.Details {
+			resp.Details[i] = LoadPlanDetailResponse{
+				ID:               d.ID,
+				LoadPlanID:       d.LoadPlanID,
+				OutboundHeaderID: d.OutboundHeaderID,
+				LoadSequence:     d.LoadSequence,
+			}
+		}
+	}
+	return resp
+}
+
+type AllocationPreferenceResponse struct {
+	ID                     uuid.UUID  `json:"id"`
+	TenantID               uuid.UUID  `json:"tenant_id"`
+	WarehouseID            uuid.UUID  `json:"warehouse_id"`
+	ScopeLevel             int16      `json:"scope_level"`
+	CategoryID             *uuid.UUID `json:"category_id,omitempty"`
+	ProductID              *uuid.UUID `json:"product_id,omitempty"`
+	AllocationStrategy     int16      `json:"allocation_strategy"`
+	AllowPartialAllocation bool       `json:"allow_partial_allocation"`
+	RespectHold            bool       `json:"respect_hold"`
+	RespectExpiry          bool       `json:"respect_expiry"`
+	MinShelfLifeDays       int        `json:"min_shelf_life_days"`
+	PriorityOrder          int        `json:"priority_order"`
+}
+
+// ---- List Outbounds -----------------------------------------------------
+
+func (h *Handler) ListOutbounds(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	page := pagination.FromGin(c)
+
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	var statusPtr *domain.OutboundStatus
+	if s := c.Query("status"); s != "" {
+		if parsed, err := strconv.Atoi(s); err == nil {
+			status := domain.OutboundStatus(parsed)
+			statusPtr = &status
+		}
+	}
+
+	out, err := h.listOutboundsUC.Execute(ctx, usecase.ListOutboundsInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		Limit:       page.Limit,
+		Offset:      page.Offset(),
+		Status:      statusPtr,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	headers := make([]OutboundHeaderResponse, len(out.Outbounds))
+	for i, oh := range out.Outbounds {
+		headers[i] = toOutboundHeaderResponse(oh)
+	}
+	response.Paginated(c, "outbounds retrieved", headers, pagination.NewMeta(page, out.Total))
+}
+
+// ---- Get Outbound By ID ------------------------------------------------
+
+func (h *Handler) GetOutboundByID(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	out, err := h.getOutboundByIDUC.Execute(ctx, usecase.GetOutboundByIDInput{
+		TenantID: tenantID,
+		ID:       id,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "outbound retrieved", toOutboundHeaderResponse(out.Outbound))
+}
+
+// ---- Evaluate Allocation (preview) --------------------------------------
+
+type EvaluateAllocationLineRequest struct {
+	ProductID  string  `json:"product_id"    validate:"required,uuid"`
+	CategoryID *string `json:"category_id"   validate:"omitempty,uuid"`
+	Qty        float64 `json:"qty"           validate:"required,positive_qty"`
+}
+
+type EvaluateAllocationRequest struct {
+	SalesOrderID string                          `json:"sales_order_id" validate:"required,uuid"`
+	Lines        []EvaluateAllocationLineRequest `json:"lines"          validate:"required,min=1,dive"`
+}
+
+func (h *Handler) EvaluateAllocation(c *gin.Context) {
+	var req EvaluateAllocationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	salesOrderID, _ := uuid.Parse(req.SalesOrderID)
+
+	lines := make([]usecase.AllocationLineInput, len(req.Lines))
+	for i, l := range req.Lines {
+		productID, _ := uuid.Parse(l.ProductID)
+		var categoryID *uuid.UUID
+		if l.CategoryID != nil && *l.CategoryID != "" {
+			cid, _ := uuid.Parse(*l.CategoryID)
+			categoryID = &cid
+		}
+		lines[i] = usecase.AllocationLineInput{
+			ProductID:  productID,
+			CategoryID: categoryID,
+			Qty:        l.Qty,
+		}
+	}
+
+	out, err := h.evaluateAllocationUC.Execute(ctx, usecase.EvaluateAllocationInput{
+		TenantID:     tenantID,
+		WarehouseID:  warehouseID,
+		SalesOrderID: salesOrderID,
+		Lines:        lines,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "allocation evaluation completed", out)
+}
+
+// ---- Allocate (create outbound + reservations) --------------------------
+
+type AllocateLineRequest struct {
+	ProductID          string  `json:"product_id"            validate:"required,uuid"`
+	CategoryID         *string `json:"category_id"           validate:"omitempty,uuid"`
+	SalesOrderDetailID *string `json:"sales_order_detail_id" validate:"omitempty,uuid"`
+	OrderedQty         float64 `json:"ordered_qty"           validate:"required,positive_qty"`
+}
+
+type AllocateRequest struct {
+	SalesOrderID string                `json:"sales_order_id" validate:"required,uuid"`
+	Strategy     *int16                `json:"strategy,omitempty"`
+	Lines        []AllocateLineRequest `json:"lines"          validate:"required,min=1,dive"`
+}
+
+func (h *Handler) AllocateOutbound(c *gin.Context) {
+	var req AllocateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	salesOrderID, _ := uuid.Parse(req.SalesOrderID)
+
+	lines := make([]usecase.AllocateLineInput, len(req.Lines))
+	for i, l := range req.Lines {
+		productID, _ := uuid.Parse(l.ProductID)
+		var categoryID *uuid.UUID
+		if l.CategoryID != nil && *l.CategoryID != "" {
+			cid, _ := uuid.Parse(*l.CategoryID)
+			categoryID = &cid
+		}
+		var salesOrderDetailID *uuid.UUID
+		if l.SalesOrderDetailID != nil && *l.SalesOrderDetailID != "" {
+			sid, _ := uuid.Parse(*l.SalesOrderDetailID)
+			salesOrderDetailID = &sid
+		}
+		lines[i] = usecase.AllocateLineInput{
+			ProductID:          productID,
+			CategoryID:         categoryID,
+			SalesOrderDetailID: salesOrderDetailID,
+			OrderedQty:         l.OrderedQty,
+		}
+	}
+
+	out, err := h.allocateUC.Execute(ctx, usecase.AllocateInput{
+		TenantID:     tenantID,
+		WarehouseID:  warehouseID,
+		SalesOrderID: salesOrderID,
+		Strategy:     req.Strategy,
+		Lines:        lines,
+		UserID:       userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "allocation created", out)
+}
+
+// ---- Release Allocation -------------------------------------------------
+
+func (h *Handler) ReleaseAllocation(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.releaseAllocationUC.Execute(ctx, usecase.ReleaseAllocationInput{
+		TenantID:         tenantID,
+		WarehouseID:      warehouseID,
+		OutboundHeaderID: id,
+		UserID:           userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "allocation released", out)
+}
+
+type ReleaseAllocationRequest struct {
+	OutboundHeaderID string `json:"outbound_header_id" validate:"required,uuid"`
+}
+
+func (h *Handler) ReleaseAllocationByBody(c *gin.Context) {
+	var req ReleaseAllocationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	id, _ := uuid.Parse(req.OutboundHeaderID)
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.releaseAllocationUC.Execute(ctx, usecase.ReleaseAllocationInput{
+		TenantID:         tenantID,
+		WarehouseID:      warehouseID,
+		OutboundHeaderID: id,
+		UserID:           userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "allocation released", out)
+}
+
+// ---- Get Allocation By Sales Order ---------------------------------------
+
+func (h *Handler) GetAllocationByOrder(c *gin.Context) {
+	salesOrderID, err := uuid.Parse(c.Param("salesOrderId"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	out, err := h.getAllocationByOrderUC.Execute(ctx, tenantID, warehouseID, salesOrderID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	if out.OutboundHeader == nil {
+		response.OK(c, "no allocation found", nil)
+		return
+	}
+	response.OK(c, "allocation retrieved", toOutboundHeaderResponse(out.OutboundHeader))
+}
+
+// ---- Allocation Preferences ----------------------------------------------
+
+type UpsertAllocationPreferenceRequest struct {
+	ScopeLevel             int16   `json:"scope_level"               validate:"required"`
+	CategoryID             *string `json:"category_id,omitempty"     validate:"omitempty,uuid"`
+	ProductID              *string `json:"product_id,omitempty"       validate:"omitempty,uuid"`
+	AllocationStrategy     int16   `json:"allocation_strategy"        validate:"required"`
+	AllowPartialAllocation bool    `json:"allow_partial_allocation"`
+	RespectHold            bool    `json:"respect_hold"`
+	RespectExpiry          bool    `json:"respect_expiry"`
+	MinShelfLifeDays       int     `json:"min_shelf_life_days"`
+	PriorityOrder          int     `json:"priority_order"`
+}
+
+func (h *Handler) UpsertAllocationPreference(c *gin.Context) {
+	var req UpsertAllocationPreferenceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	var categoryID *uuid.UUID
+	if req.CategoryID != nil && *req.CategoryID != "" {
+		cid, _ := uuid.Parse(*req.CategoryID)
+		categoryID = &cid
+	}
+	var productID *uuid.UUID
+	if req.ProductID != nil && *req.ProductID != "" {
+		pid, _ := uuid.Parse(*req.ProductID)
+		productID = &pid
+	}
+
+	out, err := h.upsertAllocationPrefUC.Execute(ctx, usecase.UpsertAllocationPreferenceInput{
+		TenantID:               tenantID,
+		WarehouseID:            warehouseID,
+		ScopeLevel:             req.ScopeLevel,
+		CategoryID:             categoryID,
+		ProductID:              productID,
+		AllocationStrategy:     req.AllocationStrategy,
+		AllowPartialAllocation: req.AllowPartialAllocation,
+		RespectHold:            req.RespectHold,
+		RespectExpiry:          req.RespectExpiry,
+		MinShelfLifeDays:       req.MinShelfLifeDays,
+		PriorityOrder:          req.PriorityOrder,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "allocation preference saved", out)
+}
+
+func (h *Handler) ListAllocationPreferences(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	out, err := h.listAllocationPrefsUC.Execute(ctx, tenantID, warehouseID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "allocation preferences retrieved", out)
+}
+
+// ---- Generate Wave -------------------------------------------------------
+
+type WaveGroupingRequest struct {
+	ShipmentDate     *string `json:"shipment_date,omitempty"`
+	TruckDeparture   *string `json:"truck_departure,omitempty"`
+	CarrierRoute     *string `json:"carrier_route,omitempty"`
+	CustomerPriority *int    `json:"customer_priority,omitempty"`
+	SLADeadline      *string `json:"sla_deadline,omitempty"`
+	WarehouseZone    *string `json:"warehouse_zone,omitempty"`
+	OrderPriority    *int    `json:"order_priority,omitempty"`
+	TemperatureClass *string `json:"temperature_class,omitempty"`
+}
+
+type GenerateWaveRequest struct {
+	WaveType    *int16              `json:"wave_type,omitempty"`
+	Priority    *int16              `json:"priority,omitempty"`
+	Grouping    WaveGroupingRequest `json:"grouping"`
+	OutboundIDs []string            `json:"outbound_ids" validate:"required,min=1"`
+}
+
+func (h *Handler) GenerateWave(c *gin.Context) {
+	var req GenerateWaveRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	outboundIDs := make([]uuid.UUID, len(req.OutboundIDs))
+	for i, idStr := range req.OutboundIDs {
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.Error(c, err)
+			return
+		}
+		outboundIDs[i] = id
+	}
+
+	var shipmentDate *time.Time
+	if req.Grouping.ShipmentDate != nil {
+		t, err := time.Parse(time.RFC3339, *req.Grouping.ShipmentDate)
+		if err == nil {
+			shipmentDate = &t
+		}
+	}
+	var truckDeparture *time.Time
+	if req.Grouping.TruckDeparture != nil {
+		t, err := time.Parse(time.RFC3339, *req.Grouping.TruckDeparture)
+		if err == nil {
+			truckDeparture = &t
+		}
+	}
+	var slaDeadline *time.Time
+	if req.Grouping.SLADeadline != nil {
+		t, err := time.Parse(time.RFC3339, *req.Grouping.SLADeadline)
+		if err == nil {
+			slaDeadline = &t
+		}
+	}
+
+	out, err := h.generateWaveUC.Execute(ctx, usecase.GenerateWaveInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		WaveType:    req.WaveType,
+		Priority:    req.Priority,
+		Grouping: usecase.WaveGroupingCriteria{
+			ShipmentDate:     shipmentDate,
+			TruckDeparture:   truckDeparture,
+			CarrierRoute:     req.Grouping.CarrierRoute,
+			CustomerPriority: req.Grouping.CustomerPriority,
+			SLADeadline:      slaDeadline,
+			WarehouseZone:    req.Grouping.WarehouseZone,
+			OrderPriority:    req.Grouping.OrderPriority,
+			TemperatureClass: req.Grouping.TemperatureClass,
+		},
+		OutboundIDs: outboundIDs,
+		UserID:      userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "wave generated", out)
+}
+
+// ---- List Waves ----------------------------------------------------------
+
+func (h *Handler) ListWaves(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	page := pagination.FromGin(c)
+
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	var statusPtr *domain.WaveStatus
+	if s := c.Query("status"); s != "" {
+		if parsed, err := strconv.Atoi(s); err == nil {
+			status := domain.WaveStatus(parsed)
+			statusPtr = &status
+		}
+	}
+
+	out, err := h.listWavesUC.Execute(ctx, usecase.ListWavesInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		Limit:       page.Limit,
+		Offset:      page.Offset(),
+		Status:      statusPtr,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	waves := make([]WaveResponse, len(out.Waves))
+	for i, w := range out.Waves {
+		waves[i] = toWaveResponse(w)
+	}
+	response.Paginated(c, "waves retrieved", waves, pagination.NewMeta(page, out.Total))
+}
+
+// ---- Get Wave By ID ------------------------------------------------------
+
+func (h *Handler) GetWaveByID(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	out, err := h.getWaveByIDUC.Execute(ctx, usecase.GetWaveByIDInput{
+		TenantID:    tenantID,
+		WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)),
+		ID:          id,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "wave retrieved", toWaveResponse(out.Wave))
+}
+
+// ---- Release Wave --------------------------------------------------------
+
+func (h *Handler) ReleaseWave(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.releaseWaveUC.Execute(ctx, usecase.ReleaseWaveInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		WaveID:      id,
+		UserID:      userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "wave released", out)
+}
+
+// ---- Create Load Plan ----------------------------------------------------
+
+type CreateLoadPlanRequest struct {
+	WaveID            string   `json:"wave_id"             validate:"required,uuid"`
+	CarrierID         *string  `json:"carrier_id,omitempty" validate:"omitempty,uuid"`
+	VehicleNo         *string  `json:"vehicle_no,omitempty"`
+	DockDoorID        *string  `json:"dock_door_id,omitempty" validate:"omitempty,uuid"`
+	StagingArea       *string  `json:"staging_area,omitempty"`
+	LoadSequence      int      `json:"load_sequence"`
+	PlannedDeparture  *string  `json:"planned_departure,omitempty"`
+	OutboundHeaderIDs []string `json:"outbound_header_ids" validate:"required,min=1"`
+}
+
+func (h *Handler) CreateLoadPlan(c *gin.Context) {
+	var req CreateLoadPlanRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	waveID, _ := uuid.Parse(req.WaveID)
+
+	var carrierID *uuid.UUID
+	if req.CarrierID != nil && *req.CarrierID != "" {
+		cid, _ := uuid.Parse(*req.CarrierID)
+		carrierID = &cid
+	}
+	var dockDoorID *uuid.UUID
+	if req.DockDoorID != nil && *req.DockDoorID != "" {
+		did, _ := uuid.Parse(*req.DockDoorID)
+		dockDoorID = &did
+	}
+	var plannedDeparture *time.Time
+	if req.PlannedDeparture != nil {
+		t, err := time.Parse(time.RFC3339, *req.PlannedDeparture)
+		if err == nil {
+			plannedDeparture = &t
+		}
+	}
+
+	outboundIDs := make([]uuid.UUID, len(req.OutboundHeaderIDs))
+	for i, idStr := range req.OutboundHeaderIDs {
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.Error(c, err)
+			return
+		}
+		outboundIDs[i] = id
+	}
+
+	out, err := h.createLoadPlanUC.Execute(ctx, usecase.CreateLoadPlanInput{
+		TenantID:          tenantID,
+		WarehouseID:       warehouseID,
+		WaveID:            waveID,
+		CarrierID:         carrierID,
+		VehicleNo:         req.VehicleNo,
+		DockDoorID:        dockDoorID,
+		StagingArea:       req.StagingArea,
+		LoadSequence:      req.LoadSequence,
+		PlannedDeparture:  plannedDeparture,
+		OutboundHeaderIDs: outboundIDs,
+		UserID:            userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "load plan created", out)
+}
+
+// ---- List Load Plans -----------------------------------------------------
+
+func (h *Handler) ListLoadPlans(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	page := pagination.FromGin(c)
+
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	var statusPtr *domain.LoadPlanStatus
+	if s := c.Query("status"); s != "" {
+		if parsed, err := strconv.Atoi(s); err == nil {
+			status := domain.LoadPlanStatus(parsed)
+			statusPtr = &status
+		}
+	}
+
+	out, err := h.listLoadPlansUC.Execute(ctx, usecase.ListLoadPlansInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		Limit:       page.Limit,
+		Offset:      page.Offset(),
+		Status:      statusPtr,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	plans := make([]LoadPlanResponse, len(out.LoadPlans))
+	for i, lp := range out.LoadPlans {
+		plans[i] = toLoadPlanResponse(lp)
+	}
+	response.Paginated(c, "load plans retrieved", plans, pagination.NewMeta(page, out.Total))
+}
+
+// ---- Get Load Plan By ID ------------------------------------------------
+
+func (h *Handler) GetLoadPlanByID(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	out, err := h.getLoadPlanByIDUC.Execute(ctx, usecase.GetLoadPlanByIDInput{
+		TenantID:    tenantID,
+		WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)),
+		ID:          id,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "load plan retrieved", toLoadPlanResponse(out.LoadPlan))
+}

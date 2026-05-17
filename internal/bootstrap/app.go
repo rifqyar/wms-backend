@@ -201,6 +201,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	updateOrderUC := omsUC.NewUpdateSalesOrderUseCase(coreTxManager, orderRepo, omsLookupRepo, log)
 	orderWorkflowUC := omsUC.NewSalesOrderWorkflowUseCase(coreTxManager, orderRepo, log)
 	allocateOrderUC := omsUC.NewAllocateSalesOrderUseCase(coreTxManager, orderRepo, omsLookupRepo, log)
+	intercompanyConsumer := omsUC.NewIntercompanyPurchaseOrderConsumer(coreTxManager, orderRepo, omsLookupRepo, log)
 	getPurchaseOrdersUC := omsUC.NewGetPurchaseOrdersUseCase(orderRepo)
 	getPurchaseOrderByIDUC := omsUC.NewGetPurchaseOrderByIDUseCase(orderRepo)
 	createPurchaseOrderUC := omsUC.NewCreatePurchaseOrderUseCase(coreTxManager, orderRepo, log)
@@ -343,6 +344,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	baseVAS := wmsUC.BaseVASUseCase{
 		VASRepo:      vasRepo,
 		TaskRepo:     taskRepo,
+		StockRepo:    stockRepo,
 		MovementRepo: movementRepo,
 		OutboxRepo:   outboxRepo,
 		Uow:          coreTxManager,
@@ -394,6 +396,135 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	createHandlingUnitUC := wmsUC.NewCreateHandlingUnitUseCase(baseQCPallet)
 	consolidatePalletsUC := wmsUC.NewConsolidatePalletsUseCase(baseQCPallet)
 	splitPalletUC := wmsUC.NewSplitPalletUseCase(baseQCPallet)
+
+	// Outbound — Repositories
+	outboundRepo := wmsRepo.NewOutboundRepository(dbManager.Core())
+	waveRepo := wmsRepo.NewWaveRepository(dbManager.Core())
+	loadPlanRepo := wmsRepo.NewLoadPlanRepository(dbManager.Core())
+	allocationPrefRepo := wmsUC.NewAllocationPreferenceRepository(dbManager.Core())
+
+	// Outbound — Allocation usecases
+	baseAllocation := wmsUC.BaseAllocationUseCase{
+		OutboundRepo:       outboundRepo,
+		WaveRepo:           waveRepo,
+		AllocationPrefRepo: allocationPrefRepo,
+		StockRepo:          stockRepo,
+		ReservationRepo:    reservationRepo,
+		MovementRepo:       movementRepo,
+		OrderRepo:          orderRepo,
+		OutboxRepo:         outboxRepo,
+		Uow:                coreTxManager,
+		Log:                log,
+	}
+	evaluateAllocationUC := wmsUC.NewEvaluateAllocationUseCase(baseAllocation)
+	allocateUC := wmsUC.NewAllocateUseCase(baseAllocation)
+	releaseAllocationUC := wmsUC.NewReleaseAllocationUseCase(baseAllocation)
+	getAllocationByOrderUC := wmsUC.NewGetAllocationByOrderUseCase(baseAllocation)
+	listOutboundsUC := wmsUC.NewListOutboundsUseCase(baseAllocation)
+	getOutboundByIDUC := wmsUC.NewGetOutboundByIDUseCase(baseAllocation)
+	upsertAllocationPrefUC := wmsUC.NewUpsertAllocationPreferenceUseCase(baseAllocation)
+	listAllocationPrefsUC := wmsUC.NewListAllocationPreferencesUseCase(baseAllocation)
+
+	// Outbound — Wave & Load Plan usecases
+	baseWave := wmsUC.BaseWaveUseCase{
+		OutboundRepo: outboundRepo,
+		WaveRepo:     waveRepo,
+		LoadPlanRepo: loadPlanRepo,
+		OutboxRepo:   outboxRepo,
+		Uow:          coreTxManager,
+		Log:          log,
+	}
+	generateWaveUC := wmsUC.NewGenerateWaveUseCase(baseWave)
+	listWavesUC := wmsUC.NewListWavesUseCase(baseWave)
+	getWaveByIDUC := wmsUC.NewGetWaveByIDUseCase(baseWave)
+	releaseWaveUC := wmsUC.NewReleaseWaveUseCase(baseWave)
+	createLoadPlanUC := wmsUC.NewCreateLoadPlanUseCase(baseWave)
+	getLoadPlanByIDUC := wmsUC.NewGetLoadPlanByIDUseCase(baseWave)
+	listLoadPlansUC := wmsUC.NewListLoadPlansUseCase(baseWave)
+
+	// Outbound — Picking usecases
+	basePicking := wmsUC.BasePickingUseCase{
+		OutboundRepo:    outboundRepo,
+		PickingRepo:     wmsRepo.NewPickingRepository(dbManager.Core()),
+		WaveRepo:        waveRepo,
+		TaskRepo:        taskRepo,
+		StockRepo:       stockRepo,
+		ReservationRepo: reservationRepo,
+		MovementRepo:    movementRepo,
+		OutboxRepo:      outboxRepo,
+		Uow:             coreTxManager,
+		Log:             log,
+	}
+	generatePickingUC := wmsUC.NewGeneratePickingUseCase(basePicking)
+	startPickingUC := wmsUC.NewStartPickingUseCase(basePicking)
+	confirmPickLineUC := wmsUC.NewConfirmPickLineUseCase(basePicking)
+	shortPickUC := wmsUC.NewShortPickUseCase(basePicking)
+	completePickingUC := wmsUC.NewCompletePickingUseCase(basePicking)
+	listPickingsUC := wmsUC.NewListPickingsUseCase(basePicking)
+	getPickingByIDUC := wmsUC.NewGetPickingByIDUseCase(basePicking)
+
+	// Outbound — Replenishment usecases
+	baseReplenishment := wmsUC.BaseReplenishmentUseCase{
+		StockRepo:    stockRepo,
+		MovementRepo: movementRepo,
+		TaskRepo:     taskRepo,
+		OutboxRepo:   outboxRepo,
+		Uow:          coreTxManager,
+		Log:          log,
+	}
+	generateReplenishmentUC := wmsUC.NewGenerateReplenishmentUseCase(baseReplenishment)
+	startReplenishmentUC := wmsUC.NewStartReplenishmentUseCase(baseReplenishment)
+	completeReplenishmentUC := wmsUC.NewCompleteReplenishmentUseCase(baseReplenishment)
+	listReplenishmentsUC := wmsUC.NewListReplenishmentsUseCase(baseReplenishment)
+
+	// Outbound — Packing usecases
+	basePacking := wmsUC.BasePackingUseCase{
+		PackingRepo:  wmsRepo.NewPackingRepository(dbManager.Core()),
+		OutboundRepo: outboundRepo,
+		OutboxRepo:   outboxRepo,
+		Uow:          coreTxManager,
+		Log:          log,
+	}
+	startPackingUC := wmsUC.NewStartPackingUseCase(basePacking)
+	confirmPackingDetailUC := wmsUC.NewConfirmPackingDetailUseCase(basePacking)
+	completePackingUC := wmsUC.NewCompletePackingUseCase(basePacking)
+	listPackingsUC := wmsUC.NewListPackingsUseCase(basePacking)
+	getPackingByIDUC := wmsUC.NewGetPackingByIDUseCase(basePacking)
+
+	// Outbound — Shipment usecases
+	baseShipment := wmsUC.BaseShipmentUseCase{
+		ShipmentRepo: wmsRepo.NewShipmentRepository(dbManager.Core()),
+		OutboundRepo: outboundRepo,
+		LoadPlanRepo: loadPlanRepo,
+		OutboxRepo:   outboxRepo,
+		Uow:          coreTxManager,
+		Log:          log,
+	}
+	createShipmentUC := wmsUC.NewCreateShipmentUseCase(baseShipment)
+	dispatchShipmentUC := wmsUC.NewDispatchShipmentUseCase(baseShipment)
+	listShipmentsUC := wmsUC.NewListShipmentsUseCase(baseShipment)
+	getShipmentByIDUC := wmsUC.NewGetShipmentByIDUseCase(baseShipment)
+
+	// Outbound — Enterprise workflow (Approvals, Exceptions, Labels)
+	baseOutboundEnterprise := wmsUC.BaseOutboundEnterpriseUseCase{
+		ApprovalRepo:  wmsRepo.NewOutboundApprovalRepository(dbManager.Core()),
+		ExceptionRepo: wmsRepo.NewOutboundExceptionRepository(dbManager.Core()),
+		LabelRepo:     wmsRepo.NewShippingLabelRepository(dbManager.Core()),
+		OutboundRepo:  outboundRepo,
+		ShipmentRepo:  wmsRepo.NewShipmentRepository(dbManager.Core()),
+		OutboxRepo:    outboxRepo,
+		Uow:           coreTxManager,
+		Log:           log,
+	}
+	requestApprovalUC := wmsUC.NewRequestApprovalUseCase(baseOutboundEnterprise)
+	approveOutboundUC := wmsUC.NewApproveOutboundUseCase(baseOutboundEnterprise)
+	rejectOutboundUC := wmsUC.NewRejectOutboundUseCase(baseOutboundEnterprise)
+	listApprovalsUC := wmsUC.NewListApprovalsUseCase(baseOutboundEnterprise)
+	recordExceptionUC := wmsUC.NewRecordExceptionUseCase(baseOutboundEnterprise)
+	resolveExceptionUC := wmsUC.NewResolveExceptionUseCase(baseOutboundEnterprise)
+	listExceptionsUC := wmsUC.NewListExceptionsUseCase(baseOutboundEnterprise)
+	generateShippingLabelUC := wmsUC.NewGenerateShippingLabelUseCase(baseOutboundEnterprise)
+	getShippingLabelsUC := wmsUC.NewGetShippingLabelsUseCase(baseOutboundEnterprise)
 
 	wmsHandler := wmsHTTP.NewHandler(
 		getInboundUC,
@@ -447,6 +578,50 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		createHandlingUnitUC,
 		consolidatePalletsUC,
 		splitPalletUC,
+		evaluateAllocationUC,
+		allocateUC,
+		releaseAllocationUC,
+		getAllocationByOrderUC,
+		listOutboundsUC,
+		getOutboundByIDUC,
+		upsertAllocationPrefUC,
+		listAllocationPrefsUC,
+		generateWaveUC,
+		listWavesUC,
+		getWaveByIDUC,
+		releaseWaveUC,
+		createLoadPlanUC,
+		getLoadPlanByIDUC,
+		listLoadPlansUC,
+		generatePickingUC,
+		startPickingUC,
+		confirmPickLineUC,
+		shortPickUC,
+		completePickingUC,
+		listPickingsUC,
+		getPickingByIDUC,
+		generateReplenishmentUC,
+		startReplenishmentUC,
+		completeReplenishmentUC,
+		listReplenishmentsUC,
+		startPackingUC,
+		confirmPackingDetailUC,
+		completePackingUC,
+		listPackingsUC,
+		getPackingByIDUC,
+		createShipmentUC,
+		dispatchShipmentUC,
+		listShipmentsUC,
+		getShipmentByIDUC,
+		requestApprovalUC,
+		approveOutboundUC,
+		rejectOutboundUC,
+		listApprovalsUC,
+		recordExceptionUC,
+		resolveExceptionUC,
+		listExceptionsUC,
+		generateShippingLabelUC,
+		getShippingLabelsUC,
 	)
 
 	// ---- Task Orchestration Module -------------------------------------
@@ -473,6 +648,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// EWM Optimization Hook (Batch 15.3)
 	optWorker := taskWorker.NewOptimizationWorker(taskBatchingEngine, taskRepo, log)
 	outboxWorker.RegisterHandler("TaskCompleted", optWorker.HandleTaskCompleted)
+	outboxWorker.RegisterHandler(omsUC.EventPurchaseOrderCreated, intercompanyConsumer.Handle)
+	outboxWorker.RegisterHandler(omsUC.EventPurchaseOrderCreatedLegacy, intercompanyConsumer.Handle)
 
 	// Phase 13.1 usecases
 	timeoutScannerUC := taskUC.NewTaskTimeoutScannerUseCase(baseTaskOrch, laborRepo)

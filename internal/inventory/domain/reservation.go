@@ -18,6 +18,7 @@ type InventoryReservation struct {
 	ProductID          uuid.UUID          `gorm:"type:uuid;not null"`
 	SourceDocumentType SourceDocumentType `gorm:"type:smallint;not null"`
 	SourceDocumentID   uuid.UUID          `gorm:"type:uuid;not null"`
+	SourceBinID        *uuid.UUID         `gorm:"type:uuid"`
 	QtyReserved        float64            `gorm:"type:numeric(18,4);not null"`
 	BatchNo            string             `gorm:"type:varchar(50);not null;default:''"`
 	SerialNo           string             `gorm:"type:varchar(100);not null;default:''"`

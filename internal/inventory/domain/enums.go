@@ -2,6 +2,8 @@
 // All status fields in the new schema use SMALLINT — mapped to int16 in Go.
 package domain
 
+import "sort"
+
 // ---- Inventory Status (inv_inventory_statuses.id) ----------------------
 
 type InventoryStatus int16
@@ -183,6 +185,7 @@ const (
 	SourceDocPurchaseOrder SourceDocumentType = 2
 	SourceDocTransfer      SourceDocumentType = 3
 	SourceDocReplenishment SourceDocumentType = 4
+	SourceDocOutbound      SourceDocumentType = 9
 )
 
 // ---- Tracking Type (ms_products.tracking_type) -------------------------
@@ -232,4 +235,27 @@ func (s InventoryStrategy) String() string {
 	default:
 		return "UNKNOWN"
 	}
+}
+
+// SortByStrategy sorts inventory balances according to the given allocation strategy.
+func SortByStrategy(balances []*InventoryBalance, strategy InventoryStrategy) {
+	sort.Slice(balances, func(i, j int) bool {
+		switch strategy {
+		case StrategyFEFO:
+			if balances[i].ExpiryDate == nil && balances[j].ExpiryDate != nil {
+				return false
+			}
+			if balances[i].ExpiryDate != nil && balances[j].ExpiryDate == nil {
+				return true
+			}
+			if balances[i].ExpiryDate != nil && balances[j].ExpiryDate != nil {
+				return balances[i].ExpiryDate.Before(*balances[j].ExpiryDate)
+			}
+			return balances[i].UpdatedAt.Before(balances[j].UpdatedAt)
+		case StrategyLIFO:
+			return balances[i].UpdatedAt.After(balances[j].UpdatedAt)
+		default: // FIFO
+			return balances[i].UpdatedAt.Before(balances[j].UpdatedAt)
+		}
+	})
 }

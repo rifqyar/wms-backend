@@ -47,6 +47,20 @@ func (r *stockRepository) FindBalance(
 	return &balance, err
 }
 
+// FindBalanceByProductAndBatch retrieves stock by tenant/warehouse/product/batch/serial regardless of bin.
+func (r *stockRepository) FindBalanceByProductAndBatch(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, batchNo, serialNo string) (*domain.InventoryBalance, error) {
+	var balance domain.InventoryBalance
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND batch_no = ? AND serial_no = ? AND qty_allocated > 0",
+			tenantID, warehouseID, productID, batchNo, serialNo).
+		First(&balance).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("inventory balance")
+	}
+	return &balance, err
+}
+
 // FindForUpdate acquires a pessimistic row lock using the full composite key.
 func (r *stockRepository) FindForUpdate(
 	ctx context.Context,
@@ -96,6 +110,19 @@ func (r *stockRepository) FindAvailableByProduct(
 	return balances, nil
 }
 
+func (r *stockRepository) FindAvailableByProductAndWarehouse(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) ([]*domain.InventoryBalance, error) {
+	var balances []*domain.InventoryBalance
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND inventory_status = ? AND qty_available > 0",
+			tenantID, warehouseID, productID, domain.InventoryStatusAvailable).
+		Order("updated_at ASC").
+		Find(&balances).Error
+	if err != nil {
+		return nil, fmt.Errorf("find available stock: %w", err)
+	}
+	return balances, nil
+}
+
 func (r *stockRepository) Save(ctx context.Context, balance *domain.InventoryBalance) error {
 	return r.db(ctx).WithContext(ctx).Create(balance).Error
 }
@@ -105,6 +132,18 @@ func (r *stockRepository) Update(ctx context.Context, balance *domain.InventoryB
 		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
 			balance.TenantID, balance.WarehouseID, balance.ProductID, balance.BinLocationID, balance.InventoryStatus, balance.BatchNo, balance.SerialNo).
 		Save(balance).Error
+}
+
+func (r *stockRepository) UpdateBalance(ctx context.Context, balance *domain.InventoryBalance) error {
+	return r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
+			balance.TenantID, balance.WarehouseID, balance.ProductID, balance.BinLocationID, balance.InventoryStatus, balance.BatchNo, balance.SerialNo).
+		Updates(map[string]interface{}{
+			"qty_on_hand":    balance.QtyOnHand,
+			"qty_allocated": balance.QtyAllocated,
+			"qty_available": balance.QtyAvailable,
+			"updated_at":    balance.UpdatedAt,
+		}).Error
 }
 
 func (r *stockRepository) Upsert(ctx context.Context, b *domain.InventoryBalance) error {

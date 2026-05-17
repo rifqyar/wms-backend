@@ -24,6 +24,9 @@ type PurchaseOrder struct {
 	SourceDocumentID    *uuid.UUID     `gorm:"type:uuid"`
 	SourceDocumentNo    string         `gorm:"type:varchar(50)"`
 	LinkedSalesOrderID  *uuid.UUID     `gorm:"type:uuid"`
+	LinkedDocumentType  string         `gorm:"type:varchar(30)"`
+	LinkedDocumentID    *uuid.UUID     `gorm:"type:uuid"`
+	LinkedDocumentNo    string         `gorm:"type:varchar(50)"`
 	Intercompany        bool           `gorm:"not null;default:false"`
 	BuyingTenantID      *uuid.UUID     `gorm:"type:uuid"`
 	SellingTenantID     *uuid.UUID     `gorm:"type:uuid"`

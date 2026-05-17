@@ -12,7 +12,10 @@ import (
 	form_domain "github.com/rifqyar/wms-backend/internal/forms/domain"
 	iam_domain "github.com/rifqyar/wms-backend/internal/iam/domain"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/security"
+	inventory_domain "github.com/rifqyar/wms-backend/internal/inventory/domain"
 	master_domain "github.com/rifqyar/wms-backend/internal/master/domain"
+	oms_domain "github.com/rifqyar/wms-backend/internal/oms/domain"
+	projection_domain "github.com/rifqyar/wms-backend/internal/projection/domain"
 	shared_domain "github.com/rifqyar/wms-backend/internal/shared/domain"
 	wms_domain "github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/pkg/rbac"
@@ -53,11 +56,17 @@ func SeedMasterData() (*seededData, error) {
 	if err := seedProductMaster(data); err != nil {
 		return nil, fmt.Errorf("seed product master: %w", err)
 	}
+	if err := seedIntercompanyMaster(data); err != nil {
+		return nil, fmt.Errorf("seed intercompany master: %w", err)
+	}
 	if err := seedIAMMaster(data); err != nil {
 		return nil, fmt.Errorf("seed iam master: %w", err)
 	}
 	if err := seedFormMaster(data); err != nil {
 		return nil, fmt.Errorf("seed forms: %w", err)
+	}
+	if err := seedOMSDemoData(data); err != nil {
+		return nil, fmt.Errorf("seed oms demo data: %w", err)
 	}
 
 	return data, nil
@@ -222,6 +231,8 @@ func ensureSeedTables() error {
 			is_active BOOLEAN DEFAULT TRUE,
 			created_at TIMESTAMPTZ DEFAULT NOW()
 		)`,
+		`ALTER TABLE master.ms_suppliers ADD COLUMN IF NOT EXISTS internal_tenant_id UUID`,
+		`ALTER TABLE master.ms_customers ADD COLUMN IF NOT EXISTS internal_tenant_id UUID`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_modules_registry_module_code ON modules_registry(module_code)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_ms_field_types_id ON ms_field_types(id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_ms_status_id ON ms_status(id)`,
@@ -639,6 +650,84 @@ func seedPartyMaster(db *gorm.DB, tenantID uuid.UUID, tenantCode string) error {
 	return nil
 }
 
+func seedIntercompanyMaster(data *seededData) error {
+	db := dbManager.Core()
+
+	type intercompanySeed struct {
+		buyer  string
+		seller string
+		sku    string
+		name   string
+	}
+	seeds := []intercompanySeed{
+		{buyer: "FROZEN", seller: "INDOFOOD", sku: "FRZ-AYAM-UTUH-001", name: "Ayam Utuh Beku 1kg"},
+		{buyer: "KALBE", seller: "UNILEVER", sku: "KLB-PROMAG-BOX", name: "Promag Tablet Box"},
+	}
+
+	for _, seed := range seeds {
+		buyer := data.Tenants[seed.buyer]
+		seller := data.Tenants[seed.seller]
+		if buyer == nil || seller == nil {
+			continue
+		}
+
+		supplier := master_domain.Supplier{
+			TenantID:         buyer.ID,
+			SupplierCode:     "INT-" + seed.seller,
+			SupplierName:     seller.TenantName,
+			InternalTenantID: &seller.ID,
+			IsActive:         true,
+		}
+		if err := db.Omit("ID").Where("tenant_id = ? AND supplier_code = ?", buyer.ID, supplier.SupplierCode).
+			Assign(master_domain.Supplier{SupplierName: supplier.SupplierName, InternalTenantID: &seller.ID, IsActive: true}).
+			FirstOrCreate(&supplier).Error; err != nil {
+			return err
+		}
+
+		customer := master_domain.Customer{
+			TenantID:         seller.ID,
+			CustomerCode:     "INT-" + seed.buyer,
+			CustomerName:     buyer.TenantName,
+			InternalTenantID: &buyer.ID,
+			IsActive:         true,
+		}
+		if err := db.Omit("ID").Where("tenant_id = ? AND customer_code = ?", seller.ID, customer.CustomerCode).
+			Assign(master_domain.Customer{CustomerName: customer.CustomerName, InternalTenantID: &buyer.ID, IsActive: true}).
+			FirstOrCreate(&customer).Error; err != nil {
+			return err
+		}
+
+		category := master_domain.ProductCategory{
+			TenantID:     seller.ID,
+			CategoryCode: "CAT-INTERCO",
+			CategoryName: "Intercompany Trading",
+		}
+		if err := db.Omit("ID").Where("tenant_id = ? AND category_code = ?", seller.ID, category.CategoryCode).
+			Assign(master_domain.ProductCategory{CategoryName: category.CategoryName}).
+			FirstOrCreate(&category).Error; err != nil {
+			return err
+		}
+
+		product := master_domain.Product{
+			TenantID:          seller.ID,
+			CategoryID:        category.ID,
+			SKUCode:           seed.sku,
+			SKUName:           seed.name,
+			UOM:               "PCS",
+			TrackingType:      master_domain.TrackingType(2),
+			InventoryStrategy: master_domain.InventoryStrategy(1),
+			IsActive:          true,
+		}
+		if err := db.Omit("ID").Where("tenant_id = ? AND sku_code = ?", seller.ID, seed.sku).
+			Assign(master_domain.Product{CategoryID: category.ID, SKUName: seed.name, UOM: "PCS", TrackingType: product.TrackingType, InventoryStrategy: product.InventoryStrategy, IsActive: true}).
+			FirstOrCreate(&product).Error; err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func supplierNames(tenantCode string) []string {
 	names := map[string][]string{
 		"FROZEN":   {"PT Japfa Comfeed Indonesia Tbk", "PT Charoen Pokphand Indonesia Tbk"},
@@ -752,6 +841,8 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionSalesOrderApprove), "Setujui Sales Order", rbac.ScopeSalesOrder},
 		{string(rbac.PermissionSalesOrderAllocate), "Alokasi Sales Order", rbac.ScopeSalesOrder},
 		{string(rbac.PermissionSalesOrderCancel), "Batalkan Sales Order", rbac.ScopeSalesOrder},
+		{string(rbac.PermissionSalesOrderHold), "Tahan Sales Order", rbac.ScopeSalesOrder},
+		{string(rbac.PermissionSalesOrderReleaseHold), "Lepas Hold Sales Order", rbac.ScopeSalesOrder},
 		{string(rbac.PermissionPurchaseOrderView), "Lihat Purchase Order", rbac.ScopePurchaseOrder},
 		{string(rbac.PermissionPurchaseOrderCreate), "Buat Purchase Order", rbac.ScopePurchaseOrder},
 		{string(rbac.PermissionPurchaseOrderUpdate), "Ubah Purchase Order", rbac.ScopePurchaseOrder},
@@ -765,6 +856,16 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionAllocationExecute), "Proses Alokasi", rbac.ScopeAllocation},
 		{string(rbac.PermissionApprovalView), "Lihat Approval", rbac.ScopeApproval},
 		{string(rbac.PermissionApprovalExecute), "Proses Approval", rbac.ScopeApproval},
+		{string(rbac.PermissionOutboundView), "Lihat Outbound", "outbound"},
+		{string(rbac.PermissionOutboundCreate), "Buat Outbound", "outbound"},
+		{string(rbac.PermissionOutboundAllocate), "Alokasi Outbound", "outbound"},
+		{string(rbac.PermissionOutboundWaveGenerate), "Buat Wave", "outbound"},
+		{string(rbac.PermissionOutboundWaveRelease), "Release Wave", "outbound"},
+		{string(rbac.PermissionOutboundPick), "Proses Picking", "outbound"},
+		{string(rbac.PermissionOutboundPack), "Proses Packing", "outbound"},
+		{string(rbac.PermissionOutboundDispatch), "Proses Dispatch", "outbound"},
+		{string(rbac.PermissionOutboundVAS), "Proses VAS", "outbound"},
+		{string(rbac.PermissionOutboundApprove), "Setujui Outbound", "outbound"},
 	}
 }
 
@@ -812,6 +913,7 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 	salesAdminPerms = append(salesAdminPerms, returnPermissionSet()...)
 	salesAdminPerms = append(salesAdminPerms, allocationPermissionSet()...)
 	salesAdminPerms = append(salesAdminPerms, approvalPermissionSet()...)
+	salesAdminPerms = append(salesAdminPerms, outboundReadOnlyPermissionSet()...)
 
 	purchasingAdminPerms := append(
 		permissionSet([]string{rbac.ModuleOMS, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionApprove}),
@@ -822,11 +924,13 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		string(rbac.PermissionApprovalView),
 		string(rbac.PermissionApprovalExecute),
 	}...)
+	purchasingAdminPerms = append(purchasingAdminPerms, outboundReadOnlyPermissionSet()...)
 
 	warehouseManagerPerms := append(
 		permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}),
 		warehouseOmsPermissionSet()...,
 	)
+	warehouseManagerPerms = append(warehouseManagerPerms, outboundPermissionSet()...)
 
 	roleDefs := []struct {
 		code   string
@@ -839,10 +943,10 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		{"SALES_ADMIN", "Sales Admin", true, salesAdminPerms},
 		{"PURCHASING_ADMIN", "Purchasing Admin", true, purchasingAdminPerms},
 		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
-		{"MANAGER_TENANT", "Manager Tenant", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...)},
-		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), warehouseOmsPermissionSet()...)},
+		{"MANAGER_TENANT", "Manager Tenant", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...)},
+		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), warehouseOmsPermissionSet()...), outboundPermissionSet()...)},
 		{"MANAGER_WAREHOUSE", "Manager / SPV Gudang", true, warehouseManagerPerms},
-		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionExecute}), enterpriseReadOnlyPermissionSet()...)},
+		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionExecute}), enterpriseReadOnlyPermissionSet()...), outboundOperationalPermissionSet()...)},
 	}
 
 	for tenantCode, tenant := range data.Tenants {
@@ -910,6 +1014,8 @@ func salesOrderPermissionSet() []string {
 		string(rbac.PermissionSalesOrderApprove),
 		string(rbac.PermissionSalesOrderAllocate),
 		string(rbac.PermissionSalesOrderCancel),
+		string(rbac.PermissionSalesOrderHold),
+		string(rbac.PermissionSalesOrderReleaseHold),
 	}
 }
 
@@ -975,6 +1081,36 @@ func warehouseOmsPermissionSet() []string {
 		string(rbac.PermissionSalesOrderAllocate),
 	)
 	return perms
+}
+
+func outboundPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionOutboundView),
+		string(rbac.PermissionOutboundCreate),
+		string(rbac.PermissionOutboundAllocate),
+		string(rbac.PermissionOutboundWaveGenerate),
+		string(rbac.PermissionOutboundWaveRelease),
+		string(rbac.PermissionOutboundPick),
+		string(rbac.PermissionOutboundPack),
+		string(rbac.PermissionOutboundDispatch),
+		string(rbac.PermissionOutboundVAS),
+		string(rbac.PermissionOutboundApprove),
+	}
+}
+
+func outboundReadOnlyPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionOutboundView),
+	}
+}
+
+func outboundOperationalPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionOutboundView),
+		string(rbac.PermissionOutboundPick),
+		string(rbac.PermissionOutboundPack),
+		string(rbac.PermissionOutboundDispatch),
+	}
 }
 
 func seedUsers(db *gorm.DB, data *seededData) error {
@@ -1126,6 +1262,507 @@ func firstWarehouseCode(data *seededData, tenantCode string) string {
 		return code
 	}
 	return ""
+}
+
+func seedOMSDemoData(data *seededData) error {
+	db := dbManager.Core()
+
+	frozen := data.Tenants["FROZEN"]
+	indofood := data.Tenants["INDOFOOD"]
+	if frozen == nil || indofood == nil {
+		return nil
+	}
+
+	frozenWH := data.Warehouses["FROZEN"]["WH-FROZEN-JKT"]
+	indoWH := data.Warehouses["INDOFOOD"]["WH-INDO-CBT"]
+	if frozenWH == nil || indoWH == nil {
+		return nil
+	}
+
+	chicken, err := findProduct(db, frozen.ID, "FRZ-AYAM-UTUH-001")
+	if err != nil {
+		return err
+	}
+	beef, err := findProduct(db, frozen.ID, "FRZ-DAGING-SAPI-001")
+	if err != nil {
+		return err
+	}
+	indoChicken, err := findProduct(db, indofood.ID, "FRZ-AYAM-UTUH-001")
+	if err != nil {
+		return err
+	}
+	frozenCustomer, err := findCustomer(db, frozen.ID, "CUST-FROZEN-01")
+	if err != nil {
+		return err
+	}
+	frozenIntercoSupplier, err := findSupplier(db, frozen.ID, "INT-INDOFOOD")
+	if err != nil {
+		return err
+	}
+	indoIntercoCustomer, err := findCustomer(db, indofood.ID, "INT-FROZEN")
+	if err != nil {
+		return err
+	}
+
+	if err := seedDemoStock(db, frozen.ID, frozenWH.ID, chicken.ID, "A1-R1-L1", "FRZ-CHKN-B2405", 120, ptrDate(time.Now().UTC().AddDate(0, 4, 0))); err != nil {
+		return err
+	}
+	if err := seedDemoStock(db, frozen.ID, frozenWH.ID, beef.ID, "A1-R1-L2", "FRZ-BEEF-B2405", 15, ptrDate(time.Now().UTC().AddDate(0, 3, 0))); err != nil {
+		return err
+	}
+	if err := seedDemoStock(db, indofood.ID, indoWH.ID, indoChicken.ID, "IND-A1-R1", "IND-CHKN-B2405", 250, ptrDate(time.Now().UTC().AddDate(0, 5, 0))); err != nil {
+		return err
+	}
+
+	allocOrder, err := seedDemoSalesOrder(db, demoSalesOrderSeed{
+		tenantID:      frozen.ID,
+		warehouseID:   frozenWH.ID,
+		orderNo:       "SO-DEMO-FROZEN-ALLOC",
+		customer:      frozenCustomer,
+		status:        oms_domain.OrderStatusApproved,
+		approval:      oms_domain.ApprovalStatusApproved,
+		priority:      oms_domain.PriorityHigh,
+		slaHours:      24,
+		deliveryLabel: "Alfamart DC Cakung",
+		lines: []demoSalesLineSeed{
+			{product: chicken, qty: 80, price: 42000, status: oms_domain.LineStatusOpen},
+			{product: beef, qty: 30, price: 68000, status: oms_domain.LineStatusOpen},
+		},
+		remarks: "Demo approved order for soft allocation and partial backorder testing",
+	})
+	if err != nil {
+		return err
+	}
+
+	holdOrder, err := seedDemoSalesOrder(db, demoSalesOrderSeed{
+		tenantID:      frozen.ID,
+		warehouseID:   frozenWH.ID,
+		orderNo:       "SO-DEMO-FROZEN-HOLD",
+		customer:      frozenCustomer,
+		status:        oms_domain.OrderStatusOnHold,
+		approval:      oms_domain.ApprovalStatusPending,
+		priority:      oms_domain.PriorityUrgent,
+		slaHours:      12,
+		deliveryLabel: "Manual review customer",
+		lines: []demoSalesLineSeed{
+			{product: chicken, qty: 25, price: 42000, status: oms_domain.LineStatusOnHold},
+		},
+		remarks: "Demo credit hold order; allocation must be blocked until released",
+	})
+	if err != nil {
+		return err
+	}
+	if err := seedActiveHold(db, frozen.ID, holdOrder.ID, oms_domain.HoldTypeCredit, oms_domain.OrderStatusSubmitted, "Customer credit limit exceeded in demo scenario"); err != nil {
+		return err
+	}
+
+	po, err := seedDemoPurchaseOrder(db, demoPurchaseOrderSeed{
+		tenantID:    frozen.ID,
+		warehouseID: frozenWH.ID,
+		poNo:        "PO-DEMO-FROZEN-INTERCO",
+		supplier:    frozenIntercoSupplier,
+		status:      oms_domain.POStatusApproved,
+		approval:    oms_domain.ApprovalStatusApproved,
+		lines: []demoPurchaseLineSeed{
+			{product: chicken, qty: 60, status: oms_domain.LineStatusOpen},
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	intercoOrder, err := seedDemoSalesOrder(db, demoSalesOrderSeed{
+		tenantID:           indofood.ID,
+		warehouseID:        indoWH.ID,
+		orderNo:            "SO-DEMO-INDO-INTERCO",
+		customer:           indoIntercoCustomer,
+		status:             oms_domain.OrderStatusSubmitted,
+		approval:           oms_domain.ApprovalStatusPending,
+		priority:           oms_domain.PriorityHigh,
+		slaHours:           48,
+		deliveryLabel:      "Buyer tenant inbound dock",
+		sourceDocumentType: "PURCHASE_ORDER",
+		sourceDocumentID:   &po.ID,
+		sourceDocumentNo:   po.PONo,
+		linkedDocumentType: "PURCHASE_ORDER",
+		linkedDocumentID:   &po.ID,
+		linkedDocumentNo:   po.PONo,
+		intercompany:       true,
+		buyingTenantID:     &frozen.ID,
+		sellingTenantID:    &indofood.ID,
+		lines: []demoSalesLineSeed{
+			{product: indoChicken, qty: 60, price: 40500, status: oms_domain.LineStatusOpen},
+		},
+		remarks: "Demo seller-side intercompany SO linked to buyer PO",
+	})
+	if err != nil {
+		return err
+	}
+	if err := linkDemoIntercompanyPO(db, frozen.ID, po.ID, intercoOrder.ID, intercoOrder.OrderNo, indofood.ID); err != nil {
+		return err
+	}
+
+	return seedOrderSummary(db, allocOrder)
+}
+
+type demoSalesLineSeed struct {
+	product *master_domain.Product
+	qty     float64
+	price   float64
+	status  oms_domain.LineStatus
+}
+
+type demoSalesOrderSeed struct {
+	tenantID           uuid.UUID
+	warehouseID        uuid.UUID
+	orderNo            string
+	customer           *master_domain.Customer
+	status             oms_domain.OrderStatus
+	approval           oms_domain.ApprovalStatus
+	priority           oms_domain.PriorityLevel
+	slaHours           int
+	deliveryLabel      string
+	sourceDocumentType string
+	sourceDocumentID   *uuid.UUID
+	sourceDocumentNo   string
+	linkedDocumentType string
+	linkedDocumentID   *uuid.UUID
+	linkedDocumentNo   string
+	intercompany       bool
+	buyingTenantID     *uuid.UUID
+	sellingTenantID    *uuid.UUID
+	lines              []demoSalesLineSeed
+	remarks            string
+}
+
+func seedDemoSalesOrder(db *gorm.DB, seed demoSalesOrderSeed) (*oms_domain.SalesOrder, error) {
+	now := time.Now().UTC()
+	sla := now.Add(time.Duration(seed.slaHours) * time.Hour)
+	requestedShip := now.AddDate(0, 0, 1)
+	delivery, _ := json.Marshal(map[string]any{
+		"label":       seed.deliveryLabel,
+		"country":     "ID",
+		"city":        "Jakarta",
+		"postal_code": "13910",
+	})
+	billing, _ := json.Marshal(map[string]any{
+		"label":   seed.customer.CustomerName,
+		"country": "ID",
+	})
+
+	order := oms_domain.SalesOrder{
+		TenantID:           seed.tenantID,
+		WarehouseID:        &seed.warehouseID,
+		OrderNo:            seed.orderNo,
+		CustomerID:         seed.customer.ID,
+		CustomerCode:       seed.customer.CustomerCode,
+		OrderStatus:        seed.status,
+		OrderDate:          now,
+		RequestedShipDate:  &requestedShip,
+		PriorityLevel:      seed.priority,
+		DeliveryAddress:    delivery,
+		BillingAddress:     billing,
+		SLADeadline:        &sla,
+		SourceDocumentType: seed.sourceDocumentType,
+		SourceDocumentID:   seed.sourceDocumentID,
+		SourceDocumentNo:   seed.sourceDocumentNo,
+		LinkedDocumentType: seed.linkedDocumentType,
+		LinkedDocumentID:   seed.linkedDocumentID,
+		LinkedDocumentNo:   seed.linkedDocumentNo,
+		Intercompany:       seed.intercompany,
+		BuyingTenantID:     seed.buyingTenantID,
+		SellingTenantID:    seed.sellingTenantID,
+		ApprovalStatus:     seed.approval,
+		SubmittedAt:        ptrTime(now.Add(-2 * time.Hour)),
+		CreatedAt:          now,
+	}
+	if seed.approval == oms_domain.ApprovalStatusApproved {
+		order.ApprovedAt = ptrTime(now.Add(-1 * time.Hour))
+	}
+
+	if err := db.Omit("ID").Where("tenant_id = ? AND order_no = ?", seed.tenantID, seed.orderNo).
+		Assign(oms_domain.SalesOrder{
+			WarehouseID:        &seed.warehouseID,
+			CustomerID:         seed.customer.ID,
+			CustomerCode:       seed.customer.CustomerCode,
+			OrderStatus:        seed.status,
+			RequestedShipDate:  &requestedShip,
+			PriorityLevel:      seed.priority,
+			DeliveryAddress:    delivery,
+			BillingAddress:     billing,
+			SLADeadline:        &sla,
+			SourceDocumentType: seed.sourceDocumentType,
+			SourceDocumentID:   seed.sourceDocumentID,
+			SourceDocumentNo:   seed.sourceDocumentNo,
+			LinkedDocumentType: seed.linkedDocumentType,
+			LinkedDocumentID:   seed.linkedDocumentID,
+			LinkedDocumentNo:   seed.linkedDocumentNo,
+			Intercompany:       seed.intercompany,
+			BuyingTenantID:     seed.buyingTenantID,
+			SellingTenantID:    seed.sellingTenantID,
+			ApprovalStatus:     seed.approval,
+			SubmittedAt:        order.SubmittedAt,
+			ApprovedAt:         order.ApprovedAt,
+		}).
+		FirstOrCreate(&order).Error; err != nil {
+		return nil, err
+	}
+
+	for i, line := range seed.lines {
+		snapshot, _ := json.Marshal(map[string]any{
+			"sku_code": line.product.SKUCode,
+			"sku_name": line.product.SKUName,
+			"uom":      line.product.UOM,
+		})
+		detail := oms_domain.SalesOrderDetail{
+			TenantID:        seed.tenantID,
+			SalesOrderID:    order.ID,
+			LineNo:          i + 1,
+			ProductID:       line.product.ID,
+			OrderedQty:      line.qty,
+			AllocatedQty:    0,
+			ShippedQty:      0,
+			BackorderQty:    0,
+			LineStatus:      line.status,
+			ProductSnapshot: snapshot,
+			UnitPrice:       line.price,
+		}
+		if err := db.Omit("ID").Where("tenant_id = ? AND sales_order_id = ? AND line_no = ?", seed.tenantID, order.ID, detail.LineNo).
+			Assign(oms_domain.SalesOrderDetail{
+				ProductID:       line.product.ID,
+				OrderedQty:      line.qty,
+				AllocatedQty:    0,
+				ShippedQty:      0,
+				BackorderQty:    0,
+				LineStatus:      line.status,
+				ProductSnapshot: snapshot,
+				UnitPrice:       line.price,
+			}).
+			FirstOrCreate(&detail).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	return &order, seedStatusHistory(db, seed.tenantID, order.ID, nil, seed.status, seed.remarks)
+}
+
+type demoPurchaseLineSeed struct {
+	product *master_domain.Product
+	qty     float64
+	status  oms_domain.LineStatus
+}
+
+type demoPurchaseOrderSeed struct {
+	tenantID    uuid.UUID
+	warehouseID uuid.UUID
+	poNo        string
+	supplier    *master_domain.Supplier
+	status      oms_domain.POStatus
+	approval    oms_domain.ApprovalStatus
+	lines       []demoPurchaseLineSeed
+}
+
+func seedDemoPurchaseOrder(db *gorm.DB, seed demoPurchaseOrderSeed) (*oms_domain.PurchaseOrder, error) {
+	now := time.Now().UTC()
+	expected := now.AddDate(0, 0, 3)
+	po := oms_domain.PurchaseOrder{
+		TenantID:            seed.tenantID,
+		WarehouseID:         &seed.warehouseID,
+		PONo:                seed.poNo,
+		SupplierID:          seed.supplier.ID,
+		SupplierCode:        seed.supplier.SupplierCode,
+		POStatus:            seed.status,
+		OrderDate:           now,
+		ExpectedArrivalDate: &expected,
+		Intercompany:        true,
+		BuyingTenantID:      &seed.tenantID,
+		SellingTenantID:     seed.supplier.InternalTenantID,
+		ApprovalStatus:      seed.approval,
+		SubmittedAt:         ptrTime(now.Add(-2 * time.Hour)),
+		ApprovedAt:          ptrTime(now.Add(-1 * time.Hour)),
+	}
+	if err := db.Omit("ID").Where("tenant_id = ? AND po_no = ?", seed.tenantID, seed.poNo).
+		Assign(oms_domain.PurchaseOrder{
+			WarehouseID:         &seed.warehouseID,
+			SupplierID:          seed.supplier.ID,
+			SupplierCode:        seed.supplier.SupplierCode,
+			POStatus:            seed.status,
+			ExpectedArrivalDate: &expected,
+			Intercompany:        true,
+			BuyingTenantID:      &seed.tenantID,
+			SellingTenantID:     seed.supplier.InternalTenantID,
+			ApprovalStatus:      seed.approval,
+			SubmittedAt:         po.SubmittedAt,
+			ApprovedAt:          po.ApprovedAt,
+		}).
+		FirstOrCreate(&po).Error; err != nil {
+		return nil, err
+	}
+
+	for i, line := range seed.lines {
+		detail := oms_domain.PurchaseOrderDetail{
+			TenantID:        seed.tenantID,
+			PurchaseOrderID: po.ID,
+			LineNo:          i + 1,
+			ProductID:       line.product.ID,
+			OrderedQty:      line.qty,
+			ReceivedQty:     0,
+			LineStatus:      line.status,
+		}
+		if err := db.Omit("ID").Where("tenant_id = ? AND purchase_order_id = ? AND line_no = ?", seed.tenantID, po.ID, detail.LineNo).
+			Assign(oms_domain.PurchaseOrderDetail{ProductID: line.product.ID, OrderedQty: line.qty, ReceivedQty: 0, LineStatus: line.status}).
+			FirstOrCreate(&detail).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	return &po, nil
+}
+
+func seedDemoStock(db *gorm.DB, tenantID, warehouseID, productID uuid.UUID, binCode, batchNo string, qty float64, expiry *time.Time) error {
+	var bin shared_domain.BinLocation
+	if err := db.Where("tenant_id = ? AND warehouse_id = ? AND bin_code = ?", tenantID, warehouseID, binCode).First(&bin).Error; err != nil {
+		return err
+	}
+
+	balance := inventory_domain.InventoryBalance{
+		TenantID:        tenantID,
+		WarehouseID:     warehouseID,
+		ProductID:       productID,
+		BinLocationID:   bin.ID,
+		InventoryStatus: inventory_domain.InventoryStatusAvailable,
+		BatchNo:         batchNo,
+		SerialNo:        "",
+		QtyOnHand:       qty,
+		QtyAvailable:    qty,
+		QtyAllocated:    0,
+		ExpiryDate:      expiry,
+		UpdatedAt:       time.Now().UTC(),
+	}
+	if err := db.Clauses(clause.OnConflict{
+		Columns: []clause.Column{
+			{Name: "tenant_id"}, {Name: "warehouse_id"}, {Name: "product_id"},
+			{Name: "bin_location_id"}, {Name: "inventory_status"}, {Name: "batch_no"}, {Name: "serial_no"},
+		},
+		DoUpdates: clause.AssignmentColumns([]string{"qty_on_hand", "qty_available", "qty_allocated", "expiry_date", "updated_at"}),
+	}).Create(&balance).Error; err != nil {
+		return err
+	}
+
+	summary := projection_domain.StockSummary{
+		TenantID:     tenantID,
+		WarehouseID:  warehouseID,
+		ProductID:    productID,
+		QtyOnHand:    qty,
+		QtyAvailable: qty,
+		QtyAllocated: 0,
+		UpdatedAt:    time.Now().UTC(),
+	}
+	return db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "warehouse_id"}, {Name: "product_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"qty_on_hand", "qty_available", "qty_allocated", "updated_at"}),
+	}).Create(&summary).Error
+}
+
+func seedActiveHold(db *gorm.DB, tenantID, orderID uuid.UUID, holdType oms_domain.HoldType, previousStatus oms_domain.OrderStatus, reason string) error {
+	prev := int16(previousStatus)
+	hold := oms_domain.OrderHold{
+		TenantID:       tenantID,
+		SalesOrderID:   orderID,
+		HoldType:       holdType,
+		HoldReason:     reason,
+		PreviousStatus: &prev,
+	}
+	return db.Omit("ID").Where("tenant_id = ? AND sales_order_id = ? AND released_at IS NULL", tenantID, orderID).
+		Assign(oms_domain.OrderHold{HoldType: holdType, HoldReason: reason, PreviousStatus: &prev}).
+		FirstOrCreate(&hold).Error
+}
+
+func seedStatusHistory(db *gorm.DB, tenantID, orderID uuid.UUID, oldStatus *oms_domain.OrderStatus, newStatus oms_domain.OrderStatus, remarks string) error {
+	var old *int16
+	if oldStatus != nil {
+		value := int16(*oldStatus)
+		old = &value
+	}
+	history := oms_domain.OrderStatusHistory{
+		TenantID:     tenantID,
+		SalesOrderID: orderID,
+		OldStatus:    old,
+		NewStatus:    int16(newStatus),
+		Remarks:      remarks,
+	}
+	return db.Omit("ID").Where("tenant_id = ? AND sales_order_id = ? AND new_status = ? AND remarks = ?", tenantID, orderID, int16(newStatus), remarks).
+		Assign(oms_domain.OrderStatusHistory{OldStatus: old, NewStatus: int16(newStatus), Remarks: remarks}).
+		FirstOrCreate(&history).Error
+}
+
+func seedOrderSummary(db *gorm.DB, order *oms_domain.SalesOrder) error {
+	var totals struct {
+		Items      int
+		TotalQty   float64
+		ShippedQty float64
+	}
+	if err := db.Model(&oms_domain.SalesOrderDetail{}).
+		Select("COUNT(*) AS items, COALESCE(SUM(ordered_qty), 0) AS total_qty, COALESCE(SUM(shipped_qty), 0) AS shipped_qty").
+		Where("tenant_id = ? AND sales_order_id = ?", order.TenantID, order.ID).
+		Scan(&totals).Error; err != nil {
+		return err
+	}
+	summary := projection_domain.OrderSummary{
+		TenantID:     order.TenantID,
+		SalesOrderID: order.ID,
+		TotalItems:   totals.Items,
+		TotalQty:     totals.TotalQty,
+		ShippedQty:   totals.ShippedQty,
+		OrderStatus:  int16(order.OrderStatus),
+		UpdatedAt:    time.Now().UTC(),
+	}
+	return db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "sales_order_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"total_items", "total_qty", "shipped_qty", "order_status", "updated_at"}),
+	}).Create(&summary).Error
+}
+
+func linkDemoIntercompanyPO(db *gorm.DB, tenantID, poID, soID uuid.UUID, soNo string, sellingTenantID uuid.UUID) error {
+	return db.Model(&oms_domain.PurchaseOrder{}).
+		Where("tenant_id = ? AND id = ?", tenantID, poID).
+		Updates(map[string]any{
+			"linked_sales_order_id": soID,
+			"linked_document_type":  "SALES_ORDER",
+			"linked_document_id":    soID,
+			"linked_document_no":    soNo,
+			"intercompany":          true,
+			"selling_tenant_id":     sellingTenantID,
+		}).Error
+}
+
+func findProduct(db *gorm.DB, tenantID uuid.UUID, sku string) (*master_domain.Product, error) {
+	var row master_domain.Product
+	if err := db.Where("tenant_id = ? AND sku_code = ?", tenantID, sku).First(&row).Error; err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func findCustomer(db *gorm.DB, tenantID uuid.UUID, code string) (*master_domain.Customer, error) {
+	var row master_domain.Customer
+	if err := db.Where("tenant_id = ? AND customer_code = ?", tenantID, code).First(&row).Error; err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func findSupplier(db *gorm.DB, tenantID uuid.UUID, code string) (*master_domain.Supplier, error) {
+	var row master_domain.Supplier
+	if err := db.Where("tenant_id = ? AND supplier_code = ?", tenantID, code).First(&row).Error; err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func ptrDate(t time.Time) *time.Time {
+	d := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	return &d
 }
 
 func seedFormMaster(data *seededData) error {

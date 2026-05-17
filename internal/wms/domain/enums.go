@@ -151,6 +151,19 @@ const (
 	PickingStatusCompleted  PickingStatus = 2
 )
 
+func (s PickingStatus) String() string {
+	switch s {
+	case PickingStatusPending:
+		return "PENDING"
+	case PickingStatusInProgress:
+		return "IN_PROGRESS"
+	case PickingStatusCompleted:
+		return "COMPLETED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
 // ---- Packing Status ----------------------------------------------------
 
 type PackingStatus int16
@@ -160,6 +173,19 @@ const (
 	PackingStatusInProgress PackingStatus = 1
 	PackingStatusCompleted  PackingStatus = 2
 )
+
+func (s PackingStatus) String() string {
+	switch s {
+	case PackingStatusPending:
+		return "PENDING"
+	case PackingStatusInProgress:
+		return "IN_PROGRESS"
+	case PackingStatusCompleted:
+		return "COMPLETED"
+	default:
+		return "UNKNOWN"
+	}
+}
 
 // ---- WMS Shipment Status -----------------------------------------------
 
@@ -172,6 +198,21 @@ const (
 	WmsShipmentStatusDelivered WmsShipmentStatus = 3
 )
 
+func (s WmsShipmentStatus) String() string {
+	switch s {
+	case WmsShipmentStatusPending:
+		return "PENDING"
+	case WmsShipmentStatusLoading:
+		return "LOADING"
+	case WmsShipmentStatusDeparted:
+		return "DEPARTED"
+	case WmsShipmentStatusDelivered:
+		return "DELIVERED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
 // ---- Wave Status -------------------------------------------------------
 
 type WaveStatus int16
@@ -182,6 +223,21 @@ const (
 	WaveStatusPicking  WaveStatus = 2
 	WaveStatusComplete WaveStatus = 3
 )
+
+func (s WaveStatus) String() string {
+	switch s {
+	case WaveStatusDraft:
+		return "DRAFT"
+	case WaveStatusReleased:
+		return "RELEASED"
+	case WaveStatusPicking:
+		return "PICKING"
+	case WaveStatusComplete:
+		return "COMPLETE"
+	default:
+		return "UNKNOWN"
+	}
+}
 
 // ---- Wave Type ---------------------------------------------------------
 
@@ -211,6 +267,19 @@ const (
 	PickingLinePicked    PickingLineStatus = 1
 	PickingLineShortPick PickingLineStatus = 2
 )
+
+func (s PickingLineStatus) String() string {
+	switch s {
+	case PickingLinePending:
+		return "PENDING"
+	case PickingLinePicked:
+		return "PICKED"
+	case PickingLineShortPick:
+		return "SHORT_PICK"
+	default:
+		return "UNKNOWN"
+	}
+}
 
 // ---- Dock Type ---------------------------------------------------------
 
@@ -327,6 +396,240 @@ func (s CheckinStatus) String() string {
 		return "AT_DOCK"
 	case CheckinStatusCheckedOut:
 		return "CHECKED_OUT"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+// ---- Outbound Type -----------------------------------------------------
+
+type OutboundType int16
+
+const (
+	OutboundTypeSalesOrder OutboundType = 1
+	OutboundTypeTransfer   OutboundType = 2
+	OutboundTypeManual     OutboundType = 3
+)
+
+// ---- Outbound Approval Status ------------------------------------------
+
+type OutboundApprovalStatus int16
+
+const (
+	OutboundApprovalNotRequired OutboundApprovalStatus = 0
+	OutboundApprovalPending     OutboundApprovalStatus = 1
+	OutboundApprovalApproved    OutboundApprovalStatus = 2
+	OutboundApprovalRejected    OutboundApprovalStatus = 3
+)
+
+// ---- Allocation Preference Scope ----------------------------------------
+
+type AllocationPreferenceScope int16
+
+const (
+	AllocPrefScopeTenant    AllocationPreferenceScope = 0
+	AllocPrefScopeCategory  AllocationPreferenceScope = 1
+	AllocPrefScopeProduct   AllocationPreferenceScope = 2
+)
+
+// ---- Load Plan Status ---------------------------------------------------
+
+type LoadPlanStatus int16
+
+const (
+	LoadPlanStatusPlanned  LoadPlanStatus = 0
+	LoadPlanStatusLoading  LoadPlanStatus = 1
+	LoadPlanStatusLoaded   LoadPlanStatus = 2
+	LoadPlanStatusDeparted LoadPlanStatus = 3
+)
+
+// ---- Outbound Exception Type --------------------------------------------
+
+type OutboundExceptionType int16
+
+const (
+	OutboundExceptionShortage   OutboundExceptionType = 1
+	OutboundExceptionPickDenial OutboundExceptionType = 2
+	OutboundExceptionQualityHold OutboundExceptionType = 3
+	OutboundExceptionDamaged    OutboundExceptionType = 4
+	OutboundExceptionOther      OutboundExceptionType = 5
+)
+
+// ---- Outbound Exception Status ------------------------------------------
+
+type OutboundExceptionStatus int16
+
+const (
+	OutboundExceptionOpen     OutboundExceptionStatus = 0
+	OutboundExceptionResolved OutboundExceptionStatus = 1
+	OutboundExceptionCancelled OutboundExceptionStatus = 2
+)
+
+// ---- Outbound Exception Source Type -------------------------------------
+
+type OutboundExceptionSourceType int16
+
+const (
+	OutboundExceptionSourcePicking  OutboundExceptionSourceType = 1
+	OutboundExceptionSourcePacking   OutboundExceptionSourceType = 2
+	OutboundExceptionSourceVAS       OutboundExceptionSourceType = 3
+	OutboundExceptionSourceDispatch   OutboundExceptionSourceType = 4
+)
+
+// ---- Outbound Line Status -----------------------------------------------
+
+type OutboundLineStatus int16
+
+const (
+	OutboundLineOpen      OutboundLineStatus = 0
+	OutboundLineAllocated OutboundLineStatus = 1
+	OutboundLinePartial   OutboundLineStatus = 2
+	OutboundLinePicked    OutboundLineStatus = 3
+	OutboundLinePacked   OutboundLineStatus = 4
+	OutboundLineShipped   OutboundLineStatus = 5
+	OutboundLineCancelled OutboundLineStatus = 8
+	OutboundLineOnHold    OutboundLineStatus = 9
+)
+
+// ---- Outbound Approval Type ---------------------------------------------
+
+type OutboundApprovalType int16
+
+const (
+	OutboundApprovalRelease   OutboundApprovalType = 1
+	OutboundApprovalDispatch   OutboundApprovalType = 2
+	OutboundApprovalCancellation OutboundApprovalType = 3
+)
+
+// ---- Label Type ---------------------------------------------------------
+
+type LabelType int16
+
+const (
+	LabelTypeShipping LabelType = 1
+	LabelTypePackage   LabelType = 2
+	LabelTypePallet    LabelType = 3
+)
+
+func (s OutboundApprovalStatus) String() string {
+	switch s {
+	case OutboundApprovalNotRequired:
+		return "NOT_REQUIRED"
+	case OutboundApprovalPending:
+		return "PENDING"
+	case OutboundApprovalApproved:
+		return "APPROVED"
+	case OutboundApprovalRejected:
+		return "REJECTED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func (s OutboundApprovalType) String() string {
+	switch s {
+	case OutboundApprovalRelease:
+		return "RELEASE"
+	case OutboundApprovalDispatch:
+		return "DISPATCH"
+	case OutboundApprovalCancellation:
+		return "CANCELLATION"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func (s OutboundExceptionType) String() string {
+	switch s {
+	case OutboundExceptionShortage:
+		return "SHORTAGE"
+	case OutboundExceptionPickDenial:
+		return "PICK_DENIAL"
+	case OutboundExceptionQualityHold:
+		return "QUALITY_HOLD"
+	case OutboundExceptionDamaged:
+		return "DAMAGED"
+	case OutboundExceptionOther:
+		return "OTHER"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func (s OutboundExceptionStatus) String() string {
+	switch s {
+	case OutboundExceptionOpen:
+		return "OPEN"
+	case OutboundExceptionResolved:
+		return "RESOLVED"
+	case OutboundExceptionCancelled:
+		return "CANCELLED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func (s OutboundExceptionSourceType) String() string {
+	switch s {
+	case OutboundExceptionSourcePicking:
+		return "PICKING"
+	case OutboundExceptionSourcePacking:
+		return "PACKING"
+	case OutboundExceptionSourceVAS:
+		return "VAS"
+	case OutboundExceptionSourceDispatch:
+		return "DISPATCH"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func (s LoadPlanStatus) String() string {
+	switch s {
+	case LoadPlanStatusPlanned:
+		return "PLANNED"
+	case LoadPlanStatusLoading:
+		return "LOADING"
+	case LoadPlanStatusLoaded:
+		return "LOADED"
+	case LoadPlanStatusDeparted:
+		return "DEPARTED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func (s OutboundLineStatus) String() string {
+	switch s {
+	case OutboundLineOpen:
+		return "OPEN"
+	case OutboundLineAllocated:
+		return "ALLOCATED"
+	case OutboundLinePartial:
+		return "PARTIAL"
+	case OutboundLinePicked:
+		return "PICKED"
+	case OutboundLinePacked:
+		return "PACKED"
+	case OutboundLineShipped:
+		return "SHIPPED"
+	case OutboundLineCancelled:
+		return "CANCELLED"
+	case OutboundLineOnHold:
+		return "ON_HOLD"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func (s LabelType) String() string {
+	switch s {
+	case LabelTypeShipping:
+		return "SHIPPING"
+	case LabelTypePackage:
+		return "PACKAGE"
+	case LabelTypePallet:
+		return "PALLET"
 	default:
 		return "UNKNOWN"
 	}

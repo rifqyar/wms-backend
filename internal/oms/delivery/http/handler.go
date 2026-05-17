@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -62,6 +63,12 @@ type SalesOrderResponse struct {
 	OrderNo           string                     `json:"order_no"`
 	CustomerID        uuid.UUID                  `json:"customer_id"`
 	CustomerCode      string                     `json:"customer_code"`
+	SoldToID          *uuid.UUID                 `json:"sold_to_id,omitempty"`
+	SoldToCode        string                     `json:"sold_to_code,omitempty"`
+	ShipToID          *uuid.UUID                 `json:"ship_to_id,omitempty"`
+	ShipToCode        string                     `json:"ship_to_code,omitempty"`
+	BillToID          *uuid.UUID                 `json:"bill_to_id,omitempty"`
+	BillToCode        string                     `json:"bill_to_code,omitempty"`
 	OrderStatus       int16                      `json:"order_status"`
 	OrderDate         time.Time                  `json:"order_date"`
 	RequestedShipDate *time.Time                 `json:"requested_ship_date,omitempty"`
@@ -231,6 +238,12 @@ func toSalesOrderResponse(order *domain.SalesOrder) SalesOrderResponse {
 		OrderNo:           order.OrderNo,
 		CustomerID:        order.CustomerID,
 		CustomerCode:      order.CustomerCode,
+		SoldToID:          order.SoldToID,
+		SoldToCode:        order.SoldToCode,
+		ShipToID:          order.ShipToID,
+		ShipToCode:        order.ShipToCode,
+		BillToID:          order.BillToID,
+		BillToCode:        order.BillToCode,
 		OrderStatus:       int16(order.OrderStatus),
 		OrderDate:         order.OrderDate,
 		RequestedShipDate: order.RequestedShipDate,
@@ -414,6 +427,12 @@ type CreateOrderRequest struct {
 	CustomerID        string                   `json:"customer_id"         validate:"omitempty,uuid"`
 	WarehouseCode     string                   `json:"warehouse_code"      validate:"omitempty"`
 	WarehouseID       string                   `json:"warehouse_id"        validate:"omitempty,uuid"`
+	SoldToCode        string                   `json:"sold_to_code"        validate:"omitempty"`
+	SoldToID          string                   `json:"sold_to_id"          validate:"omitempty,uuid"`
+	ShipToCode        string                   `json:"ship_to_code"        validate:"omitempty"`
+	ShipToID          string                   `json:"ship_to_id"          validate:"omitempty,uuid"`
+	BillToCode        string                   `json:"bill_to_code"        validate:"omitempty"`
+	BillToID          string                   `json:"bill_to_id"          validate:"omitempty,uuid"`
 	PriorityLevel     *int16                   `json:"priority_level"      validate:"omitempty,min=1,max=4"`
 	DeliveryAddress   json.RawMessage          `json:"delivery_address"    validate:"omitempty"`
 	BillingAddress    json.RawMessage          `json:"billing_address"     validate:"omitempty"`
@@ -465,6 +484,21 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 		parsed, _ := uuid.Parse(req.WarehouseID)
 		warehouseID = &parsed
 	}
+	var soldToID *uuid.UUID
+	if req.SoldToID != "" {
+		parsed, _ := uuid.Parse(req.SoldToID)
+		soldToID = &parsed
+	}
+	var shipToID *uuid.UUID
+	if req.ShipToID != "" {
+		parsed, _ := uuid.Parse(req.ShipToID)
+		shipToID = &parsed
+	}
+	var billToID *uuid.UUID
+	if req.BillToID != "" {
+		parsed, _ := uuid.Parse(req.BillToID)
+		billToID = &parsed
+	}
 	var priority *domain.PriorityLevel
 	if req.PriorityLevel != nil {
 		value := domain.PriorityLevel(*req.PriorityLevel)
@@ -502,6 +536,12 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 		WarehouseCode:     req.WarehouseCode,
 		CustomerID:        customerID,
 		CustomerCode:      req.CustomerCode,
+		SoldToID:          soldToID,
+		SoldToCode:        req.SoldToCode,
+		ShipToID:          shipToID,
+		ShipToCode:        req.ShipToCode,
+		BillToID:          billToID,
+		BillToCode:        req.BillToCode,
 		RequestedShipDate: req.RequestedShipDate,
 		SLADeadline:       req.SLADeadline,
 		PriorityLevel:     priority,
@@ -550,6 +590,21 @@ func (h *Handler) UpdateOrder(c *gin.Context) {
 		parsed, _ := uuid.Parse(req.WarehouseID)
 		warehouseID = &parsed
 	}
+	var soldToID *uuid.UUID
+	if req.SoldToID != "" {
+		parsed, _ := uuid.Parse(req.SoldToID)
+		soldToID = &parsed
+	}
+	var shipToID *uuid.UUID
+	if req.ShipToID != "" {
+		parsed, _ := uuid.Parse(req.ShipToID)
+		shipToID = &parsed
+	}
+	var billToID *uuid.UUID
+	if req.BillToID != "" {
+		parsed, _ := uuid.Parse(req.BillToID)
+		billToID = &parsed
+	}
 	var priority *domain.PriorityLevel
 	if req.PriorityLevel != nil {
 		value := domain.PriorityLevel(*req.PriorityLevel)
@@ -591,6 +646,12 @@ func (h *Handler) UpdateOrder(c *gin.Context) {
 		WarehouseCode:     req.WarehouseCode,
 		CustomerID:        customerID,
 		CustomerCode:      req.CustomerCode,
+		SoldToID:          soldToID,
+		SoldToCode:        req.SoldToCode,
+		ShipToID:          shipToID,
+		ShipToCode:        req.ShipToCode,
+		BillToID:          billToID,
+		BillToCode:        req.BillToCode,
 		RequestedShipDate: req.RequestedShipDate,
 		SLADeadline:       req.SLADeadline,
 		PriorityLevel:     priority,
@@ -610,6 +671,11 @@ type SalesOrderActionRequest struct {
 	Reason string `json:"reason" validate:"omitempty"`
 }
 
+type SalesOrderHoldRequest struct {
+	HoldType string `json:"hold_type" validate:"required"`
+	Reason   string `json:"reason"    validate:"required"`
+}
+
 func (h *Handler) SubmitOrder(c *gin.Context) {
 	h.runOrderWorkflow(c, func(ctx context.Context, input usecase.SalesOrderWorkflowInput) (*domain.SalesOrder, error) {
 		return h.orderWorkflowUC.Submit(ctx, input)
@@ -626,6 +692,64 @@ func (h *Handler) CancelOrder(c *gin.Context) {
 	h.runOrderWorkflow(c, func(ctx context.Context, input usecase.SalesOrderWorkflowInput) (*domain.SalesOrder, error) {
 		return h.orderWorkflowUC.Cancel(ctx, input)
 	}, "order cancelled")
+}
+
+func (h *Handler) HoldOrder(c *gin.Context) {
+	var req SalesOrderHoldRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	holdType, ok := parseHoldType(req.HoldType)
+	if !ok {
+		response.ValidationError(c, map[string]string{"hold_type": "unsupported hold type"})
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	order, err := h.orderWorkflowUC.PlaceHold(ctx, usecase.SalesOrderHoldInput{
+		TenantID: tenantID,
+		OrderRef: c.Param("id"),
+		UserID:   &userID,
+		HoldType: holdType,
+		Reason:   req.Reason,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "order placed on hold", toSalesOrderResponse(order))
+}
+
+func (h *Handler) ReleaseHold(c *gin.Context) {
+	h.runOrderWorkflow(c, func(ctx context.Context, input usecase.SalesOrderWorkflowInput) (*domain.SalesOrder, error) {
+		return h.orderWorkflowUC.ReleaseHold(ctx, input)
+	}, "order hold released")
+}
+
+func parseHoldType(raw string) (domain.HoldType, bool) {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "CREDIT_HOLD", "CREDIT":
+		return domain.HoldTypeCredit, true
+	case "FRAUD_HOLD", "FRAUD":
+		return domain.HoldTypeFraud, true
+	case "COMPLIANCE_HOLD", "COMPLIANCE":
+		return domain.HoldTypeCompliance, true
+	case "CUSTOMER_SERVICE_HOLD", "CUSTOMER_SERVICE":
+		return domain.HoldTypeCustomerService, true
+	case "INVENTORY_HOLD", "INVENTORY":
+		return domain.HoldTypeInventory, true
+	case "MANUAL_REVIEW_HOLD", "MANUAL_HOLD", "MANUAL":
+		return domain.HoldTypeManual, true
+	default:
+		return 0, false
+	}
 }
 
 func (h *Handler) runOrderWorkflow(
@@ -1002,6 +1126,14 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			middleware.RequirePermission(rbac.PermissionSalesOrderAllocate),
 			h.AllocateOrder,
 		)
+		oms.POST("/sales-orders/:id/hold",
+			middleware.RequirePermission(rbac.PermissionSalesOrderHold),
+			h.HoldOrder,
+		)
+		oms.POST("/sales-orders/:id/release-hold",
+			middleware.RequirePermission(rbac.PermissionSalesOrderReleaseHold),
+			h.ReleaseHold,
+		)
 		oms.POST("/sales-orders/:id/cancel",
 			middleware.RequirePermission(rbac.PermissionSalesOrderCancel),
 			h.CancelOrder,
@@ -1041,6 +1173,14 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		oms.POST("/orders/:id/allocate",
 			middleware.RequirePermission(rbac.PermissionSalesOrderAllocate),
 			h.AllocateOrder,
+		)
+		oms.POST("/orders/:id/hold",
+			middleware.RequirePermission(rbac.PermissionSalesOrderHold),
+			h.HoldOrder,
+		)
+		oms.POST("/orders/:id/release-hold",
+			middleware.RequirePermission(rbac.PermissionSalesOrderReleaseHold),
+			h.ReleaseHold,
 		)
 		oms.POST("/orders/:id/cancel",
 			middleware.RequirePermission(rbac.PermissionSalesOrderCancel),

@@ -93,6 +93,66 @@ type Handler struct {
 	createHandlingUnitUC   *usecase.CreateHandlingUnitUseCase
 	consolidatePalletsUC   *usecase.ConsolidatePalletsUseCase
 	splitPalletUC          *usecase.SplitPalletUseCase
+
+	// Outbound — Allocation
+	evaluateAllocationUC   *usecase.EvaluateAllocationUseCase
+	allocateUC             *usecase.AllocateUseCase
+	releaseAllocationUC    *usecase.ReleaseAllocationUseCase
+	getAllocationByOrderUC *usecase.GetAllocationByOrderUseCase
+	listOutboundsUC        *usecase.ListOutboundsUseCase
+	getOutboundByIDUC      *usecase.GetOutboundByIDUseCase
+	upsertAllocationPrefUC *usecase.UpsertAllocationPreferenceUseCase
+	listAllocationPrefsUC  *usecase.ListAllocationPreferencesUseCase
+
+	// Outbound — Wave
+	generateWaveUC *usecase.GenerateWaveUseCase
+	listWavesUC    *usecase.ListWavesUseCase
+	getWaveByIDUC  *usecase.GetWaveByIDUseCase
+	releaseWaveUC  *usecase.ReleaseWaveUseCase
+
+	// Outbound — Load Plan
+	createLoadPlanUC  *usecase.CreateLoadPlanUseCase
+	getLoadPlanByIDUC *usecase.GetLoadPlanByIDUseCase
+	listLoadPlansUC   *usecase.ListLoadPlansUseCase
+
+	// Outbound — Picking
+	generatePickingUC *usecase.GeneratePickingUseCase
+	startPickingUC    *usecase.StartPickingUseCase
+	confirmPickLineUC *usecase.ConfirmPickLineUseCase
+	shortPickUC       *usecase.ShortPickUseCase
+	completePickingUC *usecase.CompletePickingUseCase
+	listPickingsUC    *usecase.ListPickingsUseCase
+	getPickingByIDUC  *usecase.GetPickingByIDUseCase
+
+	// Outbound — Replenishment
+	generateReplenishmentUC *usecase.GenerateReplenishmentUseCase
+	startReplenishmentUC    *usecase.StartReplenishmentUseCase
+	completeReplenishmentUC *usecase.CompleteReplenishmentUseCase
+	listReplenishmentsUC    *usecase.ListReplenishmentsUseCase
+
+	// Outbound — Packing
+	startPackingUC         *usecase.StartPackingUseCase
+	confirmPackingDetailUC *usecase.ConfirmPackingDetailUseCase
+	completePackingUC      *usecase.CompletePackingUseCase
+	listPackingsUC         *usecase.ListPackingsUseCase
+	getPackingByIDUC       *usecase.GetPackingByIDUseCase
+
+	// Outbound — Shipment
+	createShipmentUC   *usecase.CreateShipmentUseCase
+	dispatchShipmentUC *usecase.DispatchShipmentUseCase
+	listShipmentsUC    *usecase.ListShipmentsUseCase
+	getShipmentByIDUC  *usecase.GetShipmentByIDUseCase
+
+	// Outbound — Workflow (Approvals, Exceptions, Labels)
+	requestApprovalUC       *usecase.RequestApprovalUseCase
+	approveOutboundUC       *usecase.ApproveOutboundUseCase
+	rejectOutboundUC        *usecase.RejectOutboundUseCase
+	listApprovalsUC         *usecase.ListApprovalsUseCase
+	recordExceptionUC       *usecase.RecordExceptionUseCase
+	resolveExceptionUC      *usecase.ResolveExceptionUseCase
+	listExceptionsUC        *usecase.ListExceptionsUseCase
+	generateShippingLabelUC *usecase.GenerateShippingLabelUseCase
+	getShippingLabelsUC     *usecase.GetShippingLabelsUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -148,6 +208,50 @@ func NewHandler(
 	createHandlingUnitUC *usecase.CreateHandlingUnitUseCase,
 	consolidatePalletsUC *usecase.ConsolidatePalletsUseCase,
 	splitPalletUC *usecase.SplitPalletUseCase,
+	evaluateAllocationUC *usecase.EvaluateAllocationUseCase,
+	allocateUC *usecase.AllocateUseCase,
+	releaseAllocationUC *usecase.ReleaseAllocationUseCase,
+	getAllocationByOrderUC *usecase.GetAllocationByOrderUseCase,
+	listOutboundsUC *usecase.ListOutboundsUseCase,
+	getOutboundByIDUC *usecase.GetOutboundByIDUseCase,
+	upsertAllocationPrefUC *usecase.UpsertAllocationPreferenceUseCase,
+	listAllocationPrefsUC *usecase.ListAllocationPreferencesUseCase,
+	generateWaveUC *usecase.GenerateWaveUseCase,
+	listWavesUC *usecase.ListWavesUseCase,
+	getWaveByIDUC *usecase.GetWaveByIDUseCase,
+	releaseWaveUC *usecase.ReleaseWaveUseCase,
+	createLoadPlanUC *usecase.CreateLoadPlanUseCase,
+	getLoadPlanByIDUC *usecase.GetLoadPlanByIDUseCase,
+	listLoadPlansUC *usecase.ListLoadPlansUseCase,
+	generatePickingUC *usecase.GeneratePickingUseCase,
+	startPickingUC *usecase.StartPickingUseCase,
+	confirmPickLineUC *usecase.ConfirmPickLineUseCase,
+	shortPickUC *usecase.ShortPickUseCase,
+	completePickingUC *usecase.CompletePickingUseCase,
+	listPickingsUC *usecase.ListPickingsUseCase,
+	getPickingByIDUC *usecase.GetPickingByIDUseCase,
+	generateReplenishmentUC *usecase.GenerateReplenishmentUseCase,
+	startReplenishmentUC *usecase.StartReplenishmentUseCase,
+	completeReplenishmentUC *usecase.CompleteReplenishmentUseCase,
+	listReplenishmentsUC *usecase.ListReplenishmentsUseCase,
+	startPackingUC *usecase.StartPackingUseCase,
+	confirmPackingDetailUC *usecase.ConfirmPackingDetailUseCase,
+	completePackingUC *usecase.CompletePackingUseCase,
+	listPackingsUC *usecase.ListPackingsUseCase,
+	getPackingByIDUC *usecase.GetPackingByIDUseCase,
+	createShipmentUC *usecase.CreateShipmentUseCase,
+	dispatchShipmentUC *usecase.DispatchShipmentUseCase,
+	listShipmentsUC *usecase.ListShipmentsUseCase,
+	getShipmentByIDUC *usecase.GetShipmentByIDUseCase,
+	requestApprovalUC *usecase.RequestApprovalUseCase,
+	approveOutboundUC *usecase.ApproveOutboundUseCase,
+	rejectOutboundUC *usecase.RejectOutboundUseCase,
+	listApprovalsUC *usecase.ListApprovalsUseCase,
+	recordExceptionUC *usecase.RecordExceptionUseCase,
+	resolveExceptionUC *usecase.ResolveExceptionUseCase,
+	listExceptionsUC *usecase.ListExceptionsUseCase,
+	generateShippingLabelUC *usecase.GenerateShippingLabelUseCase,
+	getShippingLabelsUC *usecase.GetShippingLabelsUseCase,
 ) *Handler {
 	return &Handler{
 		getInboundUC:            getUC,
@@ -201,6 +305,50 @@ func NewHandler(
 		createHandlingUnitUC:    createHandlingUnitUC,
 		consolidatePalletsUC:    consolidatePalletsUC,
 		splitPalletUC:           splitPalletUC,
+		evaluateAllocationUC:    evaluateAllocationUC,
+		allocateUC:              allocateUC,
+		releaseAllocationUC:     releaseAllocationUC,
+		getAllocationByOrderUC:  getAllocationByOrderUC,
+		listOutboundsUC:         listOutboundsUC,
+		getOutboundByIDUC:       getOutboundByIDUC,
+		upsertAllocationPrefUC:  upsertAllocationPrefUC,
+		listAllocationPrefsUC:   listAllocationPrefsUC,
+		generateWaveUC:          generateWaveUC,
+		listWavesUC:             listWavesUC,
+		getWaveByIDUC:           getWaveByIDUC,
+		releaseWaveUC:           releaseWaveUC,
+		createLoadPlanUC:        createLoadPlanUC,
+		getLoadPlanByIDUC:       getLoadPlanByIDUC,
+		listLoadPlansUC:         listLoadPlansUC,
+		generatePickingUC:       generatePickingUC,
+		startPickingUC:          startPickingUC,
+		confirmPickLineUC:       confirmPickLineUC,
+		shortPickUC:             shortPickUC,
+		completePickingUC:       completePickingUC,
+		listPickingsUC:          listPickingsUC,
+		getPickingByIDUC:        getPickingByIDUC,
+		generateReplenishmentUC: generateReplenishmentUC,
+		startReplenishmentUC:    startReplenishmentUC,
+		completeReplenishmentUC: completeReplenishmentUC,
+		listReplenishmentsUC:    listReplenishmentsUC,
+		startPackingUC:          startPackingUC,
+		confirmPackingDetailUC:  confirmPackingDetailUC,
+		completePackingUC:       completePackingUC,
+		listPackingsUC:          listPackingsUC,
+		getPackingByIDUC:        getPackingByIDUC,
+		createShipmentUC:        createShipmentUC,
+		dispatchShipmentUC:      dispatchShipmentUC,
+		listShipmentsUC:         listShipmentsUC,
+		getShipmentByIDUC:       getShipmentByIDUC,
+		requestApprovalUC:       requestApprovalUC,
+		approveOutboundUC:       approveOutboundUC,
+		rejectOutboundUC:        rejectOutboundUC,
+		listApprovalsUC:         listApprovalsUC,
+		recordExceptionUC:       recordExceptionUC,
+		resolveExceptionUC:      resolveExceptionUC,
+		listExceptionsUC:        listExceptionsUC,
+		generateShippingLabelUC: generateShippingLabelUC,
+		getShippingLabelsUC:     getShippingLabelsUC,
 	}
 }
 
@@ -874,23 +1022,23 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		vas := wms.Group("/vas")
 		{
 			vas.GET("/orders",
-				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionRead)),
+				middleware.RequirePermission(rbac.PermissionOutboundView),
 				h.ListVASOrders,
 			)
 			vas.POST("/orders",
-				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+				middleware.RequirePermission(rbac.PermissionOutboundVAS),
 				h.CreateVASOrder,
 			)
 			vas.POST("/tasks/:id/start",
-				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				middleware.RequirePermission(rbac.PermissionOutboundVAS),
 				h.StartVASTask,
 			)
 			vas.POST("/tasks/:id/complete",
-				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				middleware.RequirePermission(rbac.PermissionOutboundVAS),
 				h.CompleteVASTask,
 			)
 			vas.POST("/kitting/execute",
-				middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),
+				middleware.RequirePermission(rbac.PermissionOutboundVAS),
 				h.ExecuteKitting,
 			)
 		}
@@ -1027,6 +1175,411 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
 			h.CreateInbound,
 		)
+
+		// ---- Outbound — Allocation & Listing ----
+		outbounds := wms.Group("/outbounds")
+		{
+			outbounds.GET("",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListOutbounds,
+			)
+			outbounds.GET("/:id",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetOutboundByID,
+			)
+			outbounds.POST("/evaluate",
+				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+				h.EvaluateAllocation,
+			)
+			outbounds.POST("/allocate",
+				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+				h.AllocateOutbound,
+			)
+			outbounds.POST("/:id/release",
+				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+				h.ReleaseAllocation,
+			)
+			outbounds.GET("/allocation-by-order/:salesOrderId",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetAllocationByOrder,
+			)
+			outbounds.POST("/preferences",
+				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+				h.UpsertAllocationPreference,
+			)
+			outbounds.GET("/preferences",
+				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+				h.ListAllocationPreferences,
+			)
+		}
+
+		// ---- Outbound — Wave Planning ----
+		waves := wms.Group("/waves")
+		{
+			waves.POST("",
+				middleware.RequirePermission(rbac.PermissionOutboundWaveGenerate),
+				h.GenerateWave,
+			)
+			waves.GET("",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListWaves,
+			)
+			waves.GET("/:id",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetWaveByID,
+			)
+			waves.POST("/:id/release",
+				middleware.RequirePermission(rbac.PermissionOutboundWaveRelease),
+				h.ReleaseWave,
+			)
+		}
+
+		// ---- Outbound — Load Plans ----
+		loadPlans := wms.Group("/load-plans")
+		{
+			loadPlans.POST("",
+				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				h.CreateLoadPlan,
+			)
+			loadPlans.GET("",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListLoadPlans,
+			)
+			loadPlans.GET("/:id",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetLoadPlanByID,
+			)
+		}
+
+		// ---- Outbound — Picking ----
+		picking := wms.Group("/picking")
+		{
+			picking.POST("/generate",
+				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				h.GeneratePicking,
+			)
+			picking.POST("/:id/start",
+				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				h.StartPicking,
+			)
+			picking.POST("/:id/complete",
+				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				h.CompletePicking,
+			)
+			picking.POST("/:id/details/:detailId/confirm",
+				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				h.ConfirmPickLine,
+			)
+			picking.POST("/:id/details/:detailId/short",
+				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				h.ShortPick,
+			)
+			picking.GET("",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListPickings,
+			)
+			picking.GET("/:id",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetPickingByID,
+			)
+		}
+
+		// ---- Outbound — Replenishment ----
+		replenishment := wms.Group("/replenishment")
+		{
+			replenishment.POST("",
+				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				h.GenerateReplenishment,
+			)
+			replenishment.POST("/:id/start",
+				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				h.StartReplenishment,
+			)
+			replenishment.POST("/:id/complete",
+				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				h.CompleteReplenishment,
+			)
+			replenishment.GET("",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListReplenishments,
+			)
+		}
+
+		// ---- Outbound — Packing ----
+		outbound := wms.Group("/outbound")
+		{
+			allocation := outbound.Group("/allocation")
+			{
+				allocation.POST("/evaluate",
+					middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+					h.EvaluateAllocation,
+				)
+				allocation.POST("/allocate",
+					middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+					h.AllocateOutbound,
+				)
+				allocation.POST("/release",
+					middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+					h.ReleaseAllocationByBody,
+				)
+				allocation.GET("/:salesOrderId",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.GetAllocationByOrder,
+				)
+			}
+
+			outboundWaves := outbound.Group("/waves")
+			{
+				outboundWaves.POST("/generate",
+					middleware.RequirePermission(rbac.PermissionOutboundWaveGenerate),
+					h.GenerateWave,
+				)
+				outboundWaves.GET("",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.ListWaves,
+				)
+				outboundWaves.GET("/:id",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.GetWaveByID,
+				)
+				outboundWaves.POST("/:id/release",
+					middleware.RequirePermission(rbac.PermissionOutboundWaveRelease),
+					h.ReleaseWave,
+				)
+			}
+
+			outboundLoadPlans := outbound.Group("/load-plans")
+			{
+				outboundLoadPlans.POST("",
+					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					h.CreateLoadPlan,
+				)
+				outboundLoadPlans.GET("",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.ListLoadPlans,
+				)
+				outboundLoadPlans.GET("/:id",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.GetLoadPlanByID,
+				)
+			}
+
+			pickingTasks := outbound.Group("/picking/tasks")
+			{
+				pickingTasks.GET("",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.ListPickings,
+				)
+				pickingTasks.POST("/generate",
+					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					h.GeneratePicking,
+				)
+				pickingTasks.POST("/:id/start",
+					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					h.StartPicking,
+				)
+				pickingTasks.POST("/:id/confirm",
+					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					h.CompletePicking,
+				)
+				pickingTasks.POST("/:id/details/:detailId/confirm",
+					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					h.ConfirmPickLine,
+				)
+				pickingTasks.POST("/:id/details/:detailId/deny",
+					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					h.ShortPick,
+				)
+				pickingTasks.GET("/:id",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.GetPickingByID,
+				)
+			}
+
+			replenishmentTasks := outbound.Group("/replenishment/tasks")
+			{
+				replenishmentTasks.GET("",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.ListReplenishments,
+				)
+				replenishmentTasks.POST("",
+					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					h.GenerateReplenishment,
+				)
+				replenishmentTasks.POST("/:id/start",
+					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					h.StartReplenishment,
+				)
+				replenishmentTasks.POST("/:id/confirm",
+					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					h.CompleteReplenishment,
+				)
+			}
+
+			outboundPacking := outbound.Group("/packing")
+			{
+				outboundPacking.POST("/:id/start",
+					middleware.RequirePermission(rbac.PermissionOutboundPack),
+					h.StartPackingForOutbound,
+				)
+				outboundPacking.POST("/:id/confirm",
+					middleware.RequirePermission(rbac.PermissionOutboundPack),
+					h.CompletePacking,
+				)
+				outboundPacking.POST("/:id/details/:detailId/confirm",
+					middleware.RequirePermission(rbac.PermissionOutboundPack),
+					h.ConfirmPackingDetail,
+				)
+				outboundPacking.GET("",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.ListPackings,
+				)
+				outboundPacking.GET("/:id",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.GetPackingByID,
+				)
+			}
+
+			outboundVAS := outbound.Group("/vas/tasks")
+			{
+				outboundVAS.POST("",
+					middleware.RequirePermission(rbac.PermissionOutboundVAS),
+					h.CreateVASOrder,
+				)
+				outboundVAS.POST("/:id/start",
+					middleware.RequirePermission(rbac.PermissionOutboundVAS),
+					h.StartVASTask,
+				)
+				outboundVAS.POST("/:id/complete",
+					middleware.RequirePermission(rbac.PermissionOutboundVAS),
+					h.CompleteVASTask,
+				)
+			}
+
+			outboundShipments := outbound.Group("/shipments")
+			{
+				outboundShipments.POST("",
+					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					h.CreateShipment,
+				)
+				outboundShipments.POST("/:id/dispatch",
+					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					h.DispatchShipment,
+				)
+				outboundShipments.POST("/:id/label",
+					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					h.GenerateShipmentLabel,
+				)
+				outboundShipments.GET("",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.ListShipments,
+				)
+				outboundShipments.GET("/:id",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.GetShipmentByID,
+				)
+				outboundShipments.GET("/:id/label",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.GetShipmentLabel,
+				)
+			}
+		}
+
+		packing := wms.Group("/packing")
+		{
+			packing.POST("",
+				middleware.RequirePermission(rbac.PermissionOutboundPack),
+				h.StartPacking,
+			)
+			packing.POST("/:id/details/:detailId/confirm",
+				middleware.RequirePermission(rbac.PermissionOutboundPack),
+				h.ConfirmPackingDetail,
+			)
+			packing.POST("/:id/complete",
+				middleware.RequirePermission(rbac.PermissionOutboundPack),
+				h.CompletePacking,
+			)
+			packing.GET("",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListPackings,
+			)
+			packing.GET("/:id",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetPackingByID,
+			)
+		}
+
+		// ---- Outbound — Shipment / Dispatch ----
+		shipments := wms.Group("/shipments")
+		{
+			shipments.POST("",
+				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				h.CreateShipment,
+			)
+			shipments.POST("/:id/dispatch",
+				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				h.DispatchShipment,
+			)
+			shipments.GET("",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListShipments,
+			)
+			shipments.GET("/:id",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetShipmentByID,
+			)
+		}
+
+		// ---- Outbound — Approvals ----
+		approvals := wms.Group("/outbound-approvals")
+		{
+			approvals.POST("",
+				middleware.RequirePermission(rbac.PermissionOutboundApprove),
+				h.RequestApproval,
+			)
+			approvals.POST("/:id/approve",
+				middleware.RequirePermission(rbac.PermissionOutboundApprove),
+				h.ApproveOutbound,
+			)
+			approvals.POST("/:id/reject",
+				middleware.RequirePermission(rbac.PermissionOutboundApprove),
+				h.RejectOutbound,
+			)
+			approvals.GET("",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListApprovals,
+			)
+		}
+
+		// ---- Outbound — Exceptions ----
+		exceptions := wms.Group("/outbound-exceptions")
+		{
+			exceptions.POST("",
+				middleware.RequirePermission(rbac.PermissionOutboundCreate),
+				h.RecordException,
+			)
+			exceptions.POST("/:id/resolve",
+				middleware.RequirePermission(rbac.PermissionOutboundApprove),
+				h.ResolveException,
+			)
+			exceptions.GET("",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListExceptions,
+			)
+		}
+
+		// ---- Outbound — Shipping Labels ----
+		labels := wms.Group("/shipping-labels")
+		{
+			labels.POST("",
+				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				h.GenerateShippingLabel,
+			)
+			labels.GET("/by-shipment/:shipmentId",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetShippingLabels,
+			)
+		}
 
 	}
 }

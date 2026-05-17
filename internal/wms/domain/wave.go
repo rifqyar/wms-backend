@@ -6,25 +6,31 @@ import (
 	"github.com/google/uuid"
 )
 
-// Wave represents a wave planning/release for batch picking.
-// Table: wms.wms_waves
 type Wave struct {
-	ID          uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID    uuid.UUID  `gorm:"type:uuid;not null"`
-	WarehouseID uuid.UUID  `gorm:"type:uuid;not null"`
-	WaveNo      string     `gorm:"type:varchar(50);not null"`
-	WaveStatus  WaveStatus `gorm:"type:smallint;default:0"`
-	WaveType    *WaveType  `gorm:"type:smallint"`
-	ReleasedAt  *time.Time `gorm:"type:timestamptz"`
-	CreatedAt   time.Time  `gorm:"type:timestamptz;default:now()"`
+	ID               uuid.UUID      `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID         uuid.UUID      `gorm:"type:uuid;not null"`
+	WarehouseID      uuid.UUID      `gorm:"type:uuid;not null"`
+	WaveNo           string         `gorm:"type:varchar(50);not null"`
+	WaveStatus       WaveStatus     `gorm:"type:smallint;default:0"`
+	WaveType         *WaveType      `gorm:"type:smallint"`
+	Priority         int16         `gorm:"type:smallint;default:3"`
+	GroupingCriteria []byte        `gorm:"type:jsonb"`
+	PlannedShipDate  *time.Time    `gorm:"type:timestamptz"`
+	CarrierRoute     *string       `gorm:"type:varchar(100)"`
+	TemperatureClass *string       `gorm:"type:varchar(20)"`
+	TotalOrders      int           `gorm:"default:0"`
+	TotalLines       int           `gorm:"default:0"`
+	TotalQty         float64       `gorm:"type:numeric(18,4);default:0"`
+	ReleasedAt       *time.Time    `gorm:"type:timestamptz"`
+	CreatedBy        *uuid.UUID    `gorm:"type:uuid"`
+	CompletedAt      *time.Time    `gorm:"type:timestamptz"`
+	CreatedAt        time.Time     `gorm:"type:timestamptz;default:now()"`
 
 	Orders []WaveOrder `gorm:"foreignKey:WaveID"`
 }
 
 func (Wave) TableName() string { return "wms.wms_waves" }
 
-// WaveOrder links an outbound order to a wave.
-// Table: wms.wms_wave_orders
 type WaveOrder struct {
 	ID               uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	TenantID         uuid.UUID `gorm:"type:uuid;not null"`

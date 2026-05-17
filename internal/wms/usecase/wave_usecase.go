@@ -1,0 +1,562 @@
+package usecase
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+
+	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
+	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
+	"github.com/rifqyar/wms-backend/internal/wms/domain"
+	"github.com/rifqyar/wms-backend/internal/wms/repository"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
+)
+
+// ---- Base Wave Use Case ----
+
+type BaseWaveUseCase struct {
+	OutboundRepo repository.OutboundRepository
+	WaveRepo     repository.WaveRepository
+	LoadPlanRepo repository.LoadPlanRepository
+	OutboxRepo   OutboxSaver
+	Uow          transaction.UnitOfWork
+	Log          *zap.Logger
+}
+
+func (uc *BaseWaveUseCase) emitOutboxEvent(ctx context.Context, tenantID, aggregateID uuid.UUID, aggregateType, eventType string, payloadData map[string]any) error {
+	payload, _ := json.Marshal(payloadData)
+	outbox := &int_domain.IntegrationOutbox{
+		ID:            uuid.New(),
+		TenantID:      tenantID,
+		AggregateType: aggregateType,
+		AggregateID:   aggregateID,
+		EventType:     eventType,
+		EventPayload:  payload,
+		PublishStatus: int_domain.PublishStatusPending,
+	}
+	return uc.OutboxRepo.Save(ctx, outbox)
+}
+
+// Wave grouping criteria passed by the caller.
+type WaveGroupingCriteria struct {
+	ShipmentDate     *time.Time `json:"shipment_date,omitempty"`
+	TruckDeparture   *time.Time `json:"truck_departure,omitempty"`
+	CarrierRoute     *string    `json:"carrier_route,omitempty"`
+	CustomerPriority *int       `json:"customer_priority,omitempty"`
+	SLADeadline      *time.Time `json:"sla_deadline,omitempty"`
+	WarehouseZone    *string    `json:"warehouse_zone,omitempty"`
+	OrderPriority    *int       `json:"order_priority,omitempty"`
+	TemperatureClass *string    `json:"temperature_class,omitempty"`
+}
+
+// ---- Generate Wave ----
+
+type GenerateWaveInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	WaveType    *int16               `json:"wave_type,omitempty"`
+	Priority    *int16               `json:"priority,omitempty"`
+	Grouping    WaveGroupingCriteria `json:"grouping"`
+	OutboundIDs []uuid.UUID          `json:"outbound_ids"`
+	UserID      uuid.UUID
+}
+
+type GenerateWaveOutput struct {
+	WaveID      uuid.UUID   `json:"wave_id"`
+	WaveNo      string      `json:"wave_no"`
+	TotalOrders int         `json:"total_orders"`
+	TotalLines  int         `json:"total_lines"`
+	TotalQty    float64     `json:"total_qty"`
+	OutboundIDs []uuid.UUID `json:"outbound_ids"`
+}
+
+type GenerateWaveUseCase struct {
+	BaseWaveUseCase
+}
+
+func NewGenerateWaveUseCase(base BaseWaveUseCase) *GenerateWaveUseCase {
+	return &GenerateWaveUseCase{BaseWaveUseCase: base}
+}
+
+func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveInput) (*GenerateWaveOutput, error) {
+	if len(input.OutboundIDs) == 0 {
+		return nil, apperr.ErrBadRequest("at least one outbound ID is required")
+	}
+
+	output := &GenerateWaveOutput{
+		OutboundIDs: make([]uuid.UUID, 0, len(input.OutboundIDs)),
+	}
+
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		now := time.Now().UTC()
+		waveNo := fmt.Sprintf("WV-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
+
+		waveType := domain.WaveTypeManual
+		if input.WaveType != nil {
+			waveType = domain.WaveType(*input.WaveType)
+		}
+
+		priority := int16(3)
+		if input.Priority != nil {
+			priority = *input.Priority
+		}
+
+		groupingJSON, _ := json.Marshal(input.Grouping)
+
+		totalOrders := 0
+		var totalLines int
+		var totalQty float64
+
+		waveOrders := make([]domain.WaveOrder, 0, len(input.OutboundIDs))
+
+		for _, outboundID := range input.OutboundIDs {
+			header, err := uc.OutboundRepo.FindHeaderByID(txCtx, outboundID)
+			if err != nil {
+				return fmt.Errorf("find outbound %s: %w", outboundID, err)
+			}
+			if header.TenantID != input.TenantID {
+				return apperr.ErrForbidden("outbound does not belong to tenant")
+			}
+			if header.WarehouseID != input.WarehouseID {
+				return apperr.ErrForbidden("outbound does not belong to warehouse")
+			}
+			if header.OutboundStatus == domain.OutboundStatusCancelled {
+				return apperr.ErrConflict("cannot add cancelled outbound to wave")
+			}
+
+			if header.WaveID != nil {
+				return apperr.ErrConflict("outbound already assigned to a wave")
+			}
+
+			totalOrders++
+			totalLines += len(header.Details)
+			for _, d := range header.Details {
+				totalQty += d.OrderedQty
+			}
+
+			waveOrder := domain.WaveOrder{
+				ID:               uuid.New(),
+				TenantID:         input.TenantID,
+				WaveID:           uuid.Nil, // will be set after wave creation
+				OutboundHeaderID: outboundID,
+			}
+			waveOrders = append(waveOrders, waveOrder)
+			output.OutboundIDs = append(output.OutboundIDs, outboundID)
+		}
+
+		wave := &domain.Wave{
+			ID:               uuid.New(),
+			TenantID:         input.TenantID,
+			WarehouseID:      input.WarehouseID,
+			WaveNo:           waveNo,
+			WaveStatus:       domain.WaveStatusDraft,
+			WaveType:         &waveType,
+			Priority:         priority,
+			GroupingCriteria: groupingJSON,
+			PlannedShipDate:  input.Grouping.ShipmentDate,
+			CarrierRoute:     input.Grouping.CarrierRoute,
+			TemperatureClass: input.Grouping.TemperatureClass,
+			TotalOrders:      totalOrders,
+			TotalLines:       totalLines,
+			TotalQty:         totalQty,
+			CreatedBy:        &input.UserID,
+			CreatedAt:        now,
+		}
+
+		if err := uc.WaveRepo.Save(txCtx, wave); err != nil {
+			return fmt.Errorf("save wave: %w", err)
+		}
+
+		// Update wave orders with the actual wave ID
+		for i := range waveOrders {
+			waveOrders[i].WaveID = wave.ID
+		}
+		if err := uc.WaveRepo.SaveWaveOrders(txCtx, waveOrders); err != nil {
+			return fmt.Errorf("save wave orders: %w", err)
+		}
+
+		// Update outbound headers with wave_id
+		for _, outboundID := range input.OutboundIDs {
+			header, err := uc.OutboundRepo.FindHeaderByID(txCtx, outboundID)
+			if err != nil {
+				return fmt.Errorf("find outbound for wave update: %w", err)
+			}
+			waveIDCopy := wave.ID
+			header.WaveID = &waveIDCopy
+			if header.OutboundStatus == domain.OutboundStatusDraft {
+				header.OutboundStatus = domain.OutboundStatusConfirmed
+			}
+			if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
+				return fmt.Errorf("update outbound header with wave: %w", err)
+			}
+		}
+
+		output.WaveID = wave.ID
+		output.WaveNo = wave.WaveNo
+		output.TotalOrders = totalOrders
+		output.TotalLines = totalLines
+		output.TotalQty = totalQty
+
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, wave.ID, "Wave", "WaveGenerated", map[string]any{
+			"wave_id":      wave.ID.String(),
+			"wave_no":      wave.WaveNo,
+			"total_orders": totalOrders,
+			"outbound_ids": input.OutboundIDs,
+		})
+
+		return nil
+	})
+
+	return output, err
+}
+
+// ---- List Waves ----
+
+type ListWavesInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	Limit       int
+	Offset      int
+	Status      *domain.WaveStatus
+}
+
+type ListWavesOutput struct {
+	Waves []*domain.Wave `json:"waves"`
+	Total int64          `json:"total"`
+}
+
+type ListWavesUseCase struct {
+	BaseWaveUseCase
+}
+
+func NewListWavesUseCase(base BaseWaveUseCase) *ListWavesUseCase {
+	return &ListWavesUseCase{BaseWaveUseCase: base}
+}
+
+func (uc *ListWavesUseCase) Execute(ctx context.Context, input ListWavesInput) (*ListWavesOutput, error) {
+	rows, total, err := uc.WaveRepo.List(ctx, input.TenantID, input.WarehouseID, input.Limit, input.Offset, input.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &ListWavesOutput{Waves: rows, Total: total}, nil
+}
+
+// ---- Get Wave By ID ----
+
+type GetWaveByIDInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	ID          uuid.UUID
+}
+
+type GetWaveByIDOutput struct {
+	Wave *domain.Wave `json:"wave"`
+}
+
+type GetWaveByIDUseCase struct {
+	BaseWaveUseCase
+}
+
+func NewGetWaveByIDUseCase(base BaseWaveUseCase) *GetWaveByIDUseCase {
+	return &GetWaveByIDUseCase{BaseWaveUseCase: base}
+}
+
+func (uc *GetWaveByIDUseCase) Execute(ctx context.Context, input GetWaveByIDInput) (*GetWaveByIDOutput, error) {
+	wave, err := uc.WaveRepo.FindByID(ctx, input.ID)
+	if err != nil {
+		return nil, apperr.ErrNotFound("wave not found")
+	}
+	if wave.TenantID != input.TenantID {
+		return nil, apperr.ErrForbidden("tenant mismatch")
+	}
+	if wave.WarehouseID != input.WarehouseID {
+		return nil, apperr.ErrForbidden("warehouse mismatch")
+	}
+	return &GetWaveByIDOutput{Wave: wave}, nil
+}
+
+// ---- Release Wave ----
+
+type ReleaseWaveInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	WaveID      uuid.UUID
+	UserID      uuid.UUID
+}
+
+type ReleaseWaveOutput struct {
+	WaveID     uuid.UUID `json:"wave_id"`
+	WaveNo     string    `json:"wave_no"`
+	Status     string    `json:"status"`
+	ReleasedAt time.Time `json:"released_at"`
+}
+
+type ReleaseWaveUseCase struct {
+	BaseWaveUseCase
+}
+
+func NewReleaseWaveUseCase(base BaseWaveUseCase) *ReleaseWaveUseCase {
+	return &ReleaseWaveUseCase{BaseWaveUseCase: base}
+}
+
+func (uc *ReleaseWaveUseCase) Execute(ctx context.Context, input ReleaseWaveInput) (*ReleaseWaveOutput, error) {
+	var output ReleaseWaveOutput
+
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		wave, err := uc.WaveRepo.FindByID(txCtx, input.WaveID)
+		if err != nil {
+			return apperr.ErrNotFound("wave not found")
+		}
+		if wave.TenantID != input.TenantID {
+			return apperr.ErrForbidden("tenant mismatch")
+		}
+		if wave.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("warehouse mismatch")
+		}
+		if wave.WaveStatus != domain.WaveStatusDraft {
+			return apperr.ErrConflict("wave can only be released from DRAFT status")
+		}
+
+		now := time.Now().UTC()
+		wave.WaveStatus = domain.WaveStatusReleased
+		wave.ReleasedAt = &now
+
+		if err := uc.WaveRepo.Update(txCtx, wave); err != nil {
+			return fmt.Errorf("update wave: %w", err)
+		}
+
+		// Update linked outbound headers to PICKING status
+		for _, wo := range wave.Orders {
+			header, err := uc.OutboundRepo.FindHeaderByID(txCtx, wo.OutboundHeaderID)
+			if err != nil {
+				uc.Log.Warn("outbound header not found for wave order", zap.Error(err))
+				continue
+			}
+			if header.OutboundStatus == domain.OutboundStatusConfirmed {
+				header.OutboundStatus = domain.OutboundStatusPicking
+				if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
+					return fmt.Errorf("update outbound header status: %w", err)
+				}
+			}
+		}
+
+		output.WaveID = wave.ID
+		output.WaveNo = wave.WaveNo
+		output.Status = domain.WaveStatusReleased.String()
+		output.ReleasedAt = now
+
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, wave.ID, "Wave", "WaveReleased", map[string]any{
+			"wave_id":     wave.ID.String(),
+			"wave_no":     wave.WaveNo,
+			"released_by": input.UserID.String(),
+			"released_at": now.Format(time.RFC3339),
+		})
+
+		return nil
+	})
+
+	return &output, err
+}
+
+// ---- Create Load Plan ----
+
+type CreateLoadPlanInput struct {
+	TenantID          uuid.UUID
+	WarehouseID       uuid.UUID
+	WaveID            uuid.UUID
+	CarrierID         *uuid.UUID  `json:"carrier_id,omitempty"`
+	VehicleNo         *string     `json:"vehicle_no,omitempty"`
+	DockDoorID        *uuid.UUID  `json:"dock_door_id,omitempty"`
+	StagingArea       *string     `json:"staging_area,omitempty"`
+	LoadSequence      int         `json:"load_sequence"`
+	PlannedDeparture  *time.Time  `json:"planned_departure,omitempty"`
+	OutboundHeaderIDs []uuid.UUID `json:"outbound_header_ids"`
+	UserID            uuid.UUID
+}
+
+type CreateLoadPlanOutput struct {
+	LoadPlanID  uuid.UUID   `json:"load_plan_id"`
+	LoadPlanNo  string      `json:"load_plan_no"`
+	WaveID      uuid.UUID   `json:"wave_id"`
+	OutboundIDs []uuid.UUID `json:"outbound_ids"`
+}
+
+type CreateLoadPlanUseCase struct {
+	BaseWaveUseCase
+}
+
+func NewCreateLoadPlanUseCase(base BaseWaveUseCase) *CreateLoadPlanUseCase {
+	return &CreateLoadPlanUseCase{BaseWaveUseCase: base}
+}
+
+func (uc *CreateLoadPlanUseCase) Execute(ctx context.Context, input CreateLoadPlanInput) (*CreateLoadPlanOutput, error) {
+	if len(input.OutboundHeaderIDs) == 0 {
+		return nil, apperr.ErrBadRequest("at least one outbound header ID is required")
+	}
+
+	output := &CreateLoadPlanOutput{
+		OutboundIDs: make([]uuid.UUID, 0, len(input.OutboundHeaderIDs)),
+	}
+
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		now := time.Now().UTC()
+		loadPlanNo := fmt.Sprintf("LP-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
+
+		wave, err := uc.WaveRepo.FindByID(txCtx, input.WaveID)
+		if err != nil {
+			return apperr.ErrNotFound("wave not found")
+		}
+		if wave.TenantID != input.TenantID {
+			return apperr.ErrForbidden("wave tenant mismatch")
+		}
+		if wave.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("wave warehouse mismatch")
+		}
+		if wave.WaveStatus == domain.WaveStatusDraft {
+			return apperr.ErrConflict("wave must be released before load planning")
+		}
+
+		waveOutboundIDs := make(map[uuid.UUID]struct{}, len(wave.Orders))
+		for _, order := range wave.Orders {
+			waveOutboundIDs[order.OutboundHeaderID] = struct{}{}
+		}
+
+		loadPlan := &domain.LoadPlan{
+			ID:               uuid.New(),
+			TenantID:         input.TenantID,
+			WarehouseID:      input.WarehouseID,
+			LoadPlanNo:       loadPlanNo,
+			WaveID:           input.WaveID,
+			CarrierID:        input.CarrierID,
+			VehicleNo:        input.VehicleNo,
+			DockDoorID:       input.DockDoorID,
+			StagingArea:      input.StagingArea,
+			LoadSequence:     input.LoadSequence,
+			LoadStatus:       domain.LoadPlanStatusPlanned,
+			PlannedDeparture: input.PlannedDeparture,
+			CreatedBy:        &input.UserID,
+			CreatedAt:        now,
+			UpdatedAt:        now,
+		}
+
+		details := make([]domain.LoadPlanDetail, 0, len(input.OutboundHeaderIDs))
+		for i, outboundID := range input.OutboundHeaderIDs {
+			if _, ok := waveOutboundIDs[outboundID]; !ok {
+				return apperr.ErrConflict("outbound is not assigned to this wave")
+			}
+			header, err := uc.OutboundRepo.FindHeaderByID(txCtx, outboundID)
+			if err != nil {
+				return apperr.ErrNotFound("outbound not found")
+			}
+			if header.TenantID != input.TenantID {
+				return apperr.ErrForbidden("outbound tenant mismatch")
+			}
+			if header.WarehouseID != input.WarehouseID {
+				return apperr.ErrForbidden("outbound warehouse mismatch")
+			}
+			if header.WaveID == nil || *header.WaveID != input.WaveID {
+				return apperr.ErrConflict("outbound wave assignment mismatch")
+			}
+			if header.OutboundStatus == domain.OutboundStatusCancelled {
+				return apperr.ErrConflict("cannot load-plan cancelled outbound")
+			}
+			details = append(details, domain.LoadPlanDetail{
+				ID:               uuid.New(),
+				TenantID:         input.TenantID,
+				LoadPlanID:       loadPlan.ID,
+				OutboundHeaderID: outboundID,
+				LoadSequence:     i + 1,
+			})
+			output.OutboundIDs = append(output.OutboundIDs, outboundID)
+		}
+		loadPlan.Details = details
+
+		if err := uc.LoadPlanRepo.Save(txCtx, loadPlan); err != nil {
+			return fmt.Errorf("save load plan: %w", err)
+		}
+
+		output.LoadPlanID = loadPlan.ID
+		output.LoadPlanNo = loadPlanNo
+		output.WaveID = input.WaveID
+
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, loadPlan.ID, "LoadPlan", "LoadPlanCreated", map[string]any{
+			"load_plan_id":   loadPlan.ID.String(),
+			"load_plan_no":   loadPlanNo,
+			"wave_id":        input.WaveID.String(),
+			"outbound_count": len(input.OutboundHeaderIDs),
+		})
+
+		return nil
+	})
+
+	return output, err
+}
+
+// ---- Get Load Plan By ID ----
+
+type GetLoadPlanByIDInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	ID          uuid.UUID
+}
+
+type GetLoadPlanByIDOutput struct {
+	LoadPlan *domain.LoadPlan `json:"load_plan"`
+}
+
+type GetLoadPlanByIDUseCase struct {
+	BaseWaveUseCase
+}
+
+func NewGetLoadPlanByIDUseCase(base BaseWaveUseCase) *GetLoadPlanByIDUseCase {
+	return &GetLoadPlanByIDUseCase{BaseWaveUseCase: base}
+}
+
+func (uc *GetLoadPlanByIDUseCase) Execute(ctx context.Context, input GetLoadPlanByIDInput) (*GetLoadPlanByIDOutput, error) {
+	plan, err := uc.LoadPlanRepo.FindByID(ctx, input.ID)
+	if err != nil {
+		return nil, apperr.ErrNotFound("load plan not found")
+	}
+	if plan.TenantID != input.TenantID {
+		return nil, apperr.ErrForbidden("tenant mismatch")
+	}
+	if plan.WarehouseID != input.WarehouseID {
+		return nil, apperr.ErrForbidden("warehouse mismatch")
+	}
+	return &GetLoadPlanByIDOutput{LoadPlan: plan}, nil
+}
+
+// ---- List Load Plans ----
+
+type ListLoadPlansInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	Limit       int
+	Offset      int
+	Status      *domain.LoadPlanStatus
+}
+
+type ListLoadPlansOutput struct {
+	LoadPlans []*domain.LoadPlan `json:"load_plans"`
+	Total     int64              `json:"total"`
+}
+
+type ListLoadPlansUseCase struct {
+	BaseWaveUseCase
+}
+
+func NewListLoadPlansUseCase(base BaseWaveUseCase) *ListLoadPlansUseCase {
+	return &ListLoadPlansUseCase{BaseWaveUseCase: base}
+}
+
+func (uc *ListLoadPlansUseCase) Execute(ctx context.Context, input ListLoadPlansInput) (*ListLoadPlansOutput, error) {
+	rows, total, err := uc.LoadPlanRepo.List(ctx, input.TenantID, input.WarehouseID, input.Limit, input.Offset, input.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &ListLoadPlansOutput{LoadPlans: rows, Total: total}, nil
+}

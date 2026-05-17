@@ -70,6 +70,7 @@ const (
 	LineStatusShipped            LineStatus = 6
 	LineStatusClosed             LineStatus = 7
 	LineStatusCancelled          LineStatus = 8
+	LineStatusOnHold             LineStatus = 9
 
 	// Backward-compatible aliases used by existing code paths.
 	LineStatusPending   = LineStatusOpen
@@ -125,10 +126,12 @@ const (
 type HoldType int16
 
 const (
-	HoldTypeCredit    HoldType = 1
-	HoldTypeFraud     HoldType = 2
-	HoldTypeInventory HoldType = 3
-	HoldTypeManual    HoldType = 4
+	HoldTypeCredit          HoldType = 1
+	HoldTypeFraud           HoldType = 2
+	HoldTypeInventory       HoldType = 3
+	HoldTypeManual          HoldType = 4
+	HoldTypeCompliance      HoldType = 5
+	HoldTypeCustomerService HoldType = 6
 )
 
 // ---- Invoice / Payment Status -----------------------------------------
