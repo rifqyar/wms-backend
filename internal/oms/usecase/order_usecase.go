@@ -486,6 +486,9 @@ func (uc *SalesOrderWorkflowUseCase) Cancel(ctx context.Context, input SalesOrde
 		if err := uc.orderRepo.Update(txCtx, order); err != nil {
 			return err
 		}
+		if err := uc.orderRepo.CancelOutboundForSalesOrder(txCtx, input.TenantID, order.ID, input.UserID, order.CancelReason); err != nil {
+			return err
+		}
 		if err := uc.recordHistory(txCtx, order, &oldStatus, int16(order.OrderStatus), input.UserID, "cancelled: "+order.CancelReason); err != nil {
 			return err
 		}
@@ -529,6 +532,9 @@ func (uc *SalesOrderWorkflowUseCase) PlaceHold(ctx context.Context, input SalesO
 		}
 		order.OrderStatus = domain.OrderStatusOnHold
 		if err := uc.orderRepo.Update(txCtx, order); err != nil {
+			return err
+		}
+		if err := uc.orderRepo.ReleaseOutboundAllocationsForHold(txCtx, input.TenantID, order.ID, input.UserID, hold.HoldReason); err != nil {
 			return err
 		}
 		if err := uc.orderRepo.MarkSalesOrderLinesOnHold(txCtx, input.TenantID, order.ID); err != nil {

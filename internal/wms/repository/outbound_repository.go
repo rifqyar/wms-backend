@@ -25,6 +25,8 @@ type outboundRepository struct {
 	defaultDB *gorm.DB
 }
 
+const cancelledSalesOrderStatus = 10
+
 func NewOutboundRepository(db *gorm.DB) OutboundRepository {
 	return &outboundRepository{defaultDB: db}
 }
@@ -83,7 +85,33 @@ func (r *outboundRepository) ListHeaders(ctx context.Context, tenantID, warehous
 	q := r.db(ctx).WithContext(ctx).
 		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID)
 	if status != nil {
-		q = q.Where("outbound_status = ?", *status)
+		if *status == domain.OutboundStatusCancelled {
+			q = q.Where(`outbound_status = ? OR EXISTS (
+				SELECT 1
+				FROM oms.oms_sales_orders so
+				WHERE so.tenant_id = wms.wms_outbound_headers.tenant_id
+				  AND so.id = wms.wms_outbound_headers.sales_order_id
+				  AND so.order_status = ?
+			)`, domain.OutboundStatusCancelled, cancelledSalesOrderStatus)
+		} else {
+			q = q.Where("outbound_status = ?", *status).
+				Where(`sales_order_id IS NULL OR NOT EXISTS (
+					SELECT 1
+					FROM oms.oms_sales_orders so
+					WHERE so.tenant_id = wms.wms_outbound_headers.tenant_id
+					  AND so.id = wms.wms_outbound_headers.sales_order_id
+					  AND so.order_status = ?
+				)`, cancelledSalesOrderStatus)
+		}
+	} else {
+		q = q.Where("outbound_status <> ?", domain.OutboundStatusCancelled).
+			Where(`sales_order_id IS NULL OR NOT EXISTS (
+				SELECT 1
+				FROM oms.oms_sales_orders so
+				WHERE so.tenant_id = wms.wms_outbound_headers.tenant_id
+				  AND so.id = wms.wms_outbound_headers.sales_order_id
+				  AND so.order_status = ?
+			)`, cancelledSalesOrderStatus)
 	}
 	q.Model(&domain.OutboundHeader{}).Count(&total)
 	err := q.Preload("Details").

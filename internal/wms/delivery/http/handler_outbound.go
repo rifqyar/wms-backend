@@ -341,9 +341,10 @@ type AllocateLineRequest struct {
 }
 
 type AllocateRequest struct {
-	SalesOrderID string                `json:"sales_order_id" validate:"required,uuid"`
-	Strategy     *int16                `json:"strategy,omitempty"`
-	Lines        []AllocateLineRequest `json:"lines"          validate:"required,min=1,dive"`
+	SalesOrderID     string                `json:"sales_order_id"      validate:"required,uuid"`
+	OutboundHeaderID string                `json:"outbound_header_id"  validate:"omitempty,uuid"`
+	Strategy         *int16                `json:"strategy,omitempty"`
+	Lines            []AllocateLineRequest `json:"lines"               validate:"required,min=1,dive"`
 }
 
 func (h *Handler) AllocateOutbound(c *gin.Context) {
@@ -363,6 +364,11 @@ func (h *Handler) AllocateOutbound(c *gin.Context) {
 	userID := uuid.UUID(shared.UserIDFrom(ctx))
 
 	salesOrderID, _ := uuid.Parse(req.SalesOrderID)
+	var outboundHeaderID *uuid.UUID
+	if req.OutboundHeaderID != "" {
+		parsed, _ := uuid.Parse(req.OutboundHeaderID)
+		outboundHeaderID = &parsed
+	}
 
 	lines := make([]usecase.AllocateLineInput, len(req.Lines))
 	for i, l := range req.Lines {
@@ -386,12 +392,13 @@ func (h *Handler) AllocateOutbound(c *gin.Context) {
 	}
 
 	out, err := h.allocateUC.Execute(ctx, usecase.AllocateInput{
-		TenantID:     tenantID,
-		WarehouseID:  warehouseID,
-		SalesOrderID: salesOrderID,
-		Strategy:     req.Strategy,
-		Lines:        lines,
-		UserID:       userID,
+		TenantID:         tenantID,
+		WarehouseID:      warehouseID,
+		SalesOrderID:     salesOrderID,
+		OutboundHeaderID: outboundHeaderID,
+		Strategy:         req.Strategy,
+		Lines:            lines,
+		UserID:           userID,
 	})
 	if err != nil {
 		response.Error(c, err)

@@ -369,12 +369,13 @@ type AllocateLineInput struct {
 }
 
 type AllocateInput struct {
-	TenantID     uuid.UUID
-	WarehouseID  uuid.UUID
-	SalesOrderID uuid.UUID
-	Strategy     *int16 `json:"strategy,omitempty"`
-	Lines        []AllocateLineInput
-	UserID       uuid.UUID
+	TenantID         uuid.UUID
+	WarehouseID      uuid.UUID
+	SalesOrderID     uuid.UUID
+	OutboundHeaderID *uuid.UUID
+	Strategy         *int16 `json:"strategy,omitempty"`
+	Lines            []AllocateLineInput
+	UserID           uuid.UUID
 }
 
 type AllocateLineResult struct {
@@ -471,30 +472,55 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 
 	err = uc.Uow.Do(ctx, func(txCtx context.Context) error {
 		now := time.Now().UTC()
-		outboundNo := fmt.Sprintf("OB-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
-
-		outboundHeader := &domain.OutboundHeader{
-			ID:             uuid.New(),
-			TenantID:       input.TenantID,
-			WarehouseID:    input.WarehouseID,
-			OutboundNo:     outboundNo,
-			OutboundType:   domain.OutboundTypeSalesOrder,
-			OutboundStatus: domain.OutboundStatusConfirmed,
-			Priority:       int16(order.PriorityLevel),
-			SalesOrderID:   &input.SalesOrderID,
-			CustomerID:     &order.CustomerID,
-			ApprovalStatus: domain.OutboundApprovalNotRequired,
-			CreatedBy:      &input.UserID,
-			CreatedAt:      now,
-			UpdatedAt:      now,
-		}
-
-		if err := uc.OutboundRepo.SaveHeader(txCtx, outboundHeader); err != nil {
-			return fmt.Errorf("save outbound header: %w", err)
+		outboundHeader := &domain.OutboundHeader{}
+		if input.OutboundHeaderID != nil {
+			header, err := uc.OutboundRepo.FindHeaderByID(txCtx, *input.OutboundHeaderID)
+			if err != nil {
+				return apperr.ErrNotFound("outbound header not found")
+			}
+			if header.TenantID != input.TenantID {
+				return apperr.ErrForbidden("tenant mismatch")
+			}
+			if header.SalesOrderID == nil || *header.SalesOrderID != input.SalesOrderID {
+				return apperr.ErrConflict("outbound is not linked to the selected sales order")
+			}
+			if header.OutboundStatus != domain.OutboundStatusDraft {
+				return apperr.ErrConflict("only draft outbound orders can be allocated from this screen")
+			}
+			outboundHeader = header
+			outboundHeader.ApprovalStatus = domain.OutboundApprovalNotRequired
+			for i := range outboundHeader.Details {
+				if outboundHeader.Details[i].LineStatus != domain.OutboundLineShipped {
+					outboundHeader.Details[i].LineStatus = domain.OutboundLineCancelled
+					if err := uc.OutboundRepo.UpdateDetail(txCtx, &outboundHeader.Details[i]); err != nil {
+						return fmt.Errorf("cancel draft outbound detail: %w", err)
+					}
+				}
+			}
+		} else {
+			outboundNo := fmt.Sprintf("OB-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
+			outboundHeader = &domain.OutboundHeader{
+				ID:             uuid.New(),
+				TenantID:       input.TenantID,
+				WarehouseID:    input.WarehouseID,
+				OutboundNo:     outboundNo,
+				OutboundType:   domain.OutboundTypeSalesOrder,
+				OutboundStatus: domain.OutboundStatusConfirmed,
+				Priority:       int16(order.PriorityLevel),
+				SalesOrderID:   &input.SalesOrderID,
+				CustomerID:     &order.CustomerID,
+				ApprovalStatus: domain.OutboundApprovalNotRequired,
+				CreatedBy:      &input.UserID,
+				CreatedAt:      now,
+				UpdatedAt:      now,
+			}
+			if err := uc.OutboundRepo.SaveHeader(txCtx, outboundHeader); err != nil {
+				return fmt.Errorf("save outbound header: %w", err)
+			}
 		}
 
 		output.OutboundHeaderID = outboundHeader.ID
-		output.OutboundNo = outboundNo
+		output.OutboundNo = outboundHeader.OutboundNo
 
 		allAllocated := true
 		partialAllocation := false

@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
@@ -30,12 +29,14 @@ type OrderRepository interface {
 	FindActiveHold(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.OrderHold, error)
 	ReleaseActiveHolds(ctx context.Context, tenantID, orderID uuid.UUID, releasedBy *uuid.UUID, releaseReason string) error
 	MarkSalesOrderLinesOnHold(ctx context.Context, tenantID, orderID uuid.UUID) error
+	ReleaseOutboundAllocationsForHold(ctx context.Context, tenantID, orderID uuid.UUID, heldBy *uuid.UUID, reason string) error
 	RestoreSalesOrderLinesAfterHold(ctx context.Context, tenantID, orderID uuid.UUID) error
 	GetSoftAvailableQty(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (float64, error)
 	SaveAllocations(ctx context.Context, allocations []domain.Allocation) error
 	UpdateSalesOrderDetailAllocation(ctx context.Context, detail *domain.SalesOrderDetail) error
 	UpdateSalesOrderStatus(ctx context.Context, tenantID, orderID uuid.UUID, status domain.OrderStatus) error
 	CreateOutboundFromSalesOrder(ctx context.Context, outbound *wmsDomain.OutboundHeader) error
+	CancelOutboundForSalesOrder(ctx context.Context, tenantID, orderID uuid.UUID, cancelledBy *uuid.UUID, reason string) error
 	SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error
 	FindPurchaseOrderByID(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.PurchaseOrder, error)
 	UpdatePurchaseOrderStatus(ctx context.Context, tenantID, orderID uuid.UUID, status domain.POStatus) error
@@ -191,6 +192,71 @@ func (r *orderRepository) MarkSalesOrderLinesOnHold(ctx context.Context, tenantI
 		Update("line_status", domain.LineStatusOnHold).Error
 }
 
+func (r *orderRepository) ReleaseOutboundAllocationsForHold(ctx context.Context, tenantID, orderID uuid.UUID, heldBy *uuid.UUID, reason string) error {
+	db := r.db(ctx).WithContext(ctx)
+
+	outboundIDs := db.Model(&wmsDomain.OutboundHeader{}).
+		Select("id").
+		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
+		Where("outbound_status NOT IN ?", []wmsDomain.OutboundStatus{wmsDomain.OutboundStatusCancelled, wmsDomain.OutboundStatusShipped})
+
+	if err := db.Exec(`
+		UPDATE inventory.inv_inventory_balance ib
+		SET qty_available = ib.qty_available + rel.qty_reserved,
+		    qty_allocated = GREATEST(ib.qty_allocated - rel.qty_reserved, 0),
+		    updated_at = NOW()
+		FROM (
+			SELECT tenant_id, warehouse_id, product_id, source_bin_id, batch_no, serial_no, SUM(qty_reserved) AS qty_reserved
+			FROM inventory.inv_inventory_reservations
+			WHERE tenant_id = ?
+			  AND source_document_id IN (?)
+			  AND source_bin_id IS NOT NULL
+			GROUP BY tenant_id, warehouse_id, product_id, source_bin_id, batch_no, serial_no
+		) rel
+		WHERE ib.tenant_id = rel.tenant_id
+		  AND ib.warehouse_id = rel.warehouse_id
+		  AND ib.product_id = rel.product_id
+		  AND ib.bin_location_id = rel.source_bin_id
+		  AND ib.inventory_status = 1
+		  AND ib.batch_no = rel.batch_no
+		  AND ib.serial_no = rel.serial_no
+	`, tenantID, outboundIDs).Error; err != nil {
+		return err
+	}
+	if err := db.Exec(`
+		DELETE FROM inventory.inv_inventory_reservations
+		WHERE tenant_id = ?
+		  AND source_document_id IN (?)
+	`, tenantID, outboundIDs).Error; err != nil {
+		return err
+	}
+	if err := db.Model(&domain.Allocation{}).
+		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
+		Where("allocation_status IN ?", []domain.AllocationStatus{domain.AllocationStatusPending, domain.AllocationStatusAllocated}).
+		Update("allocation_status", domain.AllocationStatusReleased).Error; err != nil {
+		return err
+	}
+
+	updates := map[string]any{
+		"outbound_status": wmsDomain.OutboundStatusCancelled,
+		"cancelled_at":    gorm.Expr("NOW()"),
+		"cancel_reason":   "sales order on hold: " + reason,
+	}
+	if heldBy != nil {
+		updates["cancelled_by"] = *heldBy
+	}
+	if err := db.Model(&wmsDomain.OutboundHeader{}).
+		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
+		Where("outbound_status NOT IN ?", []wmsDomain.OutboundStatus{wmsDomain.OutboundStatusCancelled, wmsDomain.OutboundStatusShipped}).
+		Updates(updates).Error; err != nil {
+		return err
+	}
+	return db.Model(&wmsDomain.OutboundDetail{}).
+		Where("tenant_id = ? AND outbound_header_id IN (?)", tenantID, outboundIDs).
+		Where("line_status NOT IN ?", []wmsDomain.OutboundLineStatus{wmsDomain.OutboundLineShipped, wmsDomain.OutboundLineCancelled}).
+		Update("line_status", wmsDomain.OutboundLineOnHold).Error
+}
+
 func (r *orderRepository) RestoreSalesOrderLinesAfterHold(ctx context.Context, tenantID, orderID uuid.UUID) error {
 	return r.db(ctx).WithContext(ctx).Exec(`
 		UPDATE oms.oms_sales_order_details
@@ -198,28 +264,26 @@ func (r *orderRepository) RestoreSalesOrderLinesAfterHold(ctx context.Context, t
 			WHEN shipped_qty >= ordered_qty THEN ?
 			WHEN allocated_qty >= ordered_qty THEN ?
 			WHEN allocated_qty > 0 THEN ?
-			WHEN backorder_qty > 0 THEN ?
 			ELSE ?
 		END
 		WHERE tenant_id = ?
 		  AND sales_order_id = ?
 		  AND line_status = ?
-	`, domain.LineStatusClosed, domain.LineStatusAllocated, domain.LineStatusPartiallyAllocated, domain.LineStatusBackordered, domain.LineStatusOpen, tenantID, orderID, domain.LineStatusOnHold).Error
+	`, domain.LineStatusClosed, domain.LineStatusAllocated, domain.LineStatusPartiallyAllocated, domain.LineStatusOpen, tenantID, orderID, domain.LineStatusOnHold).Error
 }
 
 func (r *orderRepository) GetSoftAvailableQty(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (float64, error) {
 	tx := r.db(ctx).WithContext(ctx)
 
-	var availability struct {
-		AllocatableQty float64
-	}
-	err := tx.Table("projection.availability_read_model").
-		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Select("allocatable_qty").
-		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID).
-		Scan(&availability).Error
-	if err != nil {
-		return 0, fmt.Errorf("lock availability: %w", err)
+	var availableQty float64
+	if err := tx.Table("inventory.inv_inventory_balance AS ib").
+		Joins("JOIN shared.shared_bin_locations AS b ON b.id = ib.bin_location_id AND b.tenant_id = ib.tenant_id AND b.warehouse_id = ib.warehouse_id").
+		Select("COALESCE(SUM(ib.qty_available), 0)").
+		Where("ib.tenant_id = ? AND ib.warehouse_id = ? AND ib.product_id = ?", tenantID, warehouseID, productID).
+		Where("ib.inventory_status = ?", 1).
+		Where("b.bin_type = ? AND b.is_active = ?", 2, true).
+		Scan(&availableQty).Error; err != nil {
+		return 0, fmt.Errorf("read live availability: %w", err)
 	}
 
 	var softAllocated float64
@@ -231,7 +295,7 @@ func (r *orderRepository) GetSoftAvailableQty(ctx context.Context, tenantID, war
 		return 0, err
 	}
 
-	qty := availability.AllocatableQty - softAllocated
+	qty := availableQty - softAllocated
 	if qty < 0 {
 		return 0, nil
 	}
@@ -272,6 +336,40 @@ func (r *orderRepository) UpdateSalesOrderStatus(ctx context.Context, tenantID, 
 
 func (r *orderRepository) CreateOutboundFromSalesOrder(ctx context.Context, outbound *wmsDomain.OutboundHeader) error {
 	return r.db(ctx).WithContext(ctx).Create(outbound).Error
+}
+
+func (r *orderRepository) CancelOutboundForSalesOrder(ctx context.Context, tenantID, orderID uuid.UUID, cancelledBy *uuid.UUID, reason string) error {
+	db := r.db(ctx).WithContext(ctx)
+	updates := map[string]any{
+		"outbound_status": wmsDomain.OutboundStatusCancelled,
+		"cancelled_at":    gorm.Expr("NOW()"),
+		"cancel_reason":   reason,
+	}
+	if cancelledBy != nil {
+		updates["cancelled_by"] = *cancelledBy
+	}
+
+	if err := db.Model(&wmsDomain.OutboundHeader{}).
+		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
+		Where("outbound_status <> ?", wmsDomain.OutboundStatusShipped).
+		Updates(updates).Error; err != nil {
+		return err
+	}
+	if err := db.Model(&wmsDomain.OutboundDetail{}).
+		Where("tenant_id = ?", tenantID).
+		Where("outbound_header_id IN (?)",
+			db.Model(&wmsDomain.OutboundHeader{}).
+				Select("id").
+				Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID),
+		).
+		Where("line_status <> ?", wmsDomain.OutboundLineShipped).
+		Update("line_status", wmsDomain.OutboundLineCancelled).Error; err != nil {
+		return err
+	}
+	return db.Model(&domain.Allocation{}).
+		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
+		Where("allocation_status IN ?", []domain.AllocationStatus{domain.AllocationStatusPending, domain.AllocationStatusAllocated}).
+		Update("allocation_status", domain.AllocationStatusCancelled).Error
 }
 
 func (r *orderRepository) SavePurchaseOrder(ctx context.Context, order *domain.PurchaseOrder) error {

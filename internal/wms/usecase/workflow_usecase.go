@@ -49,16 +49,16 @@ type RequestApprovalInput struct {
 	TenantID         uuid.UUID
 	WarehouseID      uuid.UUID
 	OutboundHeaderID uuid.UUID
-	ApprovalType     int16  `json:"approval_type"`
+	ApprovalType     int16   `json:"approval_type"`
 	Remarks          *string `json:"remarks,omitempty"`
 	UserID           uuid.UUID
 }
 
 type RequestApprovalOutput struct {
-	ApprovalID      uuid.UUID `json:"approval_id"`
+	ApprovalID       uuid.UUID `json:"approval_id"`
 	OutboundHeaderID uuid.UUID `json:"outbound_header_id"`
-	ApprovalType    int16     `json:"approval_type"`
-	ApprovalStatus  int16     `json:"approval_status"`
+	ApprovalType     int16     `json:"approval_type"`
+	ApprovalStatus   int16     `json:"approval_status"`
 }
 
 type RequestApprovalUseCase struct {
@@ -79,6 +79,18 @@ func (uc *RequestApprovalUseCase) Execute(ctx context.Context, input RequestAppr
 		}
 		if header.TenantID != input.TenantID {
 			return apperr.ErrForbidden("tenant mismatch")
+		}
+		if header.OutboundStatus == domain.OutboundStatusCancelled {
+			return apperr.ErrConflict("cannot request approval for cancelled outbound order")
+		}
+		if header.OutboundStatus == domain.OutboundStatusShipped {
+			return apperr.ErrConflict("cannot request approval for shipped outbound order")
+		}
+		if header.ApprovalStatus == domain.OutboundApprovalNotRequired {
+			return apperr.ErrConflict("approval is not required for this outbound order")
+		}
+		if header.ApprovalStatus == domain.OutboundApprovalPending {
+			return apperr.ErrConflict("approval has already been requested")
 		}
 
 		now := time.Now().UTC()
@@ -104,10 +116,10 @@ func (uc *RequestApprovalUseCase) Execute(ctx context.Context, input RequestAppr
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, approval.ID, "OutboundApproval", "ApprovalRequested", map[string]any{
-			"approval_id":          approval.ID.String(),
-			"outbound_header_id":   header.ID.String(),
-			"approval_type":         input.ApprovalType,
-			"requested_by":         input.UserID.String(),
+			"approval_id":        approval.ID.String(),
+			"outbound_header_id": header.ID.String(),
+			"approval_type":      input.ApprovalType,
+			"requested_by":       input.UserID.String(),
 		})
 
 		output = RequestApprovalOutput{
@@ -125,15 +137,15 @@ func (uc *RequestApprovalUseCase) Execute(ctx context.Context, input RequestAppr
 // ---- Approve Outbound -----------------------------------------------------
 
 type ApproveOutboundInput struct {
-	TenantID     uuid.UUID
-	ApprovalID   uuid.UUID
-	Remarks      *string `json:"remarks,omitempty"`
-	UserID       uuid.UUID
+	TenantID   uuid.UUID
+	ApprovalID uuid.UUID
+	Remarks    *string `json:"remarks,omitempty"`
+	UserID     uuid.UUID
 }
 
 type ApproveOutboundOutput struct {
-	ApprovalID      uuid.UUID `json:"approval_id"`
-	ApprovalStatus  int16     `json:"approval_status"`
+	ApprovalID       uuid.UUID `json:"approval_id"`
+	ApprovalStatus   int16     `json:"approval_status"`
 	OutboundHeaderID uuid.UUID `json:"outbound_header_id"`
 }
 
@@ -211,8 +223,8 @@ type RejectOutboundInput struct {
 }
 
 type RejectOutboundOutput struct {
-	ApprovalID      uuid.UUID `json:"approval_id"`
-	ApprovalStatus  int16     `json:"approval_status"`
+	ApprovalID       uuid.UUID `json:"approval_id"`
+	ApprovalStatus   int16     `json:"approval_status"`
 	OutboundHeaderID uuid.UUID `json:"outbound_header_id"`
 }
 
@@ -358,17 +370,17 @@ func (uc *RecordExceptionUseCase) Execute(ctx context.Context, input RecordExcep
 			ID:               uuid.New(),
 			TenantID:         input.TenantID,
 			WarehouseID:      input.WarehouseID,
-			ExceptionNo:       exceptionNo,
-			ExceptionType:     domain.OutboundExceptionType(input.ExceptionType),
-			SourceType:        domain.OutboundExceptionSourceType(input.SourceType),
-			SourceID:          input.SourceID,
+			ExceptionNo:      exceptionNo,
+			ExceptionType:    domain.OutboundExceptionType(input.ExceptionType),
+			SourceType:       domain.OutboundExceptionSourceType(input.SourceType),
+			SourceID:         input.SourceID,
 			OutboundHeaderID: input.OutboundHeaderID,
-			ProductID:         input.ProductID,
+			ProductID:        input.ProductID,
 			ProductCode:      input.ProductCode,
 			BinID:            input.BinID,
 			ExpectedQty:      input.ExpectedQty,
-			ActualQty:         input.ActualQty,
-			ExceptionStatus:   domain.OutboundExceptionOpen,
+			ActualQty:        input.ActualQty,
+			ExceptionStatus:  domain.OutboundExceptionOpen,
 			CreatedBy:        &input.UserID,
 			CreatedAt:        now,
 		}
@@ -472,7 +484,7 @@ type ListExceptionsInput struct {
 
 type ListExceptionsOutput struct {
 	Exceptions []*domain.OutboundException `json:"exceptions"`
-	Total      int64                        `json:"total"`
+	Total      int64                       `json:"total"`
 }
 
 type ListExceptionsUseCase struct {
@@ -497,18 +509,18 @@ type GenerateShippingLabelInput struct {
 	TenantID    uuid.UUID
 	WarehouseID uuid.UUID
 	ShipmentID  uuid.UUID
-	LabelType   int16  `json:"label_type"`
+	LabelType   int16   `json:"label_type"`
 	CarrierCode *string `json:"carrier_code,omitempty"`
-	TrackingNo   *string `json:"tracking_no,omitempty"`
-	LabelFormat string `json:"label_format,omitempty"`
-	UserID       uuid.UUID
+	TrackingNo  *string `json:"tracking_no,omitempty"`
+	LabelFormat string  `json:"label_format,omitempty"`
+	UserID      uuid.UUID
 }
 
 type GenerateShippingLabelOutput struct {
-	LabelID     uuid.UUID `json:"label_id"`
-	LabelNo      string    `json:"label_no"`
-	ShipmentID  uuid.UUID `json:"shipment_id"`
-	LabelType    int16     `json:"label_type"`
+	LabelID    uuid.UUID `json:"label_id"`
+	LabelNo    string    `json:"label_no"`
+	ShipmentID uuid.UUID `json:"shipment_id"`
+	LabelType  int16     `json:"label_type"`
 }
 
 type GenerateShippingLabelUseCase struct {
@@ -540,27 +552,27 @@ func (uc *GenerateShippingLabelUseCase) Execute(ctx context.Context, input Gener
 		}
 
 		labelData, _ := json.Marshal(map[string]any{
-			"shipment_id":   shipment.ID.String(),
-			"shipment_no":   shipment.ShipmentNo,
-			"carrier_code":  input.CarrierCode,
-			"tracking_no":   input.TrackingNo,
-			"generated_at":  now.Format(time.RFC3339),
-			"format":        labelFormat,
+			"shipment_id":  shipment.ID.String(),
+			"shipment_no":  shipment.ShipmentNo,
+			"carrier_code": input.CarrierCode,
+			"tracking_no":  input.TrackingNo,
+			"generated_at": now.Format(time.RFC3339),
+			"format":       labelFormat,
 		})
 
 		label := &domain.ShippingLabel{
-			ID:           uuid.New(),
-			TenantID:     input.TenantID,
-			WarehouseID:  input.WarehouseID,
-			ShipmentID:   shipment.ID,
-			LabelNo:       labelNo,
-			LabelType:     domain.LabelType(input.LabelType),
-			CarrierCode:   input.CarrierCode,
-			TrackingNo:    input.TrackingNo,
-			LabelFormat:   labelFormat,
-			LabelData:     labelData,
-			GeneratedBy:   &input.UserID,
-			GeneratedAt:   now,
+			ID:          uuid.New(),
+			TenantID:    input.TenantID,
+			WarehouseID: input.WarehouseID,
+			ShipmentID:  shipment.ID,
+			LabelNo:     labelNo,
+			LabelType:   domain.LabelType(input.LabelType),
+			CarrierCode: input.CarrierCode,
+			TrackingNo:  input.TrackingNo,
+			LabelFormat: labelFormat,
+			LabelData:   labelData,
+			GeneratedBy: &input.UserID,
+			GeneratedAt: now,
 		}
 
 		if err := uc.LabelRepo.Save(txCtx, label); err != nil {
@@ -568,10 +580,10 @@ func (uc *GenerateShippingLabelUseCase) Execute(ctx context.Context, input Gener
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, label.ID, "ShippingLabel", "ShippingLabelGenerated", map[string]any{
-			"label_id":     label.ID.String(),
-			"label_no":     labelNo,
-			"shipment_id":  shipment.ID.String(),
-			"label_type":   input.LabelType,
+			"label_id":    label.ID.String(),
+			"label_no":    labelNo,
+			"shipment_id": shipment.ID.String(),
+			"label_type":  input.LabelType,
 		})
 
 		output = GenerateShippingLabelOutput{

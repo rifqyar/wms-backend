@@ -69,6 +69,7 @@ func (o *SalesOrder) CanCancel() bool {
 	return o.OrderStatus == OrderStatusDraft ||
 		o.OrderStatus == OrderStatusSubmitted ||
 		o.OrderStatus == OrderStatusApproved ||
+		o.OrderStatus == OrderStatusAllocated ||
 		o.OrderStatus == OrderStatusPartiallyAllocated
 }
 
