@@ -111,24 +111,6 @@ func (uc *StartReceivingUseCase) Execute(ctx context.Context, input StartReceivi
 		}
 		out = &StartReceivingOutput{ReceivingID: rcv.ID, ReceivingNo: rcv.ReceivingNo}
 
-		// Generate Tasks for each InboundDetail
-		docType := int16(1) // 1 = Inbound
-		for _, detail := range inb.Details {
-			task := &task_domain.Task{
-				ID:                 uuid.New(),
-				TenantID:           input.TenantID,
-				WarehouseID:        input.WarehouseID,
-				TaskType:           task_domain.TaskTypePutaway, // Task is conceptually Putaway/Receiving
-				TaskStatus:         task_domain.TaskStatusPending,
-				SourceDocumentType: &docType,
-				SourceDocumentID:   &inb.ID,
-				ExtensionData:      []byte(fmt.Sprintf(`{"product_id": "%s", "expected_qty": %f}`, detail.ProductID, detail.ExpectedQty)),
-			}
-			if err := uc.TaskRepo.Save(ctx, task); err != nil {
-				return fmt.Errorf("failed to save task: %w", err)
-			}
-		}
-
 		// Emit ReceivingStarted Event
 		payload, _ := json.Marshal(map[string]any{
 			"inbound_id":   inb.ID,
@@ -219,22 +201,22 @@ func (uc *ScanReceivingUseCase) Execute(ctx context.Context, input ScanReceiving
 		if receiving.IsCompleted() {
 			return apperr.ErrConflict("receiving document is already completed; create or start another receiving document before scanning more lines")
 		}
-if input.SourceBinID == nil {
-		dockBinID := uc.resolveDockBin(ctx, input.TenantID, input.WarehouseID, input.InboundHeaderID)
-		input.SourceBinID = &dockBinID
-	}
-	if input.ReceivedQty <= 0 {
-		return apperr.ErrBadRequest("received_qty must be greater than zero")
-	}
-	if input.DamagedQty < 0 {
-		return apperr.ErrBadRequest("damaged_qty cannot be negative")
-	}
-	if input.RejectedQty < 0 {
-		return apperr.ErrBadRequest("rejected_qty cannot be negative")
-	}
-	if input.DamagedQty+input.RejectedQty > input.ReceivedQty {
-		return apperr.ErrBadRequest("damaged_qty plus rejected_qty cannot exceed received_qty")
-	}
+		if input.SourceBinID == nil {
+			dockBinID := uc.resolveDockBin(ctx, input.TenantID, input.WarehouseID, input.InboundHeaderID)
+			input.SourceBinID = &dockBinID
+		}
+		if input.ReceivedQty <= 0 {
+			return apperr.ErrBadRequest("received_qty must be greater than zero")
+		}
+		if input.DamagedQty < 0 {
+			return apperr.ErrBadRequest("damaged_qty cannot be negative")
+		}
+		if input.RejectedQty < 0 {
+			return apperr.ErrBadRequest("rejected_qty cannot be negative")
+		}
+		if input.DamagedQty+input.RejectedQty > input.ReceivedQty {
+			return apperr.ErrBadRequest("damaged_qty plus rejected_qty cannot exceed received_qty")
+		}
 
 		var inboundDetail *domain.InboundDetail
 		for i := range inbound.Details {

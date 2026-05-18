@@ -100,30 +100,6 @@ func (p *InventoryMovementProjection) Handle(ctx context.Context, record *int_do
 		p.log.Error("failed to upsert stock summary projection", zap.Error(err), zap.String("product_id", event.ProductID.String()))
 	}
 
-	// 3. Upsert into projection.availability_read_model (available stock per product)
-	availQtyOnHandDelta := event.Qty
-	availAllocatableDelta := qtyAvailableDelta
-
-	availQuery := `
-		INSERT INTO projection.availability_read_model (tenant_id, warehouse_id, product_id, total_qty_on_hand, total_qty_allocated, allocatable_qty, last_calculated_at)
-		VALUES (?, ?, ?, ?, 0, ?, NOW())
-		ON CONFLICT (tenant_id, warehouse_id, product_id)
-		DO UPDATE SET
-			total_qty_on_hand = projection.availability_read_model.total_qty_on_hand + EXCLUDED.total_qty_on_hand,
-			allocatable_qty = projection.availability_read_model.allocatable_qty + EXCLUDED.allocatable_qty,
-			last_calculated_at = NOW();
-	`
-
-	if err := p.db.WithContext(ctx).Exec(availQuery,
-		event.TenantID,
-		event.WarehouseID,
-		event.ProductID,
-		availQtyOnHandDelta,
-		availAllocatableDelta,
-	).Error; err != nil {
-		p.log.Error("failed to upsert availability read model projection", zap.Error(err), zap.String("product_id", event.ProductID.String()))
-	}
-
 	p.log.Info("inventory balance projection updated", zap.String("product_id", event.ProductID.String()))
 	return nil
 }

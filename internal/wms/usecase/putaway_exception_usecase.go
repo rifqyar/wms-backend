@@ -19,13 +19,13 @@ import (
 )
 
 type BasePutawayExceptionUseCase struct {
-	PutawayRepo     repository.PutawayRepository
-	ExceptionRepo   repository.PutawayExceptionRepository
-	TaskRepo        task_repo.TaskRepository
-	RuleEngine      PutawayRuleEngine
-	OutboxRepo      OutboxSaver
-	Uow             transaction.UnitOfWork
-	Log             *zap.Logger
+	PutawayRepo   repository.PutawayRepository
+	ExceptionRepo repository.PutawayExceptionRepository
+	TaskRepo      task_repo.TaskRepository
+	RuleEngine    PutawayRuleEngine
+	OutboxRepo    OutboxSaver
+	Uow           transaction.UnitOfWork
+	Log           *zap.Logger
 }
 
 func (uc *BasePutawayExceptionUseCase) emitOutboxEvent(ctx context.Context, tenantID, aggregateID uuid.UUID, aggregateType, eventType string, payloadData map[string]any) error {
@@ -69,7 +69,7 @@ func NewReportBinDeniedUseCase(base BasePutawayExceptionUseCase) *ReportBinDenie
 
 func (uc *ReportBinDeniedUseCase) Execute(ctx context.Context, input ReportBinDeniedInput) (*ReportBinDeniedOutput, error) {
 	var output ReportBinDeniedOutput
-	
+
 	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
 		// 1. Validate Task
 		task, err := uc.TaskRepo.FindByID(txCtx, input.TaskID)
@@ -83,14 +83,13 @@ func (uc *ReportBinDeniedUseCase) Execute(ctx context.Context, input ReportBinDe
 		if task.TaskType != task_domain.TaskTypePutaway {
 			return apperr.ErrConflict("task is not a putaway task")
 		}
-		if task.TaskStatus != task_domain.TaskStatusInProgress {
-			return apperr.ErrConflict("task must be in progress to report denial")
+		if task.TaskStatus != task_domain.TaskStatusPending &&
+			task.TaskStatus != task_domain.TaskStatusAssigned &&
+			task.TaskStatus != task_domain.TaskStatusInProgress {
+			return apperr.ErrConflict("task must be pending, assigned, or in progress to report denial")
 		}
-		if task.AssignedUserID == nil || *task.AssignedUserID != input.UserID {
+		if task.TaskStatus == task_domain.TaskStatusInProgress && (task.AssignedUserID == nil || *task.AssignedUserID != input.UserID) {
 			return apperr.ErrForbidden("task is not assigned to current user")
-		}
-		if task.TargetBinID == nil {
-			return apperr.ErrConflict("task has no target bin to deny")
 		}
 
 		// Parse Putaway Detail ID
@@ -103,28 +102,34 @@ func (uc *ReportBinDeniedUseCase) Execute(ctx context.Context, input ReportBinDe
 			return apperr.ErrInternal("failed to parse task extension data")
 		}
 
-		// 2. Record Denial
-		denial := &domain.BinDenial{
-			ID:              uuid.New(),
-			TenantID:        input.TenantID,
-			WarehouseID:     input.WarehouseID,
-			TaskID:          task.ID,
-			PutawayDetailID: ext.PutawayDetailID,
-			BinID:           *task.TargetBinID,
-			ProductID:       ext.ProductID,
-			UserID:          input.UserID,
-			ReasonCode:      input.ReasonCode,
-			Remarks:         input.Remarks,
-			CreatedAt:       time.Now().UTC(),
-		}
-		if err := uc.ExceptionRepo.Save(txCtx, denial); err != nil {
-			return err
+		if ext.PutawayDetailID == uuid.Nil || ext.ProductID == uuid.Nil || ext.Qty <= 0 {
+			return apperr.ErrConflict("putaway task payload is incomplete")
 		}
 
-		// 3. Emit BinDenied Event
-		_ = uc.emitOutboxEvent(txCtx, input.TenantID, task.ID, "PutawayTask", "BinDenied", map[string]any{
-			"task_id": task.ID, "denied_bin_id": denial.BinID, "reason": input.ReasonCode, "user_id": input.UserID,
-		})
+		if task.TargetBinID != nil {
+			// 2. Record Denial when an actual suggested bin exists.
+			denial := &domain.BinDenial{
+				ID:              uuid.New(),
+				TenantID:        input.TenantID,
+				WarehouseID:     input.WarehouseID,
+				TaskID:          task.ID,
+				PutawayDetailID: ext.PutawayDetailID,
+				BinID:           *task.TargetBinID,
+				ProductID:       ext.ProductID,
+				UserID:          input.UserID,
+				ReasonCode:      input.ReasonCode,
+				Remarks:         input.Remarks,
+				CreatedAt:       time.Now().UTC(),
+			}
+			if err := uc.ExceptionRepo.Save(txCtx, denial); err != nil {
+				return err
+			}
+
+			// 3. Emit BinDenied Event
+			_ = uc.emitOutboxEvent(txCtx, input.TenantID, task.ID, "PutawayTask", "BinDenied", map[string]any{
+				"task_id": task.ID, "denied_bin_id": denial.BinID, "reason": input.ReasonCode, "user_id": input.UserID,
+			})
+		}
 
 		// 4. Trigger Recalculation Flow
 		deniedBins, err := uc.ExceptionRepo.FindDeniedBinsByTask(txCtx, input.TenantID, task.ID)
@@ -153,7 +158,7 @@ func (uc *ReportBinDeniedUseCase) Execute(ctx context.Context, input ReportBinDe
 
 		// Note: we should also update PutawayDetail.TargetBinID, but for simplicity here we rely on the task
 		// In a production system, we'd fetch the Putaway and update its detail array in the DB.
-		
+
 		output.NewTargetBinID = &newBin.ID
 
 		// Emit AlternativeBinAssigned Event

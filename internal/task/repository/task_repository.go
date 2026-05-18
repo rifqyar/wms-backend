@@ -72,6 +72,7 @@ func (r *taskRepository) FindQueuedTasks(ctx context.Context, tenantID, warehous
 	q := r.db(ctx).WithContext(ctx).
 		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID).
 		Where("task_status IN ?", []domain.TaskStatus{domain.TaskStatusPending, domain.TaskStatusAssigned, domain.TaskStatusInProgress}).
+		Where("task_type <> ? OR jsonb_exists(extension_data, 'putaway_detail_id')", domain.TaskTypePutaway).
 		Order("dynamic_priority DESC, priority_level DESC, created_at ASC")
 
 	if taskType != nil {

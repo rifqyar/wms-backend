@@ -64,8 +64,8 @@ func (p *AvailabilityProjectionUpdater) Handle(ctx context.Context, record *int_
 		)
 		ON CONFLICT (tenant_id, warehouse_id, product_id)
 		DO UPDATE SET
-			total_qty_on_hand = availability_read_model.total_qty_on_hand + EXCLUDED.total_qty_on_hand,
-			allocatable_qty = availability_read_model.allocatable_qty + EXCLUDED.allocatable_qty,
+			total_qty_on_hand = projection.availability_read_model.total_qty_on_hand + EXCLUDED.total_qty_on_hand,
+			allocatable_qty = projection.availability_read_model.allocatable_qty + EXCLUDED.allocatable_qty,
 			last_calculated_at = NOW();
 	`
 
@@ -100,7 +100,7 @@ func (p *AvailabilityProjectionUpdater) Handle(ctx context.Context, record *int_
 			EventPayload:  payload,
 			PublishStatus: int_domain.PublishStatusPending,
 		}
-		
+
 		if err := p.db.WithContext(ctx).Create(outbox).Error; err != nil {
 			p.log.Error("failed to emit InventoryAvailable event", zap.Error(err))
 			return err

@@ -171,14 +171,24 @@ func (r *stockRepository) Upsert(ctx context.Context, b *domain.InventoryBalance
 
 func (r *stockRepository) GetSummary(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (*projection_domain.StockSummary, error) {
 	var summary projection_domain.StockSummary
-	err := r.db(ctx).WithContext(ctx).
-		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID).
-		First(&summary).Error
-
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apperr.ErrNotFound("stock summary")
+	err := r.db(ctx).WithContext(ctx).Raw(`
+		SELECT
+			? AS tenant_id,
+			? AS warehouse_id,
+			? AS product_id,
+			COALESCE(SUM(qty_on_hand), 0) AS qty_on_hand,
+			COALESCE(SUM(qty_allocated), 0) AS qty_allocated,
+			COALESCE(SUM(qty_available), 0) AS qty_available,
+			NOW() AS updated_at
+		FROM inventory.inv_inventory_balance
+		WHERE tenant_id = ?
+			AND warehouse_id = ?
+			AND product_id = ?
+	`, tenantID, warehouseID, productID, tenantID, warehouseID, productID).Scan(&summary).Error
+	if err != nil {
+		return nil, err
 	}
-	return &summary, err
+	return &summary, nil
 }
 
 // ---- Movement Repository Implementation -----------------------------------

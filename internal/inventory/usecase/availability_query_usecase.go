@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -11,7 +12,7 @@ import (
 	"github.com/rifqyar/wms-backend/internal/inventory/domain"
 )
 
-// AvailabilityQueryUseCase handles optimized reads against the CQRS availability projection.
+// AvailabilityQueryUseCase handles optimized availability reads.
 type AvailabilityQueryUseCase struct {
 	db *gorm.DB
 }
@@ -42,63 +43,65 @@ type ListAvailabilityOutput struct {
 // GetProductAvailability fetches O(1) allocatable stock for a single product.
 func (uc *AvailabilityQueryUseCase) GetProductAvailability(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (*domain.AvailabilityReadModel, error) {
 	var model domain.AvailabilityReadModel
-	err := uc.db.WithContext(ctx).
-		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ?", tenantID, warehouseID, productID).
-		First(&model).Error
+	err := uc.db.WithContext(ctx).Raw(`
+		SELECT
+			? AS tenant_id,
+			? AS warehouse_id,
+			? AS product_id,
+			COALESCE(SUM(ib.qty_on_hand), 0) AS total_qty_on_hand,
+			COALESCE(SUM(ib.qty_allocated), 0) AS total_qty_allocated,
+			COALESCE(SUM(ib.qty_available), 0) AS allocatable_qty,
+			NOW() AS last_calculated_at
+		FROM inventory.inv_inventory_balance ib
+		JOIN shared.shared_bin_locations b ON b.id = ib.bin_location_id
+		WHERE ib.tenant_id = ?
+			AND ib.warehouse_id = ?
+			AND ib.product_id = ?
+			AND ib.inventory_status = 1
+			AND b.bin_type = 2
+			AND b.is_active = TRUE
+	`, tenantID, warehouseID, productID, tenantID, warehouseID, productID).Scan(&model).Error
 
 	if err != nil {
-		if err == gorm.ErrRecordNotFound {
-			// If no projection exists, assume 0
-			return &domain.AvailabilityReadModel{
-				TenantID:          tenantID,
-				WarehouseID:       warehouseID,
-				ProductID:         productID,
-				TotalQtyOnHand:    0,
-				TotalQtyAllocated: 0,
-				AllocatableQty:    0,
-			}, nil
-		}
-		// Compatibility fallback for environments where migration 000002/000003
-		// has not been applied yet.
-		if strings.Contains(strings.ToLower(err.Error()), "availability_read_model") &&
-			strings.Contains(strings.ToLower(err.Error()), "does not exist") {
-			return &domain.AvailabilityReadModel{
-				TenantID:          tenantID,
-				WarehouseID:       warehouseID,
-				ProductID:         productID,
-				TotalQtyOnHand:    0,
-				TotalQtyAllocated: 0,
-				AllocatableQty:    0,
-			}, nil
-		}
 		return nil, err
+	}
+	if model.LastCalculatedAt.IsZero() {
+		model.LastCalculatedAt = time.Now().UTC()
 	}
 	return &model, nil
 }
 
 // ListAvailability returns paginated availability rows for the current warehouse.
 func (uc *AvailabilityQueryUseCase) ListAvailability(ctx context.Context, in ListAvailabilityInput) (*ListAvailabilityOutput, error) {
-	q := uc.db.WithContext(ctx).Model(&domain.AvailabilityReadModel{}).
-		Where("tenant_id = ? AND warehouse_id = ?", in.TenantID, in.WarehouseID)
+	baseWhere := []string{
+		"ib.tenant_id = ?",
+		"ib.warehouse_id = ?",
+		"ib.inventory_status = 1",
+		"b.bin_type = 2",
+		"b.is_active = TRUE",
+	}
+	args := []any{in.TenantID, in.WarehouseID}
 
 	if in.Search != "" {
 		like := "%" + strings.ToLower(strings.TrimSpace(in.Search)) + "%"
-		q = q.Where("LOWER(product_id::text) LIKE ?", like)
+		baseWhere = append(baseWhere, "LOWER(ib.product_id::text) LIKE ?")
+		args = append(args, like)
 	}
+	whereSQL := strings.Join(baseWhere, " AND ")
+	havingSQL := []string{}
+	havingArgs := []any{}
+
 	if in.MinAllocatable != nil {
-		q = q.Where("allocatable_qty >= ?", *in.MinAllocatable)
+		havingSQL = append(havingSQL, "COALESCE(SUM(ib.qty_available), 0) >= ?")
+		havingArgs = append(havingArgs, *in.MinAllocatable)
 	}
 	if in.MaxAllocatable != nil {
-		q = q.Where("allocatable_qty <= ?", *in.MaxAllocatable)
+		havingSQL = append(havingSQL, "COALESCE(SUM(ib.qty_available), 0) <= ?")
+		havingArgs = append(havingArgs, *in.MaxAllocatable)
 	}
-
-	var total int64
-	if err := q.Count(&total).Error; err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "availability_read_model") &&
-			strings.Contains(strings.ToLower(err.Error()), "does not exist") {
-			return &ListAvailabilityOutput{Rows: []domain.AvailabilityReadModel{}, Total: 0}, nil
-		}
-		return nil, err
+	havingClause := ""
+	if len(havingSQL) > 0 {
+		havingClause = " HAVING " + strings.Join(havingSQL, " AND ")
 	}
 
 	sortBy := "allocatable_qty"
@@ -111,19 +114,44 @@ func (uc *AvailabilityQueryUseCase) ListAvailability(ctx context.Context, in Lis
 		sortOrder = "ASC"
 	}
 
-	var models []domain.AvailabilityReadModel
-	err := q.
-		Order(fmt.Sprintf("%s %s", sortBy, sortOrder)).
-		Limit(in.Limit).
-		Offset(in.Offset).
-		Find(&models).Error
+	countQuery := fmt.Sprintf(`
+		SELECT COUNT(*) FROM (
+			SELECT ib.product_id
+			FROM inventory.inv_inventory_balance ib
+			JOIN shared.shared_bin_locations b ON b.id = ib.bin_location_id
+			WHERE %s
+			GROUP BY ib.tenant_id, ib.warehouse_id, ib.product_id
+			%s
+		) availability_rows
+	`, whereSQL, havingClause)
 
-	if err != nil &&
-		strings.Contains(strings.ToLower(err.Error()), "availability_read_model") &&
-		strings.Contains(strings.ToLower(err.Error()), "does not exist") {
-		return &ListAvailabilityOutput{Rows: []domain.AvailabilityReadModel{}, Total: 0}, nil
+	var total int64
+	if err := uc.db.WithContext(ctx).Raw(countQuery, append(args, havingArgs...)...).Scan(&total).Error; err != nil {
+		return nil, err
 	}
-	if err != nil {
+
+	var models []domain.AvailabilityReadModel
+	listQuery := fmt.Sprintf(`
+		SELECT
+			ib.tenant_id,
+			ib.warehouse_id,
+			ib.product_id,
+			COALESCE(SUM(ib.qty_on_hand), 0) AS total_qty_on_hand,
+			COALESCE(SUM(ib.qty_allocated), 0) AS total_qty_allocated,
+			COALESCE(SUM(ib.qty_available), 0) AS allocatable_qty,
+			MAX(ib.updated_at) AS last_calculated_at
+		FROM inventory.inv_inventory_balance ib
+		JOIN shared.shared_bin_locations b ON b.id = ib.bin_location_id
+		WHERE %s
+		GROUP BY ib.tenant_id, ib.warehouse_id, ib.product_id
+		%s
+		ORDER BY %s %s
+		LIMIT ? OFFSET ?
+	`, whereSQL, havingClause, sortBy, sortOrder)
+	listArgs := append(append([]any{}, args...), havingArgs...)
+	listArgs = append(listArgs, in.Limit, in.Offset)
+
+	if err := uc.db.WithContext(ctx).Raw(listQuery, listArgs...).Scan(&models).Error; err != nil {
 		return nil, err
 	}
 

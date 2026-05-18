@@ -82,7 +82,7 @@ func (e *TaskBatchingEngine) OptimizeQueue(ctx context.Context, tenantID, wareho
 			// Find best worker for this task (Proximity Routing / Interleaving)
 			var bestWorker *domain.WorkerProfile
 			var bestWorkerIdx int
-			
+
 			// Pass 1: Proximity match (worker's CurrentZoneID == task's SourceZoneID)
 			for j := range workers {
 				w := workers[j]
@@ -113,7 +113,7 @@ func (e *TaskBatchingEngine) OptimizeQueue(ctx context.Context, tenantID, wareho
 					}
 					bestWorker = w
 					bestWorkerIdx = j
-					break 
+					break
 				}
 			}
 
@@ -269,6 +269,10 @@ func (uc *CompleteTaskWithLaborUseCase) Execute(ctx context.Context, taskID uuid
 		task, err := uc.TaskRepo.FindByID(txCtx, taskID)
 		if err != nil {
 			return err
+		}
+
+		if task.TaskType == domain.TaskTypePutaway {
+			return apperr.ErrConflict("Putaway tasks must be confirmed from Putaway Execution so inventory movement is recorded")
 		}
 
 		if task.TaskStatus != domain.TaskStatusInProgress {

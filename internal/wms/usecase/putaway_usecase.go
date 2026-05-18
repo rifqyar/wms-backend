@@ -70,6 +70,20 @@ func NewGeneratePutawayUseCase(base BasePutawayUseCase) *GeneratePutawayUseCase 
 	return &GeneratePutawayUseCase{base}
 }
 
+func isPutawayExecutionTask(t *task_domain.Task) bool {
+	if t == nil || t.TaskType != task_domain.TaskTypePutaway {
+		return false
+	}
+	var ext struct {
+		PutawayDetailID uuid.UUID `json:"putaway_detail_id"`
+	}
+	return json.Unmarshal(t.ExtensionData, &ext) == nil && ext.PutawayDetailID != uuid.Nil
+}
+
+func isClosedTaskStatus(status task_domain.TaskStatus) bool {
+	return status == task_domain.TaskStatusCancelled || status == task_domain.TaskStatusFailed
+}
+
 func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePutawayInput) (*GeneratePutawayOutput, error) {
 	var out *GeneratePutawayOutput
 	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
@@ -80,6 +94,17 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 
 		if inbound.InboundStatus != domain.InboundStatusReceiving && inbound.InboundStatus != domain.InboundStatusQC && inbound.InboundStatus != domain.InboundStatusPutaway {
 			return apperr.ErrConflict("Inbound status is not valid for putaway: " + inbound.InboundStatus.String())
+		}
+
+		docType := int16(1) // Inbound
+		existingTasks, err := uc.TaskRepo.FindBySourceDocument(txCtx, input.TenantID, input.InboundHeaderID, docType)
+		if err != nil {
+			return err
+		}
+		for _, existingTask := range existingTasks {
+			if isPutawayExecutionTask(existingTask) && !isClosedTaskStatus(existingTask.TaskStatus) {
+				return apperr.ErrConflict("Putaway has already been generated for this inbound")
+			}
 		}
 
 		// Find completed receiving doc for this inbound
@@ -106,8 +131,6 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 			Details:       make([]domain.PutawayDetail, 0),
 		}
 
-		docType := int16(1) // Inbound
-
 		type aggregatedPutawayLine struct {
 			ProductID       uuid.UUID
 			InboundDetailID uuid.UUID
@@ -119,8 +142,12 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 		aggMap := make(map[uuid.UUID]*aggregatedPutawayLine)
 		for _, d := range rcv.Details {
 			key := d.InboundDetailID
+			acceptedQty := d.ReceivedQty - d.DamagedQty - d.RejectedQty
+			if acceptedQty <= 0 {
+				continue
+			}
 			if existing, ok := aggMap[key]; ok {
-				existing.TotalQty += d.ReceivedQty
+				existing.TotalQty += acceptedQty
 			} else {
 				sourceBin := uuid.Nil
 				if d.SourceBinID != nil {
@@ -132,7 +159,7 @@ func (uc *GeneratePutawayUseCase) Execute(ctx context.Context, input GeneratePut
 					SourceBinID:     sourceBin,
 					BatchNo:         d.BatchNo,
 					SerialNo:        d.SerialNo,
-					TotalQty:        d.ReceivedQty,
+					TotalQty:        acceptedQty,
 				}
 			}
 		}
@@ -256,15 +283,42 @@ func (uc *StartPutawayUseCase) Execute(ctx context.Context, input StartPutawayIn
 			return err
 		}
 
-		if task.TaskStatus != task_domain.TaskStatusPending {
-			return apperr.ErrConflict("Task is not in pending status")
+		if task.TenantID != input.TenantID || task.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("task does not belong to this warehouse")
+		}
+		if !isPutawayExecutionTask(task) {
+			return apperr.ErrConflict("Task is not a putaway execution task")
+		}
+
+		if task.TaskStatus == task_domain.TaskStatusInProgress {
+			if task.AssignedUserID != nil && *task.AssignedUserID == input.UserID {
+				return nil
+			}
+			return apperr.ErrConflict("Task is already in progress")
+		}
+		if task.TaskStatus != task_domain.TaskStatusPending && task.TaskStatus != task_domain.TaskStatusAssigned {
+			return apperr.ErrConflict("Task must be pending or assigned before putaway start")
+		}
+		if task.TaskStatus == task_domain.TaskStatusAssigned && (task.AssignedUserID == nil || *task.AssignedUserID != input.UserID) {
+			return apperr.ErrForbidden("task is assigned to another user")
 		}
 
 		// Update Task
-		task.TaskStatus = task_domain.TaskStatusInProgress
+		oldStatus := task.TaskStatus
 		task.AssignedUserID = &input.UserID
+		task.Start()
 		if err := uc.TaskRepo.Update(txCtx, task); err != nil {
 			return err
+		}
+		if oldStatus == task_domain.TaskStatusPending {
+			if err := uc.TaskRepo.SaveAssignment(txCtx, &task_domain.TaskAssignment{
+				ID:             uuid.New(),
+				TaskID:         task.ID,
+				AssignedUserID: input.UserID,
+				AssignedAt:     time.Now().UTC(),
+			}); err != nil {
+				return err
+			}
 		}
 
 		// Emit Event
@@ -304,6 +358,21 @@ func (uc *ConfirmPutawayUseCase) Execute(ctx context.Context, input ConfirmPutaw
 		if task.TaskStatus != task_domain.TaskStatusInProgress {
 			return apperr.ErrConflict("Task is not in progress")
 		}
+		if task.TenantID != input.TenantID || task.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("task does not belong to this warehouse")
+		}
+		if !isPutawayExecutionTask(task) {
+			return apperr.ErrConflict("Task is not a putaway execution task")
+		}
+		if task.AssignedUserID == nil || *task.AssignedUserID != input.UserID {
+			return apperr.ErrForbidden("task is not assigned to this user")
+		}
+		if task.SourceDocumentID == nil {
+			return apperr.ErrConflict("Putaway task has no source inbound")
+		}
+		if task.SourceBinID == nil {
+			return apperr.ErrConflict("Putaway task has no source bin")
+		}
 
 		// Parse Task Extension for Putaway Detail Info
 		var ext struct {
@@ -313,6 +382,9 @@ func (uc *ConfirmPutawayUseCase) Execute(ctx context.Context, input ConfirmPutaw
 		}
 		if err := json.Unmarshal(task.ExtensionData, &ext); err != nil {
 			return err
+		}
+		if ext.PutawayDetailID == uuid.Nil || ext.ProductID == uuid.Nil || ext.Qty <= 0 {
+			return apperr.ErrConflict("Putaway task payload is incomplete")
 		}
 
 		now := time.Now().UTC()
@@ -360,13 +432,27 @@ func (uc *ConfirmPutawayUseCase) Execute(ctx context.Context, input ConfirmPutaw
 			return err
 		}
 
-		// Update Inbound Status
-		if err := uc.InboundRepo.UpdateStatus(txCtx, input.TenantID, input.WarehouseID, *task.SourceDocumentID, domain.InboundStatusCompleted); err != nil {
+		// Update Inbound Status after all putaway execution tasks for this inbound are complete.
+		docType := int16(1)
+		sourceTasks, err := uc.TaskRepo.FindBySourceDocument(txCtx, input.TenantID, *task.SourceDocumentID, docType)
+		if err != nil {
 			return err
 		}
-		_ = uc.emitOutboxEvent(txCtx, input.TenantID, *task.SourceDocumentID, "Inbound", "InboundCompleted", map[string]any{
-			"inbound_id": *task.SourceDocumentID,
-		})
+		allPutawayDone := true
+		for _, sourceTask := range sourceTasks {
+			if isPutawayExecutionTask(sourceTask) && sourceTask.TaskStatus != task_domain.TaskStatusCompleted {
+				allPutawayDone = false
+				break
+			}
+		}
+		if allPutawayDone {
+			if err := uc.InboundRepo.UpdateStatus(txCtx, input.TenantID, input.WarehouseID, *task.SourceDocumentID, domain.InboundStatusCompleted); err != nil {
+				return err
+			}
+			_ = uc.emitOutboxEvent(txCtx, input.TenantID, *task.SourceDocumentID, "Inbound", "InboundCompleted", map[string]any{
+				"inbound_id": *task.SourceDocumentID,
+			})
+		}
 
 		// Emit Completed Event
 		return uc.emitOutboxEvent(txCtx, input.TenantID, task.ID, "Task", "PutawayCompleted", map[string]any{
@@ -389,5 +475,16 @@ func NewListPutawayTasksUseCase(base BasePutawayUseCase) *ListPutawayTasksUseCas
 
 func (uc *ListPutawayTasksUseCase) Execute(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]task_domain.Task, error) {
 	taskType := task_domain.TaskTypePutaway
-	return uc.TaskRepo.FindQueuedTasks(ctx, tenantID, warehouseID, &taskType)
+	tasks, err := uc.TaskRepo.FindQueuedTasks(ctx, tenantID, warehouseID, &taskType)
+	if err != nil {
+		return nil, err
+	}
+
+	putawayTasks := make([]task_domain.Task, 0, len(tasks))
+	for i := range tasks {
+		if isPutawayExecutionTask(&tasks[i]) {
+			putawayTasks = append(putawayTasks, tasks[i])
+		}
+	}
+	return putawayTasks, nil
 }
