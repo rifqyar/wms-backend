@@ -4,15 +4,18 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	outbox "github.com/rifqyar/wms-backend/internal/infrastructure/messaging/outbox"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	inv_domain "github.com/rifqyar/wms-backend/internal/inventory/domain"
 	"github.com/rifqyar/wms-backend/internal/inventory/repository"
+	master_domain "github.com/rifqyar/wms-backend/internal/master/domain"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
@@ -35,12 +38,17 @@ type ReserveStockOutput struct {
 }
 
 type ReserveStockUseCase struct {
-	uow         transaction.UnitOfWork
-	stockRepo   repository.StockRepository
-	resvRepo    repository.ReservationRepository
-	moveRepo    repository.MovementRepository
-	// In a real app we'd inject an OutboxRepository as well
-	log         *zap.Logger
+	uow             transaction.UnitOfWork
+	stockRepo       repository.StockRepository
+	resvRepo        repository.ReservationRepository
+	moveRepo        repository.MovementRepository
+	outboxRepo      *outbox.OutboxRepository
+	productResolver ProductResolver
+	log             *zap.Logger
+}
+
+type ProductResolver interface {
+	FindProductByID(ctx context.Context, tenantID, productID uuid.UUID) (*master_domain.Product, error)
 }
 
 func NewReserveStockUseCase(
@@ -48,14 +56,18 @@ func NewReserveStockUseCase(
 	stockRepo repository.StockRepository,
 	resvRepo repository.ReservationRepository,
 	moveRepo repository.MovementRepository,
+	outboxRepo *outbox.OutboxRepository,
+	productResolver ProductResolver,
 	log *zap.Logger,
 ) *ReserveStockUseCase {
 	return &ReserveStockUseCase{
-		uow:       uow,
-		stockRepo: stockRepo,
-		resvRepo:  resvRepo,
-		moveRepo:  moveRepo,
-		log:       log,
+		uow:             uow,
+		stockRepo:       stockRepo,
+		resvRepo:        resvRepo,
+		moveRepo:        moveRepo,
+		outboxRepo:      outboxRepo,
+		productResolver: productResolver,
+		log:             log,
 	}
 }
 
@@ -65,6 +77,7 @@ func (uc *ReserveStockUseCase) Execute(ctx context.Context, input ReserveStockIn
 		return nil, apperr.ErrValidation("quantity must be greater than zero")
 	}
 
+	uom := uc.resolveProductUOM(ctx, input.TenantID, input.ProductID)
 	var out ReserveStockOutput
 	var reservedQty float64 = 0
 
@@ -114,9 +127,14 @@ func (uc *ReserveStockUseCase) Execute(ctx context.Context, input ReserveStockIn
 				TenantID:           input.TenantID,
 				WarehouseID:        input.WarehouseID,
 				ProductID:          input.ProductID,
+				SourceBinID:        &lockedStock.BinLocationID,
 				QtyReserved:        qtyToReserve,
 				SourceDocumentType: inv_domain.SourceDocumentType(input.ReferenceType),
 				SourceDocumentID:   input.ReferenceID,
+				BatchNo:            lockedStock.BatchNo,
+				SerialNo:           lockedStock.SerialNo,
+				ExpiryDate:         lockedStock.ExpiryDate,
+				CreatedBy:          input.UserID,
 			}
 			if err := uc.resvRepo.Save(txCtx, reservation); err != nil {
 				return err
@@ -124,17 +142,23 @@ func (uc *ReserveStockUseCase) Execute(ctx context.Context, input ReserveStockIn
 
 			// 6. Create Ledger Movement
 			movement := &inv_domain.InventoryMovement{
-				ID:            uuid.New(),
-				TenantID:      input.TenantID,
-				WarehouseID:   input.WarehouseID,
-				MovementNo:    uuid.NewString(), // temporary
-				MovementType:  1, // Reserve
-				Qty:           qtyToReserve,
-				UOM:           "PCS", // placeholder
-				MovementDate:  time.Now(),
-				ReferenceType: input.ReferenceType,
-				ReferenceID:   input.ReferenceID,
-				CreatedBy:     input.UserID,
+				ID:              uuid.New(),
+				TenantID:        input.TenantID,
+				WarehouseID:     input.WarehouseID,
+				MovementNo:      "RSV-" + time.Now().UTC().Format("20060102150405") + "-" + uuid.NewString()[:8],
+				MovementType:    inv_domain.MovementTypeReservation,
+				Qty:             qtyToReserve,
+				UOM:             uom,
+				MovementDate:    time.Now(),
+				ReferenceType:   input.ReferenceType,
+				ReferenceID:     input.ReferenceID,
+				ProductID:       input.ProductID,
+				SourceBinID:     &lockedStock.BinLocationID,
+				TargetBinID:     lockedStock.BinLocationID,
+				InventoryStatus: lockedStock.InventoryStatus,
+				BatchNo:         lockedStock.BatchNo,
+				SerialNo:        lockedStock.SerialNo,
+				CreatedBy:       input.UserID,
 			}
 			if err := uc.moveRepo.Append(txCtx, movement); err != nil {
 				return err
@@ -157,9 +181,7 @@ func (uc *ReserveStockUseCase) Execute(ctx context.Context, input ReserveStockIn
 			"reference_type": input.ReferenceType,
 			"reference_id":   input.ReferenceID,
 		})
-		
-		// Typically we would call an outboxRepo.Save() here
-		// Emulating outbox insert to satisfy rules
+
 		outboxEvent := &int_domain.IntegrationOutbox{
 			ID:            uuid.New(),
 			TenantID:      input.TenantID,
@@ -168,9 +190,11 @@ func (uc *ReserveStockUseCase) Execute(ctx context.Context, input ReserveStockIn
 			EventType:     "StockReservedEvent",
 			EventPayload:  eventPayload,
 		}
-		// Hardcoded direct insert for demonstration since we don't have OutboxRepo injected
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
-			uc.log.Error("failed to create outbox event", zap.Error(err))
+		if uc.outboxRepo == nil {
+			return fmt.Errorf("inventory reservation outbox repository is not configured")
+		}
+		if err := uc.outboxRepo.Save(txCtx, outboxEvent); err != nil {
+			return fmt.Errorf("create inventory reservation outbox event: %w", err)
 		}
 
 		return nil
@@ -182,4 +206,19 @@ func (uc *ReserveStockUseCase) Execute(ctx context.Context, input ReserveStockIn
 
 	out.TotalReserved = reservedQty
 	return &out, nil
+}
+
+func (uc *ReserveStockUseCase) resolveProductUOM(ctx context.Context, tenantID, productID uuid.UUID) string {
+	const fallbackUOM = "PCS"
+	if uc.productResolver == nil {
+		return fallbackUOM
+	}
+	product, err := uc.productResolver.FindProductByID(ctx, tenantID, productID)
+	if err != nil || product.UOM == "" {
+		if err != nil && uc.log != nil {
+			uc.log.Warn("failed to resolve product UOM for reservation", zap.Error(err), zap.String("product_id", productID.String()))
+		}
+		return fallbackUOM
+	}
+	return product.UOM
 }

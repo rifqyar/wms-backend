@@ -134,6 +134,7 @@ func (h *Handler) RejectOutbound(c *gin.Context) {
 
 func (h *Handler) ListApprovals(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
+	page := pagination.FromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 
@@ -143,17 +144,27 @@ func (h *Handler) ListApprovals(c *gin.Context) {
 			outboundHeaderID = &id
 		}
 	}
+	var statusPtr *domain.OutboundApprovalStatus
+	if s := c.Query("status"); s != "" {
+		if parsed, err := strconv.Atoi(s); err == nil {
+			status := domain.OutboundApprovalStatus(parsed)
+			statusPtr = &status
+		}
+	}
 
 	out, err := h.listApprovalsUC.Execute(ctx, usecase.ListApprovalsInput{
 		TenantID:         tenantID,
 		WarehouseID:      warehouseID,
 		OutboundHeaderID: outboundHeaderID,
+		Status:           statusPtr,
+		Limit:            page.Limit,
+		Offset:           page.Offset(),
 	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "approvals retrieved", out)
+	response.Paginated(c, "approvals retrieved", out.Approvals, pagination.NewMeta(page, out.Total))
 }
 
 // ---- Exception DTOs -------------------------------------------------------

@@ -26,6 +26,7 @@ type BasePutawayUseCase struct {
 	PutawayRepo   repository.PutawayRepository
 	MovementRepo  inv_repo.MovementRepository
 	TaskRepo      task_repo.TaskRepository
+	ProductLookup ProductLookup
 	OutboxRepo    OutboxSaver
 	RuleEngine    PutawayRuleEngine
 	Uow           transaction.UnitOfWork
@@ -388,6 +389,7 @@ func (uc *ConfirmPutawayUseCase) Execute(ctx context.Context, input ConfirmPutaw
 		}
 
 		now := time.Now().UTC()
+		uom := resolveProductUOM(txCtx, uc.ProductLookup, uc.Log, input.TenantID, ext.ProductID)
 
 		// Generate Inventory Movements (CQRS Ledger instead of direct Upsert!)
 		// 1. OUT from Dock Bin
@@ -395,7 +397,7 @@ func (uc *ConfirmPutawayUseCase) Execute(ctx context.Context, input ConfirmPutaw
 			input.TenantID, input.WarehouseID, ext.ProductID, *task.SourceDocumentID,
 			fmt.Sprintf("MOV-PTW-OUT-%d", now.UnixNano()),
 			inv_domain.MovementTypeTransfer, inv_domain.ReferenceTypePutaway,
-			task.SourceBinID, uuid.Nil, inv_domain.InventoryStatusAvailable, "", "", -ext.Qty, "PCS", now, &input.UserID,
+			task.SourceBinID, uuid.Nil, inv_domain.InventoryStatusAvailable, "", "", -ext.Qty, uom, now, &input.UserID,
 		)
 		if err := uc.MovementRepo.Append(txCtx, movOut); err != nil {
 			return err
@@ -410,7 +412,7 @@ func (uc *ConfirmPutawayUseCase) Execute(ctx context.Context, input ConfirmPutaw
 			input.TenantID, input.WarehouseID, ext.ProductID, *task.SourceDocumentID,
 			fmt.Sprintf("MOV-PTW-IN-%d", now.UnixNano()),
 			inv_domain.MovementTypeTransfer, inv_domain.ReferenceTypePutaway,
-			nil, input.TargetBinID, inv_domain.InventoryStatusAvailable, "", "", ext.Qty, "PCS", now, &input.UserID,
+			nil, input.TargetBinID, inv_domain.InventoryStatusAvailable, "", "", ext.Qty, uom, now, &input.UserID,
 		)
 		if err := uc.MovementRepo.Append(txCtx, movIn); err != nil {
 			return err

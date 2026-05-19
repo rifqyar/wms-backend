@@ -19,6 +19,7 @@ type OutboundRepository interface {
 	ListHeaders(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.OutboundStatus) ([]*domain.OutboundHeader, int64, error)
 	UpdateHeader(ctx context.Context, header *domain.OutboundHeader) error
 	UpdateDetail(ctx context.Context, detail *domain.OutboundDetail) error
+	MarkSalesOrderShippedInvoicePending(ctx context.Context, tenantID, salesOrderID uuid.UUID) error
 }
 
 type outboundRepository struct {
@@ -26,6 +27,9 @@ type outboundRepository struct {
 }
 
 const cancelledSalesOrderStatus = 10
+const shippedSalesOrderStatus = 7
+const invoiceStatusPending = 1
+const paymentStatusPending = 1
 
 func NewOutboundRepository(db *gorm.DB) OutboundRepository {
 	return &outboundRepository{defaultDB: db}
@@ -128,4 +132,15 @@ func (r *outboundRepository) UpdateHeader(ctx context.Context, header *domain.Ou
 
 func (r *outboundRepository) UpdateDetail(ctx context.Context, detail *domain.OutboundDetail) error {
 	return r.db(ctx).WithContext(ctx).Save(detail).Error
+}
+
+func (r *outboundRepository) MarkSalesOrderShippedInvoicePending(ctx context.Context, tenantID, salesOrderID uuid.UUID) error {
+	return r.db(ctx).WithContext(ctx).
+		Table("oms.oms_sales_orders").
+		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
+		Updates(map[string]any{
+			"order_status":   shippedSalesOrderStatus,
+			"invoice_status": invoiceStatusPending,
+			"payment_status": paymentStatusPending,
+		}).Error
 }

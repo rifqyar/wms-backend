@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,10 +32,29 @@ type BaseReceivingUseCase struct {
 	FormRepo      forms_repo.FormRepository
 	MovementRepo  inv_repo.MovementRepository
 	OrderRepo     oms_repo.OrderRepository
+	ProductLookup oms_repo.MasterLookupRepository
 	DockAptRepo   repository.DockAppointmentRepository
 	OutboxRepo    OutboxSaver
 	Uow           transaction.UnitOfWork
 	Log           *zap.Logger
+}
+
+func (uc *BaseReceivingUseCase) resolveProductUOM(ctx context.Context, tenantID, productID uuid.UUID) string {
+	const fallbackUOM = "PCS"
+	if uc.ProductLookup == nil {
+		return fallbackUOM
+	}
+	product, err := uc.ProductLookup.FindProductByID(ctx, tenantID, productID)
+	if err != nil {
+		if uc.Log != nil {
+			uc.Log.Warn("failed to resolve product UOM for receiving movement", zap.Error(err), zap.String("product_id", productID.String()))
+		}
+		return fallbackUOM
+	}
+	if strings.TrimSpace(product.UOM) == "" {
+		return fallbackUOM
+	}
+	return product.UOM
 }
 
 type OutboxSaver interface {
@@ -326,6 +346,7 @@ func (uc *ConfirmReceivingUseCase) Execute(ctx context.Context, input ConfirmRec
 			acceptedQty := d.ReceivedQty - d.DamagedQty - d.RejectedQty
 			if acceptedQty > 0 {
 				movNo := fmt.Sprintf("MOV-RCV-%d-%d", now.Unix(), i)
+				uom := uc.resolveProductUOM(ctx, input.TenantID, d.ProductID)
 				mov := inv_domain.NewInventoryMovement(
 					input.TenantID,
 					input.WarehouseID,
@@ -340,7 +361,7 @@ func (uc *ConfirmReceivingUseCase) Execute(ctx context.Context, input ConfirmRec
 					d.BatchNo,
 					d.SerialNo,
 					acceptedQty,
-					"PCS", // TODO: Fetch from product
+					uom,
 					now,
 					nil, // CreatedBy
 				)
@@ -359,6 +380,7 @@ func (uc *ConfirmReceivingUseCase) Execute(ctx context.Context, input ConfirmRec
 					"batch_no":         d.BatchNo,
 					"serial_no":        d.SerialNo,
 					"qty":              acceptedQty,
+					"uom":              uom,
 				})
 				outbox := &int_domain.IntegrationOutbox{
 					ID:            uuid.New(),

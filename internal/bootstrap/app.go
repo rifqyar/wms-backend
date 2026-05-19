@@ -152,6 +152,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	warehouseRepo := masterRepo.NewWarehouseRepository(dbManager.Core())
 	referenceRepo := masterRepo.NewReferenceRepository(dbManager.Core())
+	omsLookupRepo := omsRepo.NewMasterLookupRepository(dbManager.Core())
 	getWarehousesUC := masterUC.NewGetWarehousesUseCase(warehouseRepo, log)
 	referenceUC := masterUC.NewReferenceUseCase(referenceRepo, log)
 	masterHandler := masterHTTP.NewHandler(getWarehousesUC, referenceUC)
@@ -163,7 +164,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	movementRepo := invRepo.NewMovementRepository(dbManager.Core())
 
 	getBalanceUC := invUC.NewGetBalanceUseCase(stockRepo)
-	reserveStockUC := invUC.NewReserveStockUseCase(coreTxManager, stockRepo, reservationRepo, movementRepo, log)
+	reserveStockUC := invUC.NewReserveStockUseCase(coreTxManager, stockRepo, reservationRepo, movementRepo, outboxRepo, omsLookupRepo, log)
 	availabilityQueryUC := invUC.NewAvailabilityQueryUseCase(dbManager.Core())
 	compensateUC := invUC.NewCompensateMovementUseCase(coreTxManager, stockRepo, movementRepo, log)
 	listMovementsUC := invUC.NewListMovementsUseCase(movementRepo)
@@ -194,7 +195,6 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// ---- OMS Module ----------------------------------------------------
 
 	orderRepo := omsRepo.NewOrderRepository(dbManager.Core())
-	omsLookupRepo := omsRepo.NewMasterLookupRepository(dbManager.Core())
 	demandRepo := omsRepo.NewDemandRepository(dbManager.Core())
 	getOrdersUC := omsUC.NewGetOrdersUseCase(orderRepo)
 	getOrderByIDUC := omsUC.NewGetOrderByIDUseCase(orderRepo)
@@ -262,6 +262,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		FormRepo:      formRepo,
 		MovementRepo:  movementRepo,
 		OrderRepo:     orderRepo,
+		ProductLookup: omsLookupRepo,
 		DockAptRepo:   dockAptRepo,
 		OutboxRepo:    outboxRepo,
 		Uow:           coreTxManager,
@@ -293,6 +294,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		PutawayRepo:   putawayRepo,
 		MovementRepo:  movementRepo,
 		TaskRepo:      taskRepo,
+		ProductLookup: omsLookupRepo,
 		OutboxRepo:    outboxRepo,
 		RuleEngine:    ruleEngine,
 		Uow:           coreTxManager,

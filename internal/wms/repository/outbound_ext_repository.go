@@ -79,6 +79,7 @@ type OutboundApprovalRepository interface {
 	Save(ctx context.Context, approval *domain.OutboundApproval) error
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.OutboundApproval, error)
 	FindByOutboundHeaderID(ctx context.Context, tenantID, outboundHeaderID uuid.UUID) ([]*domain.OutboundApproval, error)
+	List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.OutboundApprovalStatus) ([]*domain.OutboundApproval, int64, error)
 	Update(ctx context.Context, approval *domain.OutboundApproval) error
 }
 
@@ -114,6 +115,29 @@ func (r *outboundApprovalRepository) FindByOutboundHeaderID(ctx context.Context,
 		Order("created_at DESC").
 		Find(&approvals).Error
 	return approvals, err
+}
+
+func (r *outboundApprovalRepository) List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.OutboundApprovalStatus) ([]*domain.OutboundApproval, int64, error) {
+	var (
+		approvals []*domain.OutboundApproval
+		total     int64
+	)
+	q := r.db(ctx).WithContext(ctx).
+		Model(&domain.OutboundApproval{}).
+		Joins("JOIN wms.wms_outbound_headers oh ON oh.id = wms.wms_outbound_approvals.outbound_header_id").
+		Where("wms.wms_outbound_approvals.tenant_id = ? AND oh.warehouse_id = ?", tenantID, warehouseID)
+	if status != nil {
+		q = q.Where("wms.wms_outbound_approvals.approval_status = ?", *status)
+	}
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	err := q.
+		Order("wms.wms_outbound_approvals.requested_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&approvals).Error
+	return approvals, total, err
 }
 
 func (r *outboundApprovalRepository) Update(ctx context.Context, approval *domain.OutboundApproval) error {

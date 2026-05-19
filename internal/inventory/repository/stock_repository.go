@@ -97,7 +97,10 @@ func (r *stockRepository) FindAvailableByProduct(
 		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 		Where("ib.tenant_id = ? AND ib.warehouse_id = ? AND ib.product_id = ? AND ib.inventory_status = ? AND ib.qty_available > 0",
 			tenantID, warehouseID, productID, domain.InventoryStatusAvailable)
-	q = q.Order("CASE WHEN ib.bin_location_id = '" + outboundStagingBinID.String() + "' OR EXISTS (SELECT 1 FROM shared.shared_bin_locations bl WHERE bl.id = ib.bin_location_id AND bl.tenant_id = ib.tenant_id AND bl.warehouse_id = ib.warehouse_id AND (bl.bin_type = 3 OR UPPER(COALESCE(bl.bin_code, '')) LIKE 'STG%')) THEN 0 ELSE 1 END ASC")
+	q = q.Order(clause.Expr{
+		SQL:  "CASE WHEN ib.bin_location_id = ? OR EXISTS (SELECT 1 FROM shared.shared_bin_locations bl WHERE bl.id = ib.bin_location_id AND bl.tenant_id = ib.tenant_id AND bl.warehouse_id = ib.warehouse_id AND (bl.bin_type = 3 OR UPPER(COALESCE(bl.bin_code, '')) LIKE 'STG%')) THEN 0 ELSE 1 END ASC",
+		Vars: []interface{}{outboundStagingBinID},
+	})
 
 	switch strategy {
 	case domain.StrategyFEFO:
@@ -122,7 +125,10 @@ func (r *stockRepository) FindAvailableByProductAndWarehouse(ctx context.Context
 		Select("ib.*").
 		Where("ib.tenant_id = ? AND ib.warehouse_id = ? AND ib.product_id = ? AND ib.inventory_status = ? AND ib.qty_available > 0",
 			tenantID, warehouseID, productID, domain.InventoryStatusAvailable).
-		Order("CASE WHEN ib.bin_location_id = '" + outboundStagingBinID.String() + "' OR EXISTS (SELECT 1 FROM shared.shared_bin_locations bl WHERE bl.id = ib.bin_location_id AND bl.tenant_id = ib.tenant_id AND bl.warehouse_id = ib.warehouse_id AND (bl.bin_type = 3 OR UPPER(COALESCE(bl.bin_code, '')) LIKE 'STG%')) THEN 0 ELSE 1 END ASC").
+		Order(clause.Expr{
+			SQL:  "CASE WHEN ib.bin_location_id = ? OR EXISTS (SELECT 1 FROM shared.shared_bin_locations bl WHERE bl.id = ib.bin_location_id AND bl.tenant_id = ib.tenant_id AND bl.warehouse_id = ib.warehouse_id AND (bl.bin_type = 3 OR UPPER(COALESCE(bl.bin_code, '')) LIKE 'STG%')) THEN 0 ELSE 1 END ASC",
+			Vars: []interface{}{outboundStagingBinID},
+		}).
 		Order("ib.updated_at ASC").
 		Find(&balances).Error
 	if err != nil {

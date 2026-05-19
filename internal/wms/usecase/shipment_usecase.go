@@ -237,6 +237,11 @@ func (uc *DispatchShipmentUseCase) Execute(ctx context.Context, input DispatchSh
 			if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
 				uc.Log.Warn("failed to update outbound status on dispatch", zap.Error(err))
 			}
+			if header.SalesOrderID != nil {
+				if err := uc.OutboundRepo.MarkSalesOrderShippedInvoicePending(txCtx, input.TenantID, *header.SalesOrderID); err != nil {
+					return fmt.Errorf("mark sales order shipped and invoice pending: %w", err)
+				}
+			}
 		}
 
 		if shipment.LoadPlanID != nil {

@@ -296,6 +296,7 @@ type ListApprovalsInput struct {
 	TenantID         uuid.UUID
 	WarehouseID      uuid.UUID
 	OutboundHeaderID *uuid.UUID
+	Status           *domain.OutboundApprovalStatus
 	Limit            int
 	Offset           int
 }
@@ -325,7 +326,11 @@ func (uc *ListApprovalsUseCase) Execute(ctx context.Context, input ListApprovals
 		return &ListApprovalsOutput{Approvals: approvals, Total: int64(len(approvals))}, nil
 	}
 
-	return &ListApprovalsOutput{Approvals: approvals, Total: 0}, nil
+	approvals, total, err := uc.ApprovalRepo.List(ctx, input.TenantID, input.WarehouseID, input.Limit, input.Offset, input.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &ListApprovalsOutput{Approvals: approvals, Total: total}, nil
 }
 
 // ---- Record Exception -----------------------------------------------------
