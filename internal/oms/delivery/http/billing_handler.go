@@ -16,7 +16,7 @@ import (
 )
 
 type GenerateARInvoiceRequest struct {
-	OrderNo      string `json:"order_no" validate:"required_without=SalesOrderID"`
+	OrderNo      string `json:"order_no" validate:"required_without_all=SalesOrderID ShipmentID"`
 	SalesOrderID string `json:"sales_order_id" validate:"omitempty,uuid"`
 	ShipmentID   string `json:"shipment_id" validate:"omitempty,uuid"`
 }

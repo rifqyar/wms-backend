@@ -20,7 +20,9 @@ type BillingRepository interface {
 	NextDocumentNumber(ctx context.Context, tenantID uuid.UUID, documentType, prefix string, now time.Time) (string, error)
 
 	FindSalesOrderForInvoice(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.SalesOrder, error)
+	FindSalesOrderForShipment(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) (*domain.SalesOrder, error)
 	FindShipmentForInvoice(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) (*wmsDomain.WmsShipment, error)
+	FindShipmentInvoiceLineSources(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) ([]ShipmentInvoiceLineSource, error)
 	FindExistingARInvoiceByIdempotency(ctx context.Context, tenantID uuid.UUID, key string) (*domain.ARInvoice, error)
 	SaveARInvoice(ctx context.Context, invoice *domain.ARInvoice) error
 	ListARInvoices(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.ARInvoiceStatus) ([]*domain.ARInvoice, int64, error)
@@ -50,6 +52,13 @@ type BillingRepository interface {
 
 type billingRepository struct {
 	defaultDB *gorm.DB
+}
+
+type ShipmentInvoiceLineSource struct {
+	ShipmentDetailID   uuid.UUID
+	OutboundDetailID   uuid.UUID
+	SalesOrderDetailID uuid.UUID
+	ShippedQty         float64
 }
 
 func NewBillingRepository(db *gorm.DB) BillingRepository {
@@ -106,6 +115,20 @@ func (r *billingRepository) FindSalesOrderForInvoice(ctx context.Context, tenant
 	return &order, err
 }
 
+func (r *billingRepository) FindSalesOrderForShipment(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) (*domain.SalesOrder, error) {
+	var order domain.SalesOrder
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Joins("JOIN wms.wms_outbound_headers oh ON oh.sales_order_id = oms.oms_sales_orders.id AND oh.tenant_id = oms.oms_sales_orders.tenant_id").
+		Joins("JOIN wms.wms_shipments sh ON sh.outbound_header_id = oh.id AND sh.tenant_id = oh.tenant_id").
+		Where("oms.oms_sales_orders.tenant_id = ? AND sh.id = ?", tenantID, shipmentID).
+		First(&order).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("sales order")
+	}
+	return &order, err
+}
+
 func (r *billingRepository) FindShipmentForInvoice(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) (*wmsDomain.WmsShipment, error) {
 	var shipment wmsDomain.WmsShipment
 	err := r.db(ctx).WithContext(ctx).
@@ -116,6 +139,23 @@ func (r *billingRepository) FindShipmentForInvoice(ctx context.Context, tenantID
 		return nil, apperr.ErrNotFound("shipment")
 	}
 	return &shipment, err
+}
+
+func (r *billingRepository) FindShipmentInvoiceLineSources(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) ([]ShipmentInvoiceLineSource, error) {
+	var rows []ShipmentInvoiceLineSource
+	err := r.db(ctx).WithContext(ctx).
+		Table("wms.wms_shipment_details sd").
+		Select(`
+			sd.id AS shipment_detail_id,
+			sd.outbound_detail_id AS outbound_detail_id,
+			od.sales_order_detail_id AS sales_order_detail_id,
+			sd.shipped_qty AS shipped_qty
+		`).
+		Joins("JOIN wms.wms_shipments sh ON sh.id = sd.shipment_id AND sh.tenant_id = sd.tenant_id").
+		Joins("JOIN wms.wms_outbound_details od ON od.id = sd.outbound_detail_id AND od.tenant_id = sd.tenant_id").
+		Where("sd.tenant_id = ? AND sd.shipment_id = ? AND od.sales_order_detail_id IS NOT NULL", tenantID, shipmentID).
+		Find(&rows).Error
+	return rows, err
 }
 
 func (r *billingRepository) FindExistingARInvoiceByIdempotency(ctx context.Context, tenantID uuid.UUID, key string) (*domain.ARInvoice, error) {

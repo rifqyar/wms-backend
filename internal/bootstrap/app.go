@@ -655,6 +655,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// EWM Optimization Hook (Batch 15.3)
 	optWorker := taskWorker.NewOptimizationWorker(taskBatchingEngine, taskRepo, log)
 	outboxWorker.RegisterHandler("TaskCompleted", optWorker.HandleTaskCompleted)
+	outboxWorker.RegisterHandler("ShipmentDispatched", billingUC.HandleShipmentDispatched)
 	outboxWorker.RegisterHandler(omsUC.EventPurchaseOrderCreated, intercompanyConsumer.Handle)
 	outboxWorker.RegisterHandler(omsUC.EventPurchaseOrderCreatedLegacy, intercompanyConsumer.Handle)
 

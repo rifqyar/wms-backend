@@ -1033,6 +1033,7 @@ func (uc *GetPurchaseOrderByIDUseCase) Execute(ctx context.Context, tenantID, or
 type CreatePurchaseOrderLineInput struct {
 	ProductID uuid.UUID
 	Quantity  float64
+	UnitPrice float64
 }
 
 type CreatePurchaseOrderInput struct {
@@ -1089,6 +1090,7 @@ func (uc *CreatePurchaseOrderUseCase) Execute(ctx context.Context, input CreateP
 			LineNo:          i + 1,
 			ProductID:       l.ProductID,
 			OrderedQty:      l.Quantity,
+			UnitPrice:       l.UnitPrice,
 			LineStatus:      domain.LineStatusPending,
 		})
 	}

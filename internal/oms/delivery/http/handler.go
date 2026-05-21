@@ -91,6 +91,7 @@ type PurchaseOrderDetailResponse struct {
 	ProductID       uuid.UUID `json:"product_id"`
 	OrderedQty      float64   `json:"ordered_qty"`
 	ReceivedQty     float64   `json:"received_qty"`
+	UnitPrice       float64   `json:"unit_price"`
 	LineStatus      int16     `json:"line_status"`
 }
 
@@ -272,6 +273,7 @@ func toPurchaseOrderResponse(order *domain.PurchaseOrder) PurchaseOrderResponse 
 			ProductID:       line.ProductID,
 			OrderedQty:      line.OrderedQty,
 			ReceivedQty:     line.ReceivedQty,
+			UnitPrice:       line.UnitPrice,
 			LineStatus:      int16(line.LineStatus),
 		})
 	}
@@ -851,6 +853,7 @@ func (h *Handler) AllocateOrder(c *gin.Context) {
 type CreatePurchaseOrderLineRequest struct {
 	ProductID string  `json:"product_id" validate:"required,uuid"`
 	Quantity  float64 `json:"quantity"   validate:"required,positive_qty"`
+	UnitPrice float64 `json:"unit_price" validate:"omitempty,min=0"`
 }
 
 type CreatePurchaseOrderRequest struct {
@@ -929,6 +932,7 @@ func (h *Handler) CreatePurchaseOrder(c *gin.Context) {
 		lines[i] = usecase.CreatePurchaseOrderLineInput{
 			ProductID: productID,
 			Quantity:  l.Quantity,
+			UnitPrice: l.UnitPrice,
 		}
 	}
 

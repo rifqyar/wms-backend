@@ -56,6 +56,7 @@ type PurchaseOrderDetail struct {
 	ProductID       uuid.UUID  `gorm:"type:uuid;not null"`
 	OrderedQty      float64    `gorm:"type:numeric(18,4);not null"`
 	ReceivedQty     float64    `gorm:"type:numeric(18,4);default:0"`
+	UnitPrice       float64    `gorm:"type:numeric(18,4);default:0"`
 	LineStatus      LineStatus `gorm:"type:smallint;default:0"`
 	ExtensionData   []byte     `gorm:"type:jsonb"`
 }

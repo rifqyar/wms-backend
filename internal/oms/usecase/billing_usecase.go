@@ -108,7 +108,13 @@ type CalculationResult struct {
 func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateARInvoiceInput) (*domain.ARInvoice, error) {
 	var invoice *domain.ARInvoice
 	err := uc.uow.Do(ctx, func(txCtx context.Context) error {
-		order, err := uc.repo.FindSalesOrderForInvoice(txCtx, input.TenantID, input.OrderRef)
+		var order *domain.SalesOrder
+		var err error
+		if strings.TrimSpace(input.OrderRef) == "" && input.ShipmentID != nil {
+			order, err = uc.repo.FindSalesOrderForShipment(txCtx, input.TenantID, *input.ShipmentID)
+		} else {
+			order, err = uc.repo.FindSalesOrderForInvoice(txCtx, input.TenantID, input.OrderRef)
+		}
 		if err != nil {
 			return err
 		}
@@ -121,10 +127,27 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 
 		idempotencyKey := fmt.Sprintf("AR:%s", order.ID)
 		var shipmentNo string
+		shipmentSources := map[uuid.UUID]repository.ShipmentInvoiceLineSource{}
 		if input.ShipmentID != nil {
 			shipment, err := uc.repo.FindShipmentForInvoice(txCtx, input.TenantID, *input.ShipmentID)
 			if err != nil {
 				return err
+			}
+			if shipment.OutboundHeaderID != uuid.Nil {
+				sourceOrder, err := uc.repo.FindSalesOrderForShipment(txCtx, input.TenantID, shipment.ID)
+				if err != nil {
+					return err
+				}
+				if sourceOrder.ID != order.ID {
+					return apperr.ErrBadRequest("shipment does not belong to the selected sales order")
+				}
+			}
+			sources, err := uc.repo.FindShipmentInvoiceLineSources(txCtx, input.TenantID, shipment.ID)
+			if err != nil {
+				return err
+			}
+			for _, source := range sources {
+				shipmentSources[source.SalesOrderDetailID] = source
 			}
 			shipmentNo = shipment.ShipmentNo
 			idempotencyKey = fmt.Sprintf("AR:%s:%s", order.ID, shipment.ID)
@@ -139,8 +162,17 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 		lines := make([]domain.ARInvoiceLine, 0, len(order.Details))
 		var subtotal, discount, tax, total float64
 		for _, detail := range order.Details {
+			var shipmentDetailID *uuid.UUID
 			qty := detail.ShippedQty
-			if qty <= 0 && order.OrderStatus == domain.OrderStatusCompleted {
+			if input.ShipmentID != nil {
+				source, ok := shipmentSources[detail.ID]
+				if !ok || source.ShippedQty <= 0 {
+					continue
+				}
+				qty = source.ShippedQty
+				id := source.ShipmentDetailID
+				shipmentDetailID = &id
+			} else if qty <= 0 && order.OrderStatus == domain.OrderStatusCompleted {
 				qty = detail.OrderedQty
 			}
 			if qty <= 0 {
@@ -159,7 +191,7 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 				"tax_amount":      lineTax,
 			})
 			lines = append(lines, domain.ARInvoiceLine{
-				ID: uuid.New(), TenantID: input.TenantID, SalesOrderDetailID: detail.ID,
+				ID: uuid.New(), TenantID: input.TenantID, SalesOrderDetailID: detail.ID, ShipmentDetailID: shipmentDetailID,
 				LineNo: detail.LineNo, ProductID: detail.ProductID, ShippedQty: qty, InvoicedQty: qty,
 				UnitPrice: detail.UnitPrice, DiscountAmount: lineDiscount, TaxAmount: lineTax,
 				LineTotal: lineTotal, CalculationBreakdown: breakdown,
@@ -201,6 +233,32 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 		return nil
 	})
 	return invoice, err
+}
+
+func (uc *BillingUseCase) HandleShipmentDispatched(ctx context.Context, record *intdomain.IntegrationOutbox) error {
+	shipmentID := record.AggregateID
+	if shipmentID == uuid.Nil {
+		var payload struct {
+			ShipmentID string `json:"shipment_id"`
+		}
+		if err := json.Unmarshal(record.EventPayload, &payload); err != nil {
+			return err
+		}
+		parsed, err := uuid.Parse(payload.ShipmentID)
+		if err != nil {
+			return err
+		}
+		shipmentID = parsed
+	}
+	_, err := uc.GenerateARInvoice(ctx, GenerateARInvoiceInput{
+		TenantID:   record.TenantID,
+		ShipmentID: &shipmentID,
+	})
+	if err != nil && isNotFound(err) {
+		uc.log.Warn("shipment dispatched event did not resolve to a sales order", zap.String("shipment_id", shipmentID.String()), zap.Error(err))
+		return nil
+	}
+	return err
 }
 
 func (uc *BillingUseCase) ListARInvoices(ctx context.Context, input ListARInvoicesInput) (*ListARInvoicesOutput, error) {
@@ -287,7 +345,10 @@ func (uc *BillingUseCase) CreateVendorBill(ctx context.Context, input CreateVend
 			}
 			inboundNo = inbound.InboundNo
 		}
-		lines, subtotal, discount, tax, total := buildVendorBillLines(input.TenantID, po, input.Lines)
+		lines, subtotal, discount, tax, total, err := buildVendorBillLines(input.TenantID, po, input.Lines)
+		if err != nil {
+			return err
+		}
 		if len(lines) == 0 {
 			return apperr.ErrBadRequest("at least one bill line is required")
 		}
@@ -517,7 +578,7 @@ func (uc *BillingUseCase) saveInvoiceEvent(ctx context.Context, tenantID uuid.UU
 	}).Error
 }
 
-func buildVendorBillLines(tenantID uuid.UUID, po *domain.PurchaseOrder, input []CreateVendorBillLineInput) ([]domain.VendorBillLine, float64, float64, float64, float64) {
+func buildVendorBillLines(tenantID uuid.UUID, po *domain.PurchaseOrder, input []CreateVendorBillLineInput) ([]domain.VendorBillLine, float64, float64, float64, float64, error) {
 	poByLine := map[int]domain.PurchaseOrderDetail{}
 	for _, line := range po.Details {
 		poByLine[line.LineNo] = line
@@ -525,7 +586,10 @@ func buildVendorBillLines(tenantID uuid.UUID, po *domain.PurchaseOrder, input []
 	lines := make([]domain.VendorBillLine, 0, len(input))
 	var subtotal, discount, tax, total float64
 	for i, req := range input {
-		poLine := poByLine[req.POLineNo]
+		poLine, ok := poByLine[req.POLineNo]
+		if !ok {
+			return nil, 0, 0, 0, 0, apperr.ErrBadRequest(fmt.Sprintf("po_line_no %d does not exist on purchase order", req.POLineNo))
+		}
 		base := req.InvoiceQty * req.InvoiceUnitPrice
 		lineTotal := base - req.DiscountAmount + req.TaxAmount
 		breakdown, _ := json.Marshal(map[string]any{"source": "supplier_invoice_entry", "po_line_no": req.POLineNo, "base_amount": base})
@@ -537,7 +601,7 @@ func buildVendorBillLines(tenantID uuid.UUID, po *domain.PurchaseOrder, input []
 		lines = append(lines, domain.VendorBillLine{
 			ID: uuid.New(), TenantID: tenantID, PurchaseOrderDetailID: poDetailID, LineNo: i + 1,
 			ProductID: poLine.ProductID, ProductCode: req.ProductCode, POQty: poLine.OrderedQty, ReceivedQty: poLine.ReceivedQty,
-			InvoiceQty: req.InvoiceQty, POUnitPrice: 0, InvoiceUnitPrice: req.InvoiceUnitPrice,
+			InvoiceQty: req.InvoiceQty, POUnitPrice: poLine.UnitPrice, InvoiceUnitPrice: req.InvoiceUnitPrice,
 			DiscountAmount: req.DiscountAmount, TaxAmount: req.TaxAmount, LineTotal: lineTotal, CalculationBreakdown: breakdown,
 		})
 		subtotal += base
@@ -545,7 +609,7 @@ func buildVendorBillLines(tenantID uuid.UUID, po *domain.PurchaseOrder, input []
 		tax += req.TaxAmount
 		total += lineTotal
 	}
-	return lines, subtotal, discount, tax, total
+	return lines, subtotal, discount, tax, total, nil
 }
 
 func matchLine(line domain.VendorBillLine, qtyTolerance, priceTolerancePct float64) (domain.MatchingResultCode, string) {
