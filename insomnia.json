@@ -25,6 +25,9 @@
         "jwt_token": "",
         "frozen_tenant_id": "11111111-1111-1111-1111-111111111111",
         "frozen_admin_email": "admin.tenant@FROZEN.wms.local",
+        "frozen_finance_admin_email": "finance.admin@FROZEN.wms.local",
+        "frozen_ar_staff_email": "ar.staff@FROZEN.wms.local",
+        "frozen_ap_staff_email": "ap.staff@FROZEN.wms.local",
         "seed_password": "Password123!",
         "demo_sales_order_no": "SO-DEMO-FROZEN-ALLOC",
         "demo_hold_order_no": "SO-DEMO-FROZEN-HOLD",
@@ -36,6 +39,9 @@
           "jwt_token",
           "frozen_tenant_id",
           "frozen_admin_email",
+          "frozen_finance_admin_email",
+          "frozen_ar_staff_email",
+          "frozen_ap_staff_email",
           "seed_password",
           "demo_sales_order_no",
           "demo_hold_order_no",
@@ -112,6 +118,99 @@
       ],
       "authentication": {},
       "metaSortKey": -1690000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_login_frozen_finance_admin",
+      "parentId": "fld_iam",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/iam/login",
+      "name": "Login (Frozen Finance Admin)",
+      "description": "Login as the seeded Frozen Finance Admin with full OMS commercial billing access",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n\t\"email\": \"{{ _.frozen_finance_admin_email }}\",\n\t\"password\": \"{{ _.seed_password }}\",\n\t\"tenant_id\": \"{{ _.frozen_tenant_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": -1689000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_login_frozen_ar_staff",
+      "parentId": "fld_iam",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/iam/login",
+      "name": "Login (Frozen AR Staff)",
+      "description": "Login as the seeded Frozen AR Staff for AR invoice generation, approval, cancellation, and payment testing",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n\t\"email\": \"{{ _.frozen_ar_staff_email }}\",\n\t\"password\": \"{{ _.seed_password }}\",\n\t\"tenant_id\": \"{{ _.frozen_tenant_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": -1688000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_login_frozen_ap_staff",
+      "parentId": "fld_iam",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/iam/login",
+      "name": "Login (Frozen AP Staff)",
+      "description": "Login as the seeded Frozen AP Staff for vendor bill entry, 3-way matching, approval, rejection, and payment testing",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n\t\"email\": \"{{ _.frozen_ap_staff_email }}\",\n\t\"password\": \"{{ _.seed_password }}\",\n\t\"tenant_id\": \"{{ _.frozen_tenant_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": -1687000000000,
       "isPrivate": false,
       "settingStoreCookies": true,
       "settingSendCookies": true,

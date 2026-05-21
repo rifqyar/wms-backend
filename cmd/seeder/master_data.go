@@ -1206,6 +1206,9 @@ func seedUsers(db *gorm.DB, data *seededData) error {
 			{fmt.Sprintf("%s_admin_wh", tenantCode), fmt.Sprintf("admin.wh@%s.wms.local", tenantCode), userNames(tenantCode)[2], "ADMIN_WAREHOUSE", firstWarehouseCode(data, tenantCode), 3},
 			{fmt.Sprintf("%s_spv_wh", tenantCode), fmt.Sprintf("spv.wh@%s.wms.local", tenantCode), userNames(tenantCode)[3], "MANAGER_WAREHOUSE", firstWarehouseCode(data, tenantCode), 2},
 			{fmt.Sprintf("%s_operator_wh", tenantCode), fmt.Sprintf("operator.wh@%s.wms.local", tenantCode), userNames(tenantCode)[4], "OPERATIONAL_WAREHOUSE", firstWarehouseCode(data, tenantCode), 1},
+			{fmt.Sprintf("%s_finance_admin", tenantCode), fmt.Sprintf("finance.admin@%s.wms.local", tenantCode), billingUserNames(tenantCode)[0], "FINANCE_ADMIN", "", 0},
+			{fmt.Sprintf("%s_ar_staff", tenantCode), fmt.Sprintf("ar.staff@%s.wms.local", tenantCode), billingUserNames(tenantCode)[1], "AR_STAFF", "", 0},
+			{fmt.Sprintf("%s_ap_staff", tenantCode), fmt.Sprintf("ap.staff@%s.wms.local", tenantCode), billingUserNames(tenantCode)[2], "AP_STAFF", "", 0},
 		}
 
 		for _, row := range roleUsers {
@@ -1242,6 +1245,21 @@ func userNames(tenantCode string) []string {
 		return v
 	}
 	return []string{"Admin Tenant", "Manager Tenant", "Admin Gudang", "SPV Gudang", "Operator Gudang"}
+}
+
+func billingUserNames(tenantCode string) []string {
+	names := map[string][]string{
+		"FROZEN":   {"Lestari Finance", "Mira AR", "Rafi AP"},
+		"STEEL":    {"Satria Finance", "Nanda AR", "Putra AP"},
+		"INDOFOOD": {"Melati Finance", "Tari AR", "Rangga AP"},
+		"UNILEVER": {"Citra Finance", "Vina AR", "Aditya AP"},
+		"KALBE":    {"Damar Finance", "Intan AR", "Galih AP"},
+		"GGRM":     {"Surya Finance", "Dewi AR", "Bima AP"},
+	}
+	if v, ok := names[tenantCode]; ok {
+		return v
+	}
+	return []string{"Finance Admin", "AR Staff", "AP Staff"}
 }
 
 func seedUser(db *gorm.DB, tenantID uuid.UUID, username, email, fullName, passwordHash string, isSuper bool, roleID uuid.UUID) (*iam_domain.User, error) {
