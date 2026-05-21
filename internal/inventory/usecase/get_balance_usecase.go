@@ -22,6 +22,16 @@ type GetBalanceOutput struct {
 	Summary *projection_domain.StockSummary
 }
 
+type ListProductBinBalancesInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	ProductID   uuid.UUID
+}
+
+type ListProductBinBalancesOutput struct {
+	Rows []repository.ProductBinBalance
+}
+
 // GetBalanceUseCase retrieves the current inventory balance for a product.
 // This is a read-only use case using the CQRS read model (balance projection).
 type GetBalanceUseCase struct {
@@ -40,4 +50,12 @@ func (uc *GetBalanceUseCase) Execute(ctx context.Context, input GetBalanceInput)
 		return nil, err
 	}
 	return &GetBalanceOutput{Summary: summary}, nil
+}
+
+func (uc *GetBalanceUseCase) ListProductBinBalances(ctx context.Context, input ListProductBinBalancesInput) (*ListProductBinBalancesOutput, error) {
+	rows, err := uc.stockRepo.ListProductBinBalances(ctx, input.TenantID, input.WarehouseID, input.ProductID)
+	if err != nil {
+		return nil, err
+	}
+	return &ListProductBinBalancesOutput{Rows: rows}, nil
 }

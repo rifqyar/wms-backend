@@ -56,6 +56,26 @@ type StockSummaryResponse struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
+type StockBinBalanceResponse struct {
+	TenantID            uuid.UUID `json:"tenant_id"`
+	WarehouseID         uuid.UUID `json:"warehouse_id"`
+	ProductID           uuid.UUID `json:"product_id"`
+	BinLocationID       uuid.UUID `json:"bin_location_id"`
+	BinCode             string    `json:"bin_code"`
+	ZoneCode            string    `json:"zone_code"`
+	Aisle               string    `json:"aisle"`
+	Rack                string    `json:"rack"`
+	LevelNo             string    `json:"level_no"`
+	PositionNo          string    `json:"position_no"`
+	InventoryStatus     int16     `json:"inventory_status"`
+	InventoryStatusName string    `json:"inventory_status_name"`
+	BatchNo             string    `json:"batch_no"`
+	SerialNo            string    `json:"serial_no"`
+	QtyOnHand           float64   `json:"qty_on_hand"`
+	QtyAllocated        float64   `json:"qty_allocated"`
+	QtyAvailable        float64   `json:"qty_available"`
+}
+
 type AvailabilityResponse struct {
 	TenantID          uuid.UUID `json:"tenant_id"`
 	WarehouseID       uuid.UUID `json:"warehouse_id"`
@@ -135,6 +155,59 @@ func (h *Handler) GetBalance(c *gin.Context) {
 	}
 
 	response.OK(c, "stock balance retrieved", dto)
+}
+
+func (h *Handler) ListProductBinBalances(c *gin.Context) {
+	productID := c.Param("product_id")
+	if productID == "" {
+		response.ValidationError(c, map[string]string{"product_id": "product_id path parameter is required"})
+		return
+	}
+
+	prodUUID, err := uuid.Parse(productID)
+	if err != nil {
+		response.ValidationError(c, map[string]string{"product_id": "invalid uuid"})
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	out, err := h.getBalanceUC.ListProductBinBalances(ctx, usecase.ListProductBinBalancesInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		ProductID:   prodUUID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	dtos := make([]StockBinBalanceResponse, 0, len(out.Rows))
+	for _, row := range out.Rows {
+		dtos = append(dtos, StockBinBalanceResponse{
+			TenantID:            row.TenantID,
+			WarehouseID:         row.WarehouseID,
+			ProductID:           row.ProductID,
+			BinLocationID:       row.BinLocationID,
+			BinCode:             row.BinCode,
+			ZoneCode:            row.ZoneCode,
+			Aisle:               row.Aisle,
+			Rack:                row.Rack,
+			LevelNo:             row.LevelNo,
+			PositionNo:          row.PositionNo,
+			InventoryStatus:     row.InventoryStatus,
+			InventoryStatusName: row.InventoryStatusName,
+			BatchNo:             row.BatchNo,
+			SerialNo:            row.SerialNo,
+			QtyOnHand:           row.QtyOnHand,
+			QtyAllocated:        row.QtyAllocated,
+			QtyAvailable:        row.QtyAvailable,
+		})
+	}
+
+	response.OK(c, "stock bin balances retrieved", dtos)
 }
 
 // ReserveStockRequest is the POST /inventory/reserve request body.
@@ -390,6 +463,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		inv.GET("/balance/:product_id",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
 			h.GetBalance,
+		)
+		inv.GET("/balance/:product_id/locations",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.ListProductBinBalances,
 		)
 		inv.POST("/reserve",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),

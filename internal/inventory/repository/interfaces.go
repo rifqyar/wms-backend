@@ -44,6 +44,29 @@ type StockRepository interface {
 
 	// GetSummary returns the CQRS aggregated balance for a product in a warehouse.
 	GetSummary(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (*projection_domain.StockSummary, error)
+
+	// ListProductBinBalances returns bin-level stock quantities for a product.
+	ListProductBinBalances(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) ([]ProductBinBalance, error)
+}
+
+type ProductBinBalance struct {
+	TenantID            uuid.UUID
+	WarehouseID         uuid.UUID
+	ProductID           uuid.UUID
+	BinLocationID       uuid.UUID
+	BinCode             string
+	ZoneCode            string
+	Aisle               string
+	Rack                string
+	LevelNo             string
+	PositionNo          string
+	InventoryStatus     int16
+	InventoryStatusName string
+	BatchNo             string
+	SerialNo            string
+	QtyOnHand           float64
+	QtyAllocated        float64
+	QtyAvailable        float64
 }
 
 // MovementRepository defines the persistence contract for the immutable movement ledger.
@@ -65,18 +88,18 @@ type MovementRepository interface {
 }
 
 type MovementListQuery struct {
-	TenantID       uuid.UUID
-	WarehouseID    uuid.UUID
-	ProductID      *uuid.UUID
-	MovementType   *domain.MovementType
-	ReferenceType  *domain.ReferenceType
-	FromDate       *time.Time
-	ToDate         *time.Time
-	Search         string
-	SortBy         string
-	SortOrder      string
-	Limit          int
-	Offset         int
+	TenantID      uuid.UUID
+	WarehouseID   uuid.UUID
+	ProductID     *uuid.UUID
+	MovementType  *domain.MovementType
+	ReferenceType *domain.ReferenceType
+	FromDate      *time.Time
+	ToDate        *time.Time
+	Search        string
+	SortBy        string
+	SortOrder     string
+	Limit         int
+	Offset        int
 }
 
 // ReservationRepository defines the persistence contract for Reservations.

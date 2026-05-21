@@ -197,6 +197,46 @@ func (r *stockRepository) GetSummary(ctx context.Context, tenantID, warehouseID,
 	return &summary, nil
 }
 
+func (r *stockRepository) ListProductBinBalances(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) ([]ProductBinBalance, error) {
+	var rows []ProductBinBalance
+	err := r.db(ctx).WithContext(ctx).Raw(`
+		SELECT
+			ib.tenant_id,
+			ib.warehouse_id,
+			ib.product_id,
+			ib.bin_location_id,
+			COALESCE(bl.bin_code, ib.bin_location_id::text) AS bin_code,
+			COALESCE(NULLIF(bl.aisle, ''), '-') AS zone_code,
+			COALESCE(bl.aisle, '') AS aisle,
+			COALESCE(bl.rack, '') AS rack,
+			COALESCE(bl.level_no, '') AS level_no,
+			COALESCE(bl.position_no, '') AS position_no,
+			ib.inventory_status,
+			COALESCE(st.status_name, '') AS inventory_status_name,
+			COALESCE(ib.batch_no, '') AS batch_no,
+			COALESCE(ib.serial_no, '') AS serial_no,
+			ib.qty_on_hand,
+			ib.qty_allocated,
+			ib.qty_available
+		FROM inventory.inv_inventory_balance ib
+		LEFT JOIN shared.shared_bin_locations bl
+			ON bl.id = ib.bin_location_id
+			AND bl.tenant_id = ib.tenant_id
+			AND bl.warehouse_id = ib.warehouse_id
+		LEFT JOIN inventory.inv_inventory_statuses st
+			ON st.id = ib.inventory_status
+		WHERE ib.tenant_id = ?
+			AND ib.warehouse_id = ?
+			AND ib.product_id = ?
+			AND ib.qty_on_hand <> 0
+		ORDER BY zone_code ASC, bl.pick_sequence NULLS LAST, bl.bin_code ASC, ib.inventory_status ASC, ib.batch_no ASC, ib.serial_no ASC
+	`, tenantID, warehouseID, productID).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 // ---- Movement Repository Implementation -----------------------------------
 
 type movementRepository struct {

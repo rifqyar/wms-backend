@@ -1095,6 +1095,7 @@ func billingAdminPermissionSet() []string {
 
 func arBillingPermissionSet() []string {
 	return []string{
+		string(rbac.PermissionSalesOrderView),
 		string(rbac.PermissionBillingARInvoiceView),
 		string(rbac.PermissionBillingARInvoiceGenerate),
 		string(rbac.PermissionBillingARInvoiceApprove),
@@ -1105,6 +1106,7 @@ func arBillingPermissionSet() []string {
 
 func apBillingPermissionSet() []string {
 	return []string{
+		string(rbac.PermissionPurchaseOrderView),
 		string(rbac.PermissionBillingAPBillView),
 		string(rbac.PermissionBillingAPBillCreate),
 		string(rbac.PermissionBillingAPBillMatch),
