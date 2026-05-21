@@ -15,6 +15,7 @@ import (
 	intdomain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/repository"
+	wmsdomain "github.com/rifqyar/wms-backend/internal/wms/domain"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
@@ -59,7 +60,7 @@ type CreateVendorBillLineInput struct {
 type CreateVendorBillInput struct {
 	TenantID          uuid.UUID
 	PORef             string
-	InboundID         *uuid.UUID
+	InboundRef        string
 	SupplierInvoiceNo string
 	CurrencyCode      string
 	QtyTolerance      float64
@@ -226,6 +227,9 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 		if err := uc.repo.SaveARInvoice(txCtx, inv); err != nil {
 			return err
 		}
+		if err := uc.saveInvoiceApproval(txCtx, input.TenantID, "AR", inv.ID, "PENDING", nil, input.CreatedBy, "AR invoice generated and awaiting finance approval", map[string]any{"invoice_no": inv.InvoiceNo, "order_no": inv.OrderNo}); err != nil {
+			uc.log.Warn("failed to save invoice approval", zap.Error(err))
+		}
 		if err := uc.saveInvoiceEvent(txCtx, input.TenantID, "AR", inv.ID, "ARInvoiceGenerated", input.CreatedBy, map[string]any{"invoice_no": inv.InvoiceNo, "order_no": inv.OrderNo}); err != nil {
 			uc.log.Warn("failed to save invoice event", zap.Error(err))
 		}
@@ -316,6 +320,9 @@ func (uc *BillingUseCase) updateARStatus(ctx context.Context, tenantID uuid.UUID
 		if err := uc.repo.UpdateARInvoice(txCtx, inv); err != nil {
 			return err
 		}
+		if approvalStatus := arApprovalStatus(status); approvalStatus != "" {
+			_ = uc.saveInvoiceApproval(txCtx, tenantID, "AR", inv.ID, approvalStatus, userID, userID, reason, map[string]any{"invoice_no": inv.InvoiceNo, "invoice_status": inv.InvoiceStatus})
+		}
 		_ = uc.saveInvoiceEvent(txCtx, tenantID, "AR", inv.ID, eventType, userID, map[string]any{"invoice_no": inv.InvoiceNo, "reason": reason})
 		invoice = inv
 		return nil
@@ -337,15 +344,21 @@ func (uc *BillingUseCase) CreateVendorBill(ctx context.Context, input CreateVend
 		if err != nil {
 			return err
 		}
-		inboundNo := ""
-		if input.InboundID != nil {
-			inbound, err := uc.repo.FindInboundForBill(txCtx, input.TenantID, *input.InboundID)
+		var inbound *wmsInboundSnapshot
+		if strings.TrimSpace(input.InboundRef) != "" {
+			inboundHeader, err := uc.repo.FindInboundForBill(txCtx, input.TenantID, input.InboundRef)
 			if err != nil {
 				return err
 			}
-			inboundNo = inbound.InboundNo
+			if inboundHeader.PurchaseOrderID == nil || *inboundHeader.PurchaseOrderID != po.ID {
+				return apperr.ErrBadRequest("inbound receipt does not belong to the selected purchase order")
+			}
+			if inboundHeader.SupplierID != nil && *inboundHeader.SupplierID != po.SupplierID {
+				return apperr.ErrBadRequest("inbound supplier does not match purchase order supplier")
+			}
+			inbound = snapshotInbound(inboundHeader)
 		}
-		lines, subtotal, discount, tax, total, err := buildVendorBillLines(input.TenantID, po, input.Lines)
+		lines, subtotal, discount, tax, total, err := buildVendorBillLines(input.TenantID, po, inbound, input.Lines)
 		if err != nil {
 			return err
 		}
@@ -356,7 +369,7 @@ func (uc *BillingUseCase) CreateVendorBill(ctx context.Context, input CreateVend
 		now := time.Now().UTC()
 		vb := &domain.VendorBill{
 			ID: uuid.New(), TenantID: input.TenantID, BillNo: billNo, SupplierInvoiceNo: strings.TrimSpace(input.SupplierInvoiceNo),
-			PurchaseOrderID: po.ID, PONo: po.PONo, InboundHeaderID: input.InboundID, InboundNo: inboundNo,
+			PurchaseOrderID: po.ID, PONo: po.PONo, InboundHeaderID: inboundID(inbound), InboundNo: inboundNo(inbound),
 			SupplierID: po.SupplierID, SupplierCode: po.SupplierCode, BillStatus: domain.VendorBillStatusReceived,
 			MatchingStatus: domain.MatchingStatusPending, CurrencyCode: firstNonBlank(input.CurrencyCode, "IDR"),
 			SubtotalAmount: subtotal, DiscountAmount: discount, TaxAmount: tax, TotalAmount: total,
@@ -365,6 +378,9 @@ func (uc *BillingUseCase) CreateVendorBill(ctx context.Context, input CreateVend
 		}
 		if err := uc.repo.SaveVendorBill(txCtx, vb); err != nil {
 			return err
+		}
+		if err := uc.saveInvoiceApproval(txCtx, input.TenantID, "AP", vb.ID, "PENDING", nil, input.CreatedBy, "Vendor bill received and awaiting matching/approval", map[string]any{"bill_no": vb.BillNo, "po_no": vb.PONo}); err != nil {
+			uc.log.Warn("failed to save invoice approval", zap.Error(err))
 		}
 		_ = uc.saveInvoiceEvent(txCtx, input.TenantID, "AP", vb.ID, "VendorBillCreated", input.CreatedBy, map[string]any{"bill_no": vb.BillNo, "po_no": vb.PONo})
 		bill = vb
@@ -459,7 +475,7 @@ func (uc *BillingUseCase) updateVendorBillStatus(ctx context.Context, tenantID u
 		now := time.Now().UTC()
 		switch status {
 		case domain.VendorBillStatusApproved:
-			if vb.MatchingStatus == domain.MatchingStatusMismatch {
+			if vb.MatchingStatus != domain.MatchingStatusMatched {
 				return apperr.ErrBadRequest("vendor bill has blocking matching mismatches")
 			}
 			vb.ApprovedAt = &now
@@ -480,6 +496,9 @@ func (uc *BillingUseCase) updateVendorBillStatus(ctx context.Context, tenantID u
 		vb.UpdatedAt = now
 		if err := uc.repo.UpdateVendorBill(txCtx, vb); err != nil {
 			return err
+		}
+		if approvalStatus := vendorBillApprovalStatus(status); approvalStatus != "" {
+			_ = uc.saveInvoiceApproval(txCtx, tenantID, "AP", vb.ID, approvalStatus, userID, userID, reason, map[string]any{"bill_no": vb.BillNo, "bill_status": vb.BillStatus, "matching_status": vb.MatchingStatus})
 		}
 		_ = uc.saveInvoiceEvent(txCtx, tenantID, "AP", vb.ID, eventType, userID, map[string]any{"bill_no": vb.BillNo, "reason": reason})
 		bill = vb
@@ -535,34 +554,99 @@ func (uc *BillingUseCase) ListDiscountRules(ctx context.Context, tenantID uuid.U
 }
 
 func (uc *BillingUseCase) Calculate(ctx context.Context, input CalculateInvoiceInput) (*CalculationResult, error) {
-	var subtotal, discount, tax float64
-	lineBreakdowns := make([]map[string]any, 0, len(input.Lines))
+	type preparedLine struct {
+		input        CalculationLineInput
+		base         float64
+		lineDiscount float64
+		taxableBase  float64
+		breakdown    map[string]any
+	}
+
+	asOf := time.Now().UTC()
+	var subtotal, lineDiscountTotal, taxableBeforeHeader float64
+	prepared := make([]preparedLine, 0, len(input.Lines))
 	for _, line := range input.Lines {
 		base := line.Qty * line.UnitPrice
-		discountRules, err := uc.repo.FindApplicableDiscountRules(ctx, input.TenantID, input.CustomerCode, line.ProductCode, line.CategoryCode, input.PromoCode, line.Qty, base, time.Now().UTC())
+		discountRules, err := uc.repo.FindApplicableDiscountRules(ctx, input.TenantID, input.CustomerCode, line.ProductCode, line.CategoryCode, input.PromoCode, line.Qty, base, asOf)
 		if err != nil {
 			return nil, err
 		}
-		lineDiscount := line.LineDiscount + applyDiscounts(base, discountRules)
-		taxable := base - lineDiscount
-		taxRules, err := uc.repo.FindApplicableTaxRules(ctx, input.TenantID, input.CustomerCode, line.ProductCode, line.CategoryCode, input.WarehouseCode, time.Now().UTC())
-		if err != nil {
-			return nil, err
-		}
-		lineTax, taxRuleCode := applyTax(taxable, taxRules)
+		ruleDiscount, discountApplications := applyDiscounts(base, discountRules, false)
+		lineDiscount := clampDiscount(line.LineDiscount+ruleDiscount, base)
+		taxableBase := base - lineDiscount
 		subtotal += base
-		discount += lineDiscount
-		tax += lineTax
-		lineBreakdowns = append(lineBreakdowns, map[string]any{
-			"product_code": line.ProductCode, "base_amount": base, "discount_amount": lineDiscount,
-			"tax_amount": lineTax, "tax_rule": taxRuleCode,
+		lineDiscountTotal += lineDiscount
+		taxableBeforeHeader += taxableBase
+		prepared = append(prepared, preparedLine{
+			input:        line,
+			base:         base,
+			lineDiscount: lineDiscount,
+			taxableBase:  taxableBase,
+			breakdown: map[string]any{
+				"product_code":          line.ProductCode,
+				"category_code":         line.CategoryCode,
+				"qty":                   line.Qty,
+				"unit_price":            line.UnitPrice,
+				"base_amount":           base,
+				"manual_line_discount":  line.LineDiscount,
+				"rule_discount_amount":  ruleDiscount,
+				"discount_amount":       lineDiscount,
+				"discount_applications": discountApplications,
+				"taxable_before_header": taxableBase,
+			},
 		})
 	}
-	discount += input.HeaderDiscount
+
+	headerRules, err := uc.repo.FindApplicableDiscountRules(ctx, input.TenantID, input.CustomerCode, "", "", input.PromoCode, 0, subtotal, asOf)
+	if err != nil {
+		return nil, err
+	}
+	headerRuleDiscount, headerApplications := applyDiscounts(subtotal, headerRules, true)
+	headerDiscount := clampDiscount(input.HeaderDiscount+headerRuleDiscount, taxableBeforeHeader)
+
+	var discount, tax float64
+	lineBreakdowns := make([]map[string]any, 0, len(prepared))
+	for idx, line := range prepared {
+		headerAllocation := 0.0
+		if taxableBeforeHeader > 0 {
+			headerAllocation = headerDiscount * line.taxableBase / taxableBeforeHeader
+			if idx == len(prepared)-1 {
+				headerAllocation = headerDiscount - sumHeaderAllocations(lineBreakdowns)
+			}
+		}
+		taxable := line.taxableBase - headerAllocation
+		if taxable < 0 {
+			taxable = 0
+		}
+		taxRules, err := uc.repo.FindApplicableTaxRules(ctx, input.TenantID, input.CustomerCode, line.input.ProductCode, line.input.CategoryCode, input.WarehouseCode, asOf)
+		if err != nil {
+			return nil, err
+		}
+		lineTax, taxApplication := applyTax(taxable, taxRules)
+		lineTotalDiscount := line.lineDiscount + headerAllocation
+		discount += lineTotalDiscount
+		tax += lineTax
+		line.breakdown["allocated_header_discount"] = headerAllocation
+		line.breakdown["taxable_amount"] = taxable
+		line.breakdown["tax_amount"] = lineTax
+		line.breakdown["line_total"] = line.base - lineTotalDiscount + lineTax
+		line.breakdown["tax_application"] = taxApplication
+		lineBreakdowns = append(lineBreakdowns, line.breakdown)
+	}
 	total := subtotal - discount + tax
 	return &CalculationResult{
 		SubtotalAmount: subtotal, DiscountAmount: discount, TaxAmount: tax, TotalAmount: total,
-		CalculationBreakdown: map[string]any{"lines": lineBreakdowns, "header_discount": input.HeaderDiscount},
+		CalculationBreakdown: map[string]any{
+			"calculated_at":                asOf.Format(time.RFC3339),
+			"lines":                        lineBreakdowns,
+			"manual_header_discount":       input.HeaderDiscount,
+			"header_rule_discount":         headerRuleDiscount,
+			"header_discount_amount":       headerDiscount,
+			"header_discount_applications": headerApplications,
+			"line_discount_amount":         lineDiscountTotal,
+			"taxable_amount_before_header": taxableBeforeHeader,
+			"taxable_amount_after_header":  taxableBeforeHeader - headerDiscount,
+		},
 	}, nil
 }
 
@@ -578,7 +662,68 @@ func (uc *BillingUseCase) saveInvoiceEvent(ctx context.Context, tenantID uuid.UU
 	}).Error
 }
 
-func buildVendorBillLines(tenantID uuid.UUID, po *domain.PurchaseOrder, input []CreateVendorBillLineInput) ([]domain.VendorBillLine, float64, float64, float64, float64, error) {
+func (uc *BillingUseCase) saveInvoiceApproval(ctx context.Context, tenantID uuid.UUID, invoiceType string, invoiceID uuid.UUID, status string, approverID, createdBy *uuid.UUID, reason string, payload map[string]any) error {
+	raw, _ := json.Marshal(payload)
+	var decidedAt *time.Time
+	if status != "PENDING" {
+		now := time.Now().UTC()
+		decidedAt = &now
+	}
+	return uc.repo.SaveInvoiceApproval(ctx, &domain.InvoiceApproval{
+		ID:              uuid.New(),
+		TenantID:        tenantID,
+		InvoiceType:     invoiceType,
+		InvoiceID:       invoiceID,
+		ApprovalStatus:  status,
+		ApprovalLevel:   1,
+		ApproverID:      approverID,
+		DecisionReason:  strings.TrimSpace(reason),
+		DecisionPayload: raw,
+		DecidedAt:       decidedAt,
+		CreatedBy:       createdBy,
+	})
+}
+
+type wmsInboundSnapshot struct {
+	ID                uuid.UUID
+	InboundNo         string
+	ReceivedByLine    map[int]float64
+	ReceivedByProduct map[uuid.UUID]float64
+}
+
+func snapshotInbound(inbound *wmsdomain.InboundHeader) *wmsInboundSnapshot {
+	if inbound == nil {
+		return nil
+	}
+	snapshot := &wmsInboundSnapshot{
+		ID:                inbound.ID,
+		InboundNo:         inbound.InboundNo,
+		ReceivedByLine:    make(map[int]float64, len(inbound.Details)),
+		ReceivedByProduct: make(map[uuid.UUID]float64, len(inbound.Details)),
+	}
+	for _, detail := range inbound.Details {
+		snapshot.ReceivedByLine[detail.LineNo] += detail.ReceivedQty
+		snapshot.ReceivedByProduct[detail.ProductID] += detail.ReceivedQty
+	}
+	return snapshot
+}
+
+func inboundID(inbound *wmsInboundSnapshot) *uuid.UUID {
+	if inbound == nil {
+		return nil
+	}
+	id := inbound.ID
+	return &id
+}
+
+func inboundNo(inbound *wmsInboundSnapshot) string {
+	if inbound == nil {
+		return ""
+	}
+	return inbound.InboundNo
+}
+
+func buildVendorBillLines(tenantID uuid.UUID, po *domain.PurchaseOrder, inbound *wmsInboundSnapshot, input []CreateVendorBillLineInput) ([]domain.VendorBillLine, float64, float64, float64, float64, error) {
 	poByLine := map[int]domain.PurchaseOrderDetail{}
 	for _, line := range po.Details {
 		poByLine[line.LineNo] = line
@@ -598,9 +743,26 @@ func buildVendorBillLines(tenantID uuid.UUID, po *domain.PurchaseOrder, input []
 			id := poLine.ID
 			poDetailID = &id
 		}
+		receivedQty := poLine.ReceivedQty
+		receiptSource := "purchase_order_received_snapshot"
+		if inbound != nil {
+			receivedQty = inbound.ReceivedByLine[req.POLineNo]
+			if receivedQty == 0 {
+				receivedQty = inbound.ReceivedByProduct[poLine.ProductID]
+			}
+			receiptSource = "inbound_receipt_snapshot"
+		}
+		breakdown, _ = json.Marshal(map[string]any{
+			"source":         "supplier_invoice_entry",
+			"receipt_source": receiptSource,
+			"po_line_no":     req.POLineNo,
+			"base_amount":    base,
+			"po_qty":         poLine.OrderedQty,
+			"received_qty":   receivedQty,
+		})
 		lines = append(lines, domain.VendorBillLine{
 			ID: uuid.New(), TenantID: tenantID, PurchaseOrderDetailID: poDetailID, LineNo: i + 1,
-			ProductID: poLine.ProductID, ProductCode: req.ProductCode, POQty: poLine.OrderedQty, ReceivedQty: poLine.ReceivedQty,
+			ProductID: poLine.ProductID, ProductCode: firstNonBlank(req.ProductCode), POQty: poLine.OrderedQty, ReceivedQty: receivedQty,
 			InvoiceQty: req.InvoiceQty, POUnitPrice: poLine.UnitPrice, InvoiceUnitPrice: req.InvoiceUnitPrice,
 			DiscountAmount: req.DiscountAmount, TaxAmount: req.TaxAmount, LineTotal: lineTotal, CalculationBreakdown: breakdown,
 		})
@@ -631,29 +793,104 @@ func matchLine(line domain.VendorBillLine, qtyTolerance, priceTolerancePct float
 	return domain.MatchingResultMatched, "INFO"
 }
 
-func applyDiscounts(base float64, rules []domain.DiscountRule) float64 {
-	var total float64
-	for _, rule := range rules {
-		total += rule.Amount
-		if rule.Rate > 0 {
-			total += base * rule.Rate / 100
-		}
+func arApprovalStatus(status domain.ARInvoiceStatus) string {
+	switch status {
+	case domain.ARInvoiceStatusApproved:
+		return "APPROVED"
+	case domain.ARInvoiceStatusCancelled:
+		return "REJECTED"
+	default:
+		return ""
 	}
-	if total > base {
-		return base
-	}
-	return total
 }
 
-func applyTax(amount float64, rules []domain.TaxRule) (float64, string) {
+func vendorBillApprovalStatus(status domain.VendorBillStatus) string {
+	switch status {
+	case domain.VendorBillStatusApproved:
+		return "APPROVED"
+	case domain.VendorBillStatusRejected:
+		return "REJECTED"
+	default:
+		return ""
+	}
+}
+
+func applyDiscounts(base float64, rules []domain.DiscountRule, headerOnly bool) (float64, []map[string]any) {
+	var total float64
+	applications := make([]map[string]any, 0, len(rules))
+	for _, rule := range rules {
+		if headerOnly != isHeaderDiscount(rule) {
+			continue
+		}
+		amount := rule.Amount
+		if rule.Rate > 0 {
+			amount += base * rule.Rate / 100
+		}
+		if amount <= 0 {
+			continue
+		}
+		total += amount
+		applications = append(applications, map[string]any{
+			"rule_code":      rule.RuleCode,
+			"rule_name":      rule.RuleName,
+			"discount_type":  rule.DiscountType,
+			"discount_scope": rule.DiscountScope,
+			"rate":           rule.Rate,
+			"amount":         amount,
+			"priority":       rule.Priority,
+		})
+	}
+	if total > base {
+		return base, applications
+	}
+	return total, applications
+}
+
+func applyTax(amount float64, rules []domain.TaxRule) (float64, map[string]any) {
 	if len(rules) == 0 {
-		return amount * 0.11, "DEFAULT_PPN_11"
+		return amount * 0.11, map[string]any{"rule_code": "DEFAULT_PPN_11", "tax_type": "VAT", "rate": 11, "is_tax_exempt": false}
 	}
 	rule := rules[0]
 	if rule.IsTaxExempt {
-		return 0, rule.RuleCode
+		return 0, taxApplication(rule, 0)
 	}
-	return amount * rule.Rate / 100, rule.RuleCode
+	return amount * rule.Rate / 100, taxApplication(rule, amount*rule.Rate/100)
+}
+
+func taxApplication(rule domain.TaxRule, amount float64) map[string]any {
+	return map[string]any{
+		"rule_code":     rule.RuleCode,
+		"rule_name":     rule.RuleName,
+		"tax_type":      rule.TaxType,
+		"rate":          rule.Rate,
+		"is_tax_exempt": rule.IsTaxExempt,
+		"amount":        amount,
+		"priority":      rule.Priority,
+	}
+}
+
+func isHeaderDiscount(rule domain.DiscountRule) bool {
+	return strings.EqualFold(rule.DiscountScope, "HEADER")
+}
+
+func clampDiscount(discount, base float64) float64 {
+	if discount < 0 {
+		return 0
+	}
+	if discount > base {
+		return base
+	}
+	return discount
+}
+
+func sumHeaderAllocations(lines []map[string]any) float64 {
+	var sum float64
+	for _, line := range lines {
+		if value, ok := line["allocated_header_discount"].(float64); ok {
+			sum += value
+		}
+	}
+	return sum
 }
 
 func prorate(amount, orderedQty, qty float64) float64 {

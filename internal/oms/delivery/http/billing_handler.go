@@ -37,6 +37,7 @@ type CreateVendorBillLineRequest struct {
 type CreateVendorBillRequest struct {
 	PONo              string                        `json:"po_no" validate:"required_without=PurchaseOrderID"`
 	PurchaseOrderID   string                        `json:"purchase_order_id" validate:"omitempty,uuid"`
+	InboundNo         string                        `json:"inbound_no" validate:"omitempty"`
 	InboundID         string                        `json:"inbound_id" validate:"omitempty,uuid"`
 	SupplierInvoiceNo string                        `json:"supplier_invoice_no" validate:"required"`
 	CurrencyCode      string                        `json:"currency_code" validate:"omitempty,len=3"`
@@ -192,11 +193,6 @@ func (h *Handler) CreateVendorBill(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	userID := uuid.UUID(shared.UserIDFrom(ctx))
-	var inboundID *uuid.UUID
-	if req.InboundID != "" {
-		parsed, _ := uuid.Parse(req.InboundID)
-		inboundID = &parsed
-	}
 	lines := make([]usecase.CreateVendorBillLineInput, len(req.Lines))
 	for i, line := range req.Lines {
 		lines[i] = usecase.CreateVendorBillLineInput{POLineNo: line.POLineNo, ProductCode: line.ProductCode, InvoiceQty: line.InvoiceQty, InvoiceUnitPrice: line.InvoiceUnitPrice, DiscountAmount: line.DiscountAmount, TaxAmount: line.TaxAmount}
@@ -205,7 +201,11 @@ func (h *Handler) CreateVendorBill(c *gin.Context) {
 	if ref == "" {
 		ref = req.PurchaseOrderID
 	}
-	bill, err := h.billingUC.CreateVendorBill(ctx, usecase.CreateVendorBillInput{TenantID: tenantID, PORef: ref, InboundID: inboundID, SupplierInvoiceNo: req.SupplierInvoiceNo, CurrencyCode: req.CurrencyCode, QtyTolerance: req.QtyTolerance, PriceTolerancePct: req.PriceTolerancePct, Lines: lines, CreatedBy: &userID})
+	inboundRef := req.InboundNo
+	if inboundRef == "" {
+		inboundRef = req.InboundID
+	}
+	bill, err := h.billingUC.CreateVendorBill(ctx, usecase.CreateVendorBillInput{TenantID: tenantID, PORef: ref, InboundRef: inboundRef, SupplierInvoiceNo: req.SupplierInvoiceNo, CurrencyCode: req.CurrencyCode, QtyTolerance: req.QtyTolerance, PriceTolerancePct: req.PriceTolerancePct, Lines: lines, CreatedBy: &userID})
 	if err != nil {
 		response.Error(c, err)
 		return

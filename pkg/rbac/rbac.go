@@ -49,6 +49,7 @@ const (
 	ScopeReturn        = "return"
 	ScopeAllocation    = "allocation"
 	ScopeApproval      = "approval"
+	ScopeBilling       = "billing"
 )
 
 // Enterprise OMS/WMS permissions. These are intentionally document-scoped so

@@ -30,7 +30,7 @@ type BillingRepository interface {
 	UpdateARInvoice(ctx context.Context, invoice *domain.ARInvoice) error
 
 	FindPurchaseOrderForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.PurchaseOrder, error)
-	FindInboundForBill(ctx context.Context, tenantID uuid.UUID, inboundID uuid.UUID) (*wmsDomain.InboundHeader, error)
+	FindInboundForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*wmsDomain.InboundHeader, error)
 	SaveVendorBill(ctx context.Context, bill *domain.VendorBill) error
 	ListVendorBills(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.VendorBillStatus) ([]*domain.VendorBill, int64, error)
 	FindVendorBillByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.VendorBill, error)
@@ -38,6 +38,7 @@ type BillingRepository interface {
 	ReplaceMatchingResults(ctx context.Context, tenantID, billID uuid.UUID, results []domain.InvoiceMatchingResult) error
 
 	SaveInvoiceEvent(ctx context.Context, event *domain.InvoiceEvent) error
+	SaveInvoiceApproval(ctx context.Context, approval *domain.InvoiceApproval) error
 	CreateTaxRule(ctx context.Context, rule *domain.TaxRule) error
 	UpdateTaxRule(ctx context.Context, rule *domain.TaxRule) error
 	ListTaxRules(ctx context.Context, tenantID uuid.UUID) ([]*domain.TaxRule, error)
@@ -220,12 +221,17 @@ func (r *billingRepository) FindPurchaseOrderForBill(ctx context.Context, tenant
 	return &order, err
 }
 
-func (r *billingRepository) FindInboundForBill(ctx context.Context, tenantID uuid.UUID, inboundID uuid.UUID) (*wmsDomain.InboundHeader, error) {
+func (r *billingRepository) FindInboundForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*wmsDomain.InboundHeader, error) {
 	var inbound wmsDomain.InboundHeader
-	err := r.db(ctx).WithContext(ctx).
+	q := r.db(ctx).WithContext(ctx).
 		Preload("Details").
-		Where("tenant_id = ? AND id = ?", tenantID, inboundID).
-		First(&inbound).Error
+		Where("tenant_id = ?", tenantID)
+	if id, err := uuid.Parse(ref); err == nil {
+		q = q.Where("id = ?", id)
+	} else {
+		q = q.Where("inbound_no = ?", ref)
+	}
+	err := q.First(&inbound).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound("inbound")
 	}
@@ -280,6 +286,10 @@ func (r *billingRepository) ReplaceMatchingResults(ctx context.Context, tenantID
 
 func (r *billingRepository) SaveInvoiceEvent(ctx context.Context, event *domain.InvoiceEvent) error {
 	return r.db(ctx).WithContext(ctx).Create(event).Error
+}
+
+func (r *billingRepository) SaveInvoiceApproval(ctx context.Context, approval *domain.InvoiceApproval) error {
+	return r.db(ctx).WithContext(ctx).Create(approval).Error
 }
 
 func (r *billingRepository) CreateTaxRule(ctx context.Context, rule *domain.TaxRule) error {

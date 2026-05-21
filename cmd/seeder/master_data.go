@@ -324,6 +324,7 @@ func seedReferenceData() error {
 		{"OUTBOUND", "Operasi Outbound", 1},
 		{"INVENTORY", "Persediaan", 1},
 		{"FORMS", "Form Dinamis", 1},
+		{"BILLING", "Commercial Billing", 1},
 	}
 	for _, module := range modules {
 		if err := db.Exec(`
@@ -867,6 +868,19 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionOutboundDispatch), "Proses Dispatch", "outbound"},
 		{string(rbac.PermissionOutboundVAS), "Proses VAS", "outbound"},
 		{string(rbac.PermissionOutboundApprove), "Setujui Outbound", "outbound"},
+		{string(rbac.PermissionBillingARInvoiceView), "Lihat AR Invoice", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingARInvoiceGenerate), "Generate AR Invoice", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingARInvoiceApprove), "Setujui AR Invoice", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingARInvoiceCancel), "Batalkan AR Invoice", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingARInvoiceMarkPaid), "Tandai AR Invoice Lunas", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingAPBillView), "Lihat AP Vendor Bill", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingAPBillCreate), "Buat AP Vendor Bill", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingAPBillMatch), "Proses 3-Way Matching", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingAPBillApprove), "Setujui AP Vendor Bill", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingAPBillReject), "Tolak AP Vendor Bill", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingAPBillMarkPaid), "Tandai AP Vendor Bill Lunas", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingTaxRuleManage), "Kelola Tax Rule", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingDiscountRuleManage), "Kelola Discount Rule", rbac.ScopeBilling},
 	}
 }
 
@@ -932,6 +946,18 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		warehouseOmsPermissionSet()...,
 	)
 	warehouseManagerPerms = append(warehouseManagerPerms, outboundPermissionSet()...)
+	warehouseManagerPerms = append(warehouseManagerPerms,
+		string(rbac.PermissionBillingAPBillView),
+		string(rbac.PermissionBillingARInvoiceView),
+	)
+
+	financeAdminPerms := billingAdminPermissionSet()
+	arStaffPerms := arBillingPermissionSet()
+	apStaffPerms := apBillingPermissionSet()
+	viewerPerms := append(enterpriseReadOnlyPermissionSet(),
+		string(rbac.PermissionBillingARInvoiceView),
+		string(rbac.PermissionBillingAPBillView),
+	)
 
 	roleDefs := []struct {
 		code   string
@@ -940,7 +966,11 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		perms  []string
 	}{
 		{"SUPER_ADMIN", "Super Admin", true, allPermissionCodes(permissions)},
-		{"ADMIN_TENANT", "Admin Tenant", true, tenantAdminPerms},
+		{"ADMIN_TENANT", "Tenant Admin", true, tenantAdminPerms},
+		{"FINANCE_ADMIN", "Finance Admin", true, financeAdminPerms},
+		{"AR_STAFF", "AR Staff", true, arStaffPerms},
+		{"AP_STAFF", "AP Staff", true, apStaffPerms},
+		{"VIEWER", "Viewer", true, viewerPerms},
 		{"SALES_ADMIN", "Sales Admin", true, salesAdminPerms},
 		{"PURCHASING_ADMIN", "Purchasing Admin", true, purchasingAdminPerms},
 		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
@@ -1051,6 +1081,36 @@ func approvalPermissionSet() []string {
 	return []string{
 		string(rbac.PermissionApprovalView),
 		string(rbac.PermissionApprovalExecute),
+	}
+}
+
+func billingAdminPermissionSet() []string {
+	perms := append(arBillingPermissionSet(), apBillingPermissionSet()...)
+	perms = append(perms,
+		string(rbac.PermissionBillingTaxRuleManage),
+		string(rbac.PermissionBillingDiscountRuleManage),
+	)
+	return perms
+}
+
+func arBillingPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionBillingARInvoiceView),
+		string(rbac.PermissionBillingARInvoiceGenerate),
+		string(rbac.PermissionBillingARInvoiceApprove),
+		string(rbac.PermissionBillingARInvoiceCancel),
+		string(rbac.PermissionBillingARInvoiceMarkPaid),
+	}
+}
+
+func apBillingPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionBillingAPBillView),
+		string(rbac.PermissionBillingAPBillCreate),
+		string(rbac.PermissionBillingAPBillMatch),
+		string(rbac.PermissionBillingAPBillApprove),
+		string(rbac.PermissionBillingAPBillReject),
+		string(rbac.PermissionBillingAPBillMarkPaid),
 	}
 }
 
@@ -1402,8 +1462,149 @@ func seedOMSDemoData(data *seededData) error {
 	if err := linkDemoIntercompanyPO(db, frozen.ID, po.ID, intercoOrder.ID, intercoOrder.OrderNo, indofood.ID); err != nil {
 		return err
 	}
+	if err := seedDemoBillingRules(db, data); err != nil {
+		return err
+	}
 
 	return seedOrderSummary(db, allocOrder)
+}
+
+func seedDemoBillingRules(db *gorm.DB, data *seededData) error {
+	effectiveFrom := time.Now().UTC().AddDate(0, 0, -1)
+	for tenantCode, tenant := range data.Tenants {
+		if tenant == nil || tenantCode == "PLATFORM" {
+			continue
+		}
+		taxRules := []oms_domain.TaxRule{
+			{
+				TenantID:      tenant.ID,
+				RuleCode:      "PPN-11",
+				RuleName:      "PPN 11%",
+				TaxType:       "VAT",
+				Rate:          11,
+				Priority:      100,
+				EffectiveFrom: effectiveFrom,
+				IsActive:      true,
+			},
+			{
+				TenantID:      tenant.ID,
+				RuleCode:      "PPN-12",
+				RuleName:      "PPN 12%",
+				TaxType:       "VAT",
+				Rate:          12,
+				Priority:      110,
+				EffectiveFrom: effectiveFrom,
+				IsActive:      true,
+			},
+			{
+				TenantID:      tenant.ID,
+				RuleCode:      "TAX-EXEMPT-DEMO",
+				RuleName:      "Demo Tax Exempt Customer",
+				TaxType:       "VAT",
+				Rate:          0,
+				IsTaxExempt:   true,
+				CustomerCode:  "CUST-TAX-EXEMPT",
+				Priority:      10,
+				EffectiveFrom: effectiveFrom,
+				IsActive:      true,
+			},
+		}
+		for _, rule := range taxRules {
+			if err := db.Omit("ID").Where("tenant_id = ? AND rule_code = ?", rule.TenantID, rule.RuleCode).
+				Assign(oms_domain.TaxRule{
+					RuleName:      rule.RuleName,
+					TaxType:       rule.TaxType,
+					Rate:          rule.Rate,
+					IsTaxExempt:   rule.IsTaxExempt,
+					CustomerCode:  rule.CustomerCode,
+					ProductCode:   rule.ProductCode,
+					CategoryCode:  rule.CategoryCode,
+					WarehouseCode: rule.WarehouseCode,
+					Priority:      rule.Priority,
+					EffectiveFrom: rule.EffectiveFrom,
+					EffectiveTo:   rule.EffectiveTo,
+					IsActive:      rule.IsActive,
+				}).
+				FirstOrCreate(&rule).Error; err != nil {
+				return err
+			}
+		}
+
+		discountRules := []oms_domain.DiscountRule{
+			{
+				TenantID:      tenant.ID,
+				RuleCode:      "DISC-CUST-2PCT",
+				RuleName:      "Customer Demo 2%",
+				DiscountType:  "PERCENT",
+				DiscountScope: "CUSTOMER",
+				Rate:          2,
+				CustomerCode:  "CUST-FROZEN-01",
+				Priority:      20,
+				EffectiveFrom: effectiveFrom,
+				IsActive:      true,
+			},
+			{
+				TenantID:      tenant.ID,
+				RuleCode:      "DISC-LINE-BULK",
+				RuleName:      "Line Bulk 3%",
+				DiscountType:  "PERCENT",
+				DiscountScope: "LINE",
+				Rate:          3,
+				MinQty:        ptrFloat64(50),
+				Priority:      30,
+				EffectiveFrom: effectiveFrom,
+				IsActive:      true,
+			},
+			{
+				TenantID:      tenant.ID,
+				RuleCode:      "DISC-PROMO-DEMO",
+				RuleName:      "Demo Promo Amount",
+				DiscountType:  "AMOUNT",
+				DiscountScope: "PROMO",
+				Amount:        25000,
+				PromoCode:     "PROMO-DEMO",
+				Priority:      40,
+				EffectiveFrom: effectiveFrom,
+				IsActive:      true,
+			},
+			{
+				TenantID:      tenant.ID,
+				RuleCode:      "DISC-HEADER-1PCT",
+				RuleName:      "Header 1%",
+				DiscountType:  "PERCENT",
+				DiscountScope: "HEADER",
+				Rate:          1,
+				MinAmount:     ptrFloat64(1000000),
+				Priority:      50,
+				EffectiveFrom: effectiveFrom,
+				IsActive:      true,
+			},
+		}
+		for _, rule := range discountRules {
+			if err := db.Omit("ID").Where("tenant_id = ? AND rule_code = ?", rule.TenantID, rule.RuleCode).
+				Assign(oms_domain.DiscountRule{
+					RuleName:      rule.RuleName,
+					DiscountType:  rule.DiscountType,
+					DiscountScope: rule.DiscountScope,
+					Rate:          rule.Rate,
+					Amount:        rule.Amount,
+					MinQty:        rule.MinQty,
+					MinAmount:     rule.MinAmount,
+					CustomerCode:  rule.CustomerCode,
+					ProductCode:   rule.ProductCode,
+					CategoryCode:  rule.CategoryCode,
+					PromoCode:     rule.PromoCode,
+					Priority:      rule.Priority,
+					EffectiveFrom: rule.EffectiveFrom,
+					EffectiveTo:   rule.EffectiveTo,
+					IsActive:      rule.IsActive,
+				}).
+				FirstOrCreate(&rule).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 type demoSalesLineSeed struct {
@@ -1764,6 +1965,10 @@ func findSupplier(db *gorm.DB, tenantID uuid.UUID, code string) (*master_domain.
 func ptrDate(t time.Time) *time.Time {
 	d := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 	return &d
+}
+
+func ptrFloat64(value float64) *float64 {
+	return &value
 }
 
 func seedFormMaster(data *seededData) error {
