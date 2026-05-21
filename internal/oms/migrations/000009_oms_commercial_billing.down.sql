@@ -1,0 +1,10 @@
+DROP TABLE IF EXISTS oms.invoice_events;
+DROP TABLE IF EXISTS oms.discount_rules;
+DROP TABLE IF EXISTS oms.tax_rules;
+DROP TABLE IF EXISTS oms.invoice_approvals;
+DROP TABLE IF EXISTS oms.invoice_matching_results;
+DROP TABLE IF EXISTS oms.ap_vendor_bill_lines;
+DROP TABLE IF EXISTS oms.ap_vendor_bills;
+DROP TABLE IF EXISTS oms.ar_invoice_lines;
+DROP TABLE IF EXISTS oms.ar_invoices;
+DROP TABLE IF EXISTS oms.invoice_number_sequences;

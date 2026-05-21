@@ -37,6 +37,7 @@ type Handler struct {
 	listStatusHistoryUC    *usecase.ListOrderStatusHistoryUseCase
 	listReturnOrdersUC     *usecase.ListReturnOrdersUseCase
 	getReturnOrderByIDUC   *usecase.GetReturnOrderByIDUseCase
+	billingUC              *usecase.BillingUseCase
 }
 
 type SalesOrderDetailResponse struct {
@@ -192,6 +193,7 @@ func NewHandler(
 	listStatusHistoryUC *usecase.ListOrderStatusHistoryUseCase,
 	listReturnOrdersUC *usecase.ListReturnOrdersUseCase,
 	getReturnOrderByIDUC *usecase.GetReturnOrderByIDUseCase,
+	billingUC *usecase.BillingUseCase,
 ) *Handler {
 	return &Handler{
 		getOrdersUC:            getUC,
@@ -208,6 +210,7 @@ func NewHandler(
 		listStatusHistoryUC:    listStatusHistoryUC,
 		listReturnOrdersUC:     listReturnOrdersUC,
 		getReturnOrderByIDUC:   getReturnOrderByIDUC,
+		billingUC:              billingUC,
 	}
 }
 
@@ -1214,5 +1217,30 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			middleware.RequirePermission(rbac.PermissionReturnView),
 			h.GetReturnOrderByID,
 		)
+		billing := oms.Group("/billing")
+		{
+			billing.POST("/ar/invoices/generate", middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate), h.GenerateARInvoice)
+			billing.GET("/ar/invoices", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.ListARInvoices)
+			billing.GET("/ar/invoices/:id", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.GetARInvoice)
+			billing.POST("/ar/invoices/:id/approve", middleware.RequirePermission(rbac.PermissionBillingARInvoiceApprove), h.ApproveARInvoice)
+			billing.POST("/ar/invoices/:id/cancel", middleware.RequirePermission(rbac.PermissionBillingARInvoiceCancel), h.CancelARInvoice)
+			billing.POST("/ar/invoices/:id/mark-paid", middleware.RequirePermission(rbac.PermissionBillingARInvoiceMarkPaid), h.MarkARInvoicePaid)
+
+			billing.POST("/ap/vendor-bills", middleware.RequirePermission(rbac.PermissionBillingAPBillCreate), h.CreateVendorBill)
+			billing.GET("/ap/vendor-bills", middleware.RequirePermission(rbac.PermissionBillingAPBillView), h.ListVendorBills)
+			billing.GET("/ap/vendor-bills/:id", middleware.RequirePermission(rbac.PermissionBillingAPBillView), h.GetVendorBill)
+			billing.POST("/ap/vendor-bills/:id/match", middleware.RequirePermission(rbac.PermissionBillingAPBillMatch), h.MatchVendorBill)
+			billing.POST("/ap/vendor-bills/:id/approve", middleware.RequirePermission(rbac.PermissionBillingAPBillApprove), h.ApproveVendorBill)
+			billing.POST("/ap/vendor-bills/:id/reject", middleware.RequirePermission(rbac.PermissionBillingAPBillReject), h.RejectVendorBill)
+			billing.POST("/ap/vendor-bills/:id/mark-paid", middleware.RequirePermission(rbac.PermissionBillingAPBillMarkPaid), h.MarkVendorBillPaid)
+
+			billing.POST("/tax-rules", middleware.RequirePermission(rbac.PermissionBillingTaxRuleManage), h.CreateTaxRule)
+			billing.GET("/tax-rules", middleware.RequirePermission(rbac.PermissionBillingTaxRuleManage), h.ListTaxRules)
+			billing.PUT("/tax-rules/:id", middleware.RequirePermission(rbac.PermissionBillingTaxRuleManage), h.UpdateTaxRule)
+			billing.POST("/discount-rules", middleware.RequirePermission(rbac.PermissionBillingDiscountRuleManage), h.CreateDiscountRule)
+			billing.GET("/discount-rules", middleware.RequirePermission(rbac.PermissionBillingDiscountRuleManage), h.ListDiscountRules)
+			billing.PUT("/discount-rules/:id", middleware.RequirePermission(rbac.PermissionBillingDiscountRuleManage), h.UpdateDiscountRule)
+			billing.POST("/calculate", middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate), h.CalculateInvoice)
+		}
 	}
 }

@@ -195,6 +195,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// ---- OMS Module ----------------------------------------------------
 
 	orderRepo := omsRepo.NewOrderRepository(dbManager.Core())
+	billingRepo := omsRepo.NewBillingRepository(dbManager.Core())
 	demandRepo := omsRepo.NewDemandRepository(dbManager.Core())
 	getOrdersUC := omsUC.NewGetOrdersUseCase(orderRepo)
 	getOrderByIDUC := omsUC.NewGetOrderByIDUseCase(orderRepo)
@@ -211,6 +212,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	listStatusHistoryUC := omsUC.NewListOrderStatusHistoryUseCase(orderRepo)
 	listReturnOrdersUC := omsUC.NewListReturnOrdersUseCase(orderRepo)
 	getReturnOrderByIDUC := omsUC.NewGetReturnOrderByIDUseCase(orderRepo)
+	billingUC := omsUC.NewBillingUseCase(coreTxManager, billingRepo, log)
 	demandQueryUC := omsUC.NewDemandQueryUseCase(demandRepo)
 	omsHandler := omsHTTP.NewHandler(
 		getOrdersUC,
@@ -227,6 +229,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		listStatusHistoryUC,
 		listReturnOrdersUC,
 		getReturnOrderByIDUC,
+		billingUC,
 	)
 
 	// ---- WMS Module ----------------------------------------------------

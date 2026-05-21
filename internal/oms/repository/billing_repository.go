@@ -1,0 +1,319 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
+	"github.com/rifqyar/wms-backend/internal/oms/domain"
+	wmsDomain "github.com/rifqyar/wms-backend/internal/wms/domain"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
+)
+
+type BillingRepository interface {
+	NextDocumentNumber(ctx context.Context, tenantID uuid.UUID, documentType, prefix string, now time.Time) (string, error)
+
+	FindSalesOrderForInvoice(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.SalesOrder, error)
+	FindShipmentForInvoice(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) (*wmsDomain.WmsShipment, error)
+	FindExistingARInvoiceByIdempotency(ctx context.Context, tenantID uuid.UUID, key string) (*domain.ARInvoice, error)
+	SaveARInvoice(ctx context.Context, invoice *domain.ARInvoice) error
+	ListARInvoices(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.ARInvoiceStatus) ([]*domain.ARInvoice, int64, error)
+	FindARInvoiceByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.ARInvoice, error)
+	UpdateARInvoice(ctx context.Context, invoice *domain.ARInvoice) error
+
+	FindPurchaseOrderForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.PurchaseOrder, error)
+	FindInboundForBill(ctx context.Context, tenantID uuid.UUID, inboundID uuid.UUID) (*wmsDomain.InboundHeader, error)
+	SaveVendorBill(ctx context.Context, bill *domain.VendorBill) error
+	ListVendorBills(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.VendorBillStatus) ([]*domain.VendorBill, int64, error)
+	FindVendorBillByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.VendorBill, error)
+	UpdateVendorBill(ctx context.Context, bill *domain.VendorBill) error
+	ReplaceMatchingResults(ctx context.Context, tenantID, billID uuid.UUID, results []domain.InvoiceMatchingResult) error
+
+	SaveInvoiceEvent(ctx context.Context, event *domain.InvoiceEvent) error
+	CreateTaxRule(ctx context.Context, rule *domain.TaxRule) error
+	UpdateTaxRule(ctx context.Context, rule *domain.TaxRule) error
+	ListTaxRules(ctx context.Context, tenantID uuid.UUID) ([]*domain.TaxRule, error)
+	FindTaxRule(ctx context.Context, tenantID, id uuid.UUID) (*domain.TaxRule, error)
+	FindApplicableTaxRules(ctx context.Context, tenantID uuid.UUID, customerCode, productCode, categoryCode, warehouseCode string, asOf time.Time) ([]domain.TaxRule, error)
+	CreateDiscountRule(ctx context.Context, rule *domain.DiscountRule) error
+	UpdateDiscountRule(ctx context.Context, rule *domain.DiscountRule) error
+	ListDiscountRules(ctx context.Context, tenantID uuid.UUID) ([]*domain.DiscountRule, error)
+	FindDiscountRule(ctx context.Context, tenantID, id uuid.UUID) (*domain.DiscountRule, error)
+	FindApplicableDiscountRules(ctx context.Context, tenantID uuid.UUID, customerCode, productCode, categoryCode, promoCode string, qty, amount float64, asOf time.Time) ([]domain.DiscountRule, error)
+}
+
+type billingRepository struct {
+	defaultDB *gorm.DB
+}
+
+func NewBillingRepository(db *gorm.DB) BillingRepository {
+	return &billingRepository{defaultDB: db}
+}
+
+func (r *billingRepository) db(ctx context.Context) *gorm.DB {
+	return transaction.GetTx(ctx, r.defaultDB)
+}
+
+func (r *billingRepository) NextDocumentNumber(ctx context.Context, tenantID uuid.UUID, documentType, prefix string, now time.Time) (string, error) {
+	year := now.UTC().Year()
+	db := r.db(ctx).WithContext(ctx)
+	var seq domain.InvoiceNumberSequence
+	err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("tenant_id = ? AND document_type = ? AND fiscal_year = ?", tenantID, documentType, year).
+		First(&seq).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		seq = domain.InvoiceNumberSequence{
+			ID:           uuid.New(),
+			TenantID:     tenantID,
+			DocumentType: documentType,
+			Prefix:       prefix,
+			FiscalYear:   year,
+			NextNumber:   1,
+		}
+		if err := db.Create(&seq).Error; err != nil {
+			return "", err
+		}
+	} else if err != nil {
+		return "", err
+	}
+	number := seq.NextNumber
+	if err := db.Model(&domain.InvoiceNumberSequence{}).
+		Where("id = ?", seq.ID).
+		Updates(map[string]any{"next_number": number + 1, "updated_at": time.Now().UTC()}).Error; err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s-%d-%06d", prefix, year, number), nil
+}
+
+func (r *billingRepository) FindSalesOrderForInvoice(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.SalesOrder, error) {
+	var order domain.SalesOrder
+	q := r.db(ctx).WithContext(ctx).Preload("Details").Where("tenant_id = ?", tenantID)
+	if id, err := uuid.Parse(ref); err == nil {
+		q = q.Where("id = ?", id)
+	} else {
+		q = q.Where("order_no = ?", ref)
+	}
+	err := q.First(&order).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("sales order")
+	}
+	return &order, err
+}
+
+func (r *billingRepository) FindShipmentForInvoice(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) (*wmsDomain.WmsShipment, error) {
+	var shipment wmsDomain.WmsShipment
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND id = ?", tenantID, shipmentID).
+		First(&shipment).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("shipment")
+	}
+	return &shipment, err
+}
+
+func (r *billingRepository) FindExistingARInvoiceByIdempotency(ctx context.Context, tenantID uuid.UUID, key string) (*domain.ARInvoice, error) {
+	var invoice domain.ARInvoice
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Lines").
+		Where("tenant_id = ? AND idempotency_key = ?", tenantID, key).
+		First(&invoice).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("ar invoice")
+	}
+	return &invoice, err
+}
+
+func (r *billingRepository) SaveARInvoice(ctx context.Context, invoice *domain.ARInvoice) error {
+	return r.db(ctx).WithContext(ctx).Create(invoice).Error
+}
+
+func (r *billingRepository) ListARInvoices(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.ARInvoiceStatus) ([]*domain.ARInvoice, int64, error) {
+	var rows []*domain.ARInvoice
+	var total int64
+	q := r.db(ctx).WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if status != nil {
+		q = q.Where("invoice_status = ?", *status)
+	}
+	q.Model(&domain.ARInvoice{}).Count(&total)
+	err := q.Preload("Lines").Order("created_at DESC").Limit(limit).Offset(offset).Find(&rows).Error
+	return rows, total, err
+}
+
+func (r *billingRepository) FindARInvoiceByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.ARInvoice, error) {
+	var invoice domain.ARInvoice
+	q := r.db(ctx).WithContext(ctx).Preload("Lines").Where("tenant_id = ?", tenantID)
+	if id, err := uuid.Parse(ref); err == nil {
+		q = q.Where("id = ?", id)
+	} else {
+		q = q.Where("invoice_no = ?", ref)
+	}
+	err := q.First(&invoice).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("ar invoice")
+	}
+	return &invoice, err
+}
+
+func (r *billingRepository) UpdateARInvoice(ctx context.Context, invoice *domain.ARInvoice) error {
+	return r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", invoice.TenantID, invoice.ID).Save(invoice).Error
+}
+
+func (r *billingRepository) FindPurchaseOrderForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.PurchaseOrder, error) {
+	var order domain.PurchaseOrder
+	q := r.db(ctx).WithContext(ctx).Preload("Details").Where("tenant_id = ?", tenantID)
+	if id, err := uuid.Parse(ref); err == nil {
+		q = q.Where("id = ?", id)
+	} else {
+		q = q.Where("po_no = ?", ref)
+	}
+	err := q.First(&order).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("purchase order")
+	}
+	return &order, err
+}
+
+func (r *billingRepository) FindInboundForBill(ctx context.Context, tenantID uuid.UUID, inboundID uuid.UUID) (*wmsDomain.InboundHeader, error) {
+	var inbound wmsDomain.InboundHeader
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND id = ?", tenantID, inboundID).
+		First(&inbound).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("inbound")
+	}
+	return &inbound, err
+}
+
+func (r *billingRepository) SaveVendorBill(ctx context.Context, bill *domain.VendorBill) error {
+	return r.db(ctx).WithContext(ctx).Create(bill).Error
+}
+
+func (r *billingRepository) ListVendorBills(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.VendorBillStatus) ([]*domain.VendorBill, int64, error) {
+	var rows []*domain.VendorBill
+	var total int64
+	q := r.db(ctx).WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if status != nil {
+		q = q.Where("bill_status = ?", *status)
+	}
+	q.Model(&domain.VendorBill{}).Count(&total)
+	err := q.Preload("Lines").Preload("MatchingResults").Order("created_at DESC").Limit(limit).Offset(offset).Find(&rows).Error
+	return rows, total, err
+}
+
+func (r *billingRepository) FindVendorBillByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.VendorBill, error) {
+	var bill domain.VendorBill
+	q := r.db(ctx).WithContext(ctx).Preload("Lines").Preload("MatchingResults").Where("tenant_id = ?", tenantID)
+	if id, err := uuid.Parse(ref); err == nil {
+		q = q.Where("id = ?", id)
+	} else {
+		q = q.Where("bill_no = ? OR supplier_invoice_no = ?", ref, ref)
+	}
+	err := q.First(&bill).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("vendor bill")
+	}
+	return &bill, err
+}
+
+func (r *billingRepository) UpdateVendorBill(ctx context.Context, bill *domain.VendorBill) error {
+	return r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", bill.TenantID, bill.ID).Save(bill).Error
+}
+
+func (r *billingRepository) ReplaceMatchingResults(ctx context.Context, tenantID, billID uuid.UUID, results []domain.InvoiceMatchingResult) error {
+	db := r.db(ctx).WithContext(ctx)
+	if err := db.Where("tenant_id = ? AND ap_vendor_bill_id = ?", tenantID, billID).Delete(&domain.InvoiceMatchingResult{}).Error; err != nil {
+		return err
+	}
+	if len(results) == 0 {
+		return nil
+	}
+	return db.Create(&results).Error
+}
+
+func (r *billingRepository) SaveInvoiceEvent(ctx context.Context, event *domain.InvoiceEvent) error {
+	return r.db(ctx).WithContext(ctx).Create(event).Error
+}
+
+func (r *billingRepository) CreateTaxRule(ctx context.Context, rule *domain.TaxRule) error {
+	return r.db(ctx).WithContext(ctx).Create(rule).Error
+}
+
+func (r *billingRepository) UpdateTaxRule(ctx context.Context, rule *domain.TaxRule) error {
+	return r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", rule.TenantID, rule.ID).Save(rule).Error
+}
+
+func (r *billingRepository) ListTaxRules(ctx context.Context, tenantID uuid.UUID) ([]*domain.TaxRule, error) {
+	var rows []*domain.TaxRule
+	err := r.db(ctx).WithContext(ctx).Where("tenant_id = ?", tenantID).Order("priority ASC, rule_code ASC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *billingRepository) FindTaxRule(ctx context.Context, tenantID, id uuid.UUID) (*domain.TaxRule, error) {
+	var rule domain.TaxRule
+	err := r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&rule).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("tax rule")
+	}
+	return &rule, err
+}
+
+func (r *billingRepository) FindApplicableTaxRules(ctx context.Context, tenantID uuid.UUID, customerCode, productCode, categoryCode, warehouseCode string, asOf time.Time) ([]domain.TaxRule, error) {
+	var rows []domain.TaxRule
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND is_active = TRUE", tenantID).
+		Where("effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)", asOf, asOf).
+		Where("(customer_code IS NULL OR customer_code = '' OR customer_code = ?)", customerCode).
+		Where("(product_code IS NULL OR product_code = '' OR product_code = ?)", productCode).
+		Where("(category_code IS NULL OR category_code = '' OR category_code = ?)", categoryCode).
+		Where("(warehouse_code IS NULL OR warehouse_code = '' OR warehouse_code = ?)", warehouseCode).
+		Order("priority ASC, rate DESC").
+		Find(&rows).Error
+	return rows, err
+}
+
+func (r *billingRepository) CreateDiscountRule(ctx context.Context, rule *domain.DiscountRule) error {
+	return r.db(ctx).WithContext(ctx).Create(rule).Error
+}
+
+func (r *billingRepository) UpdateDiscountRule(ctx context.Context, rule *domain.DiscountRule) error {
+	return r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", rule.TenantID, rule.ID).Save(rule).Error
+}
+
+func (r *billingRepository) ListDiscountRules(ctx context.Context, tenantID uuid.UUID) ([]*domain.DiscountRule, error) {
+	var rows []*domain.DiscountRule
+	err := r.db(ctx).WithContext(ctx).Where("tenant_id = ?", tenantID).Order("priority ASC, rule_code ASC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *billingRepository) FindDiscountRule(ctx context.Context, tenantID, id uuid.UUID) (*domain.DiscountRule, error) {
+	var rule domain.DiscountRule
+	err := r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&rule).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("discount rule")
+	}
+	return &rule, err
+}
+
+func (r *billingRepository) FindApplicableDiscountRules(ctx context.Context, tenantID uuid.UUID, customerCode, productCode, categoryCode, promoCode string, qty, amount float64, asOf time.Time) ([]domain.DiscountRule, error) {
+	var rows []domain.DiscountRule
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND is_active = TRUE", tenantID).
+		Where("effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)", asOf, asOf).
+		Where("(customer_code IS NULL OR customer_code = '' OR customer_code = ?)", customerCode).
+		Where("(product_code IS NULL OR product_code = '' OR product_code = ?)", productCode).
+		Where("(category_code IS NULL OR category_code = '' OR category_code = ?)", categoryCode).
+		Where("(promo_code IS NULL OR promo_code = '' OR promo_code = ?)", promoCode).
+		Where("(min_qty IS NULL OR min_qty <= ?)", qty).
+		Where("(min_amount IS NULL OR min_amount <= ?)", amount).
+		Order("priority ASC").
+		Find(&rows).Error
+	return rows, err
+}
