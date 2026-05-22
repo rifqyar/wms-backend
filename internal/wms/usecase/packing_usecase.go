@@ -48,8 +48,9 @@ type StartPackingInput struct {
 }
 
 type StartPackingOutput struct {
-	PackingID uuid.UUID `json:"packing_id"`
-	PackingNo string    `json:"packing_no"`
+	PackingID     uuid.UUID `json:"packing_id"`
+	PackingNo     string    `json:"packing_no"`
+	EligibleLines int       `json:"eligible_lines"`
 }
 
 type StartPackingUseCase struct {
@@ -74,10 +75,9 @@ func (uc *StartPackingUseCase) Execute(ctx context.Context, input StartPackingIn
 		if header.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if header.OutboundStatus != domain.OutboundStatusPicking &&
-			header.OutboundStatus != domain.OutboundStatusPicked &&
+		if header.OutboundStatus != domain.OutboundStatusPicked &&
 			header.OutboundStatus != domain.OutboundStatusPartiallyPicked {
-			return apperr.ErrConflict("outbound must be in PICKING or PICKED status to start packing")
+			return apperr.ErrConflict("outbound must have completed picking before packing can start")
 		}
 
 		existing, _ := uc.PackingRepo.FindByOutboundHeaderID(txCtx, input.TenantID, input.OutboundHeaderID)
@@ -93,12 +93,14 @@ func (uc *StartPackingUseCase) Execute(ctx context.Context, input StartPackingIn
 		packingNo := fmt.Sprintf("PK-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
 
 		details := make([]domain.PackingDetail, 0, len(header.Details))
+		blockingLines := make([]int, 0)
 		for _, d := range header.Details {
 			if d.LineStatus == domain.OutboundLineCancelled {
 				continue
 			}
 			if d.LineStatus != domain.OutboundLinePicked && d.LineStatus != domain.OutboundLinePartial {
-				return apperr.ErrConflict("all outbound lines must be picked before packing")
+				blockingLines = append(blockingLines, d.LineNo)
+				continue
 			}
 			packedQty := d.PickedQty
 			if packedQty <= 0 {
@@ -116,6 +118,12 @@ func (uc *StartPackingUseCase) Execute(ctx context.Context, input StartPackingIn
 				SerialNo:         d.SerialNo,
 			}
 			details = append(details, pd)
+		}
+		if len(blockingLines) > 0 {
+			return apperr.ErrConflict(fmt.Sprintf("packing blocked: outbound line(s) not picked: %v", blockingLines))
+		}
+		if len(details) == 0 {
+			return apperr.ErrConflict("packing blocked: no picked quantities are eligible for packing")
 		}
 
 		packing := &domain.Packing{
@@ -137,11 +145,6 @@ func (uc *StartPackingUseCase) Execute(ctx context.Context, input StartPackingIn
 			return fmt.Errorf("save packing: %w", err)
 		}
 
-		header.OutboundStatus = domain.OutboundStatusPacked
-		if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
-			return fmt.Errorf("update outbound status: %w", err)
-		}
-
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, packing.ID, "Packing", "PackingStarted", map[string]any{
 			"packing_id":         packing.ID.String(),
 			"packing_no":         packingNo,
@@ -150,8 +153,9 @@ func (uc *StartPackingUseCase) Execute(ctx context.Context, input StartPackingIn
 		})
 
 		output = StartPackingOutput{
-			PackingID: packing.ID,
-			PackingNo: packingNo,
+			PackingID:     packing.ID,
+			PackingNo:     packingNo,
+			EligibleLines: len(details),
 		}
 		return nil
 	})
@@ -335,6 +339,21 @@ func (uc *CompletePackingUseCase) Execute(ctx context.Context, input CompletePac
 
 		header, err := uc.OutboundRepo.FindHeaderByID(txCtx, packing.OutboundHeaderID)
 		if err == nil && header.TenantID == input.TenantID && header.WarehouseID == input.WarehouseID {
+			packedByDetail := make(map[uuid.UUID]float64, len(packing.Details))
+			for _, d := range packing.Details {
+				packedByDetail[d.OutboundDetailID] = d.PackedQty
+			}
+			for _, d := range header.Details {
+				if d.LineStatus == domain.OutboundLineCancelled {
+					continue
+				}
+				if packedQty, ok := packedByDetail[d.ID]; ok && packedQty > 0 {
+					d.LineStatus = domain.OutboundLinePacked
+					if err := uc.OutboundRepo.UpdateDetail(txCtx, &d); err != nil {
+						return fmt.Errorf("update outbound detail packed status: %w", err)
+					}
+				}
+			}
 			header.OutboundStatus = domain.OutboundStatusPacked
 			if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
 				uc.Log.Warn("failed to update outbound status on packing complete", zap.Error(err))

@@ -190,6 +190,30 @@ func outboundStatusForPicking(pickingStatus domain.PickingStatus) domain.Outboun
 	return domain.OutboundStatusPicking
 }
 
+func pickableOutboundQty(detail domain.OutboundDetail) float64 {
+	if detail.LineStatus == domain.OutboundLineAllocated {
+		return detail.OrderedQty
+	}
+	if detail.LineStatus != domain.OutboundLinePartial {
+		return 0
+	}
+
+	var metadata struct {
+		AllocatedQty float64 `json:"allocated_qty"`
+		ShortageQty  float64 `json:"shortage_qty"`
+	}
+	if len(detail.ExtensionData) > 0 {
+		_ = json.Unmarshal(detail.ExtensionData, &metadata)
+	}
+	if metadata.AllocatedQty > 0 {
+		return metadata.AllocatedQty
+	}
+	if metadata.ShortageQty > 0 && detail.OrderedQty > metadata.ShortageQty {
+		return detail.OrderedQty - metadata.ShortageQty
+	}
+	return 0
+}
+
 func (uc *BasePickingUseCase) syncOutboundFromResolvedPicking(ctx context.Context, picking *domain.Picking, status domain.PickingStatus) error {
 	confirmedByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
 	shortByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
@@ -214,7 +238,9 @@ func (uc *BasePickingUseCase) syncOutboundFromResolvedPicking(ctx context.Contex
 			}
 			shortQty := shortByOutboundDetail[d.ID]
 			d.PickedQty = confirmedQty
-			if shortQty > 0 {
+			if d.LineStatus == domain.OutboundLineCancelled {
+				// Cancelled outbound lines are intentionally excluded from completion math.
+			} else if shortQty > 0 {
 				d.LineStatus = domain.OutboundLinePartial
 			} else {
 				d.LineStatus = domain.OutboundLinePicked
@@ -254,8 +280,8 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 		if wave.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if wave.WaveStatus != domain.WaveStatusReleased {
-			return apperr.ErrConflict("wave must be in RELEASED status to generate picking tasks")
+		if wave.WaveStatus != domain.WaveStatusReleased && wave.WaveStatus != domain.WaveStatusPicking {
+			return apperr.ErrConflict("wave must be in RELEASED or PICKING status to generate picking tasks")
 		}
 
 		now := time.Now().UTC()
@@ -284,7 +310,8 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 			}
 
 			for _, d := range header.Details {
-				if d.LineStatus == domain.OutboundLineCancelled {
+				pickQty := pickableOutboundQty(d)
+				if d.LineStatus == domain.OutboundLineCancelled || pickQty <= 0 {
 					continue
 				}
 
@@ -352,7 +379,7 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 					OutboundDetailID: candidate.Detail.ID,
 					ProductID:        candidate.Detail.ProductID,
 					SourceBinID:      candidate.SourceBinID,
-					PickedQty:        candidate.Detail.OrderedQty,
+					PickedQty:        pickableOutboundQty(candidate.Detail),
 					ConfirmedQty:     0,
 					ShortQty:         0,
 					BatchNo:          candidate.Detail.BatchNo,
@@ -361,13 +388,13 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 				}
 				details = append(details, pd)
 				totalLines++
-				totalQty += candidate.Detail.OrderedQty
+				totalQty += pd.PickedQty
 
 				taskPayload, _ := json.Marshal(map[string]any{
 					"picking_id":            pickingID.String(),
 					"picking_detail_id":     pd.ID.String(),
 					"product_id":            candidate.Detail.ProductID.String(),
-					"ordered_qty":           candidate.Detail.OrderedQty,
+					"ordered_qty":           pd.PickedQty,
 					"picking_strategy":      metadata.PickingStrategy,
 					"picking_strategy_code": metadata.PickingStrategyCode,
 					"cluster_id":            metadata.ClusterID,
@@ -528,6 +555,13 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 				if err := createPicking(grouped[headerID], metadata); err != nil {
 					return err
 				}
+			}
+		}
+
+		if len(output.PickingTasks) > 0 {
+			wave.WaveStatus = domain.WaveStatusPicking
+			if err := uc.WaveRepo.Update(txCtx, wave); err != nil {
+				return fmt.Errorf("update wave status to picking: %w", err)
 			}
 		}
 
@@ -954,7 +988,7 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 		if picking.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-if picking.PickingStatus != domain.PickingStatusInProgress && picking.PickingStatus != domain.PickingStatusPartiallyPicked {
+		if picking.PickingStatus != domain.PickingStatusInProgress && picking.PickingStatus != domain.PickingStatusPartiallyPicked {
 			return apperr.ErrConflict("picking must be IN_PROGRESS or PARTIALLY_PICKED to complete")
 		}
 
@@ -1010,7 +1044,9 @@ if picking.PickingStatus != domain.PickingStatusInProgress && picking.PickingSta
 				}
 				shortQty := shortByOutboundDetail[d.ID]
 				d.PickedQty = confirmedQty
-				if shortQty > 0 {
+				if d.LineStatus == domain.OutboundLineCancelled {
+					// Keep cancelled outbound lines cancelled while still allowing the task to complete.
+				} else if shortQty > 0 {
 					d.LineStatus = domain.OutboundLinePartial
 				} else {
 					d.LineStatus = domain.OutboundLinePicked
@@ -1064,9 +1100,9 @@ type CancelPickLineInput struct {
 }
 
 type CancelPickLineOutput struct {
-	PickingID uuid.UUID `json:"picking_id"`
-	DetailID  uuid.UUID `json:"detail_id"`
-	LineStatus string   `json:"line_status"`
+	PickingID  uuid.UUID `json:"picking_id"`
+	DetailID   uuid.UUID `json:"detail_id"`
+	LineStatus string    `json:"line_status"`
 }
 
 type CancelPickLineUseCase struct {
@@ -1144,10 +1180,10 @@ func (uc *CancelPickLineUseCase) Execute(ctx context.Context, input CancelPickLi
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PickingDetail", "PickLineCancelled", map[string]any{
-			"picking_id":     picking.ID.String(),
-			"detail_id":      detail.ID.String(),
-			"denial_reason":  input.DenialReason,
-			"cancelled_qty":  detail.PickedQty,
+			"picking_id":    picking.ID.String(),
+			"detail_id":     detail.ID.String(),
+			"denial_reason": input.DenialReason,
+			"cancelled_qty": detail.PickedQty,
 		})
 		if allResolved {
 			eventType := "PickingCompleted"

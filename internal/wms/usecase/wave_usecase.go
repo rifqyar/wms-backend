@@ -127,16 +127,31 @@ func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveIn
 			if header.OutboundStatus == domain.OutboundStatusCancelled {
 				return apperr.ErrConflict("cannot add cancelled outbound to wave")
 			}
+			if header.OutboundStatus != domain.OutboundStatusConfirmed {
+				return apperr.ErrConflict("only confirmed, allocated outbound requests can be added to a wave")
+			}
 
 			if header.WaveID != nil {
 				return apperr.ErrConflict("outbound already assigned to a wave")
 			}
 
-			totalOrders++
-			totalLines += len(header.Details)
+			eligibleLines := 0
+			var eligibleQty float64
 			for _, d := range header.Details {
-				totalQty += d.OrderedQty
+				if d.LineStatus == domain.OutboundLineAllocated || d.LineStatus == domain.OutboundLinePartial {
+					if d.SourceBinID == nil {
+						return apperr.ErrConflict("allocated outbound line is missing source bin")
+					}
+					eligibleLines++
+					eligibleQty += d.OrderedQty
+				}
 			}
+			if eligibleLines == 0 {
+				return apperr.ErrConflict("outbound has no allocated lines eligible for wave planning")
+			}
+			totalOrders++
+			totalLines += eligibleLines
+			totalQty += eligibleQty
 
 			waveOrder := domain.WaveOrder{
 				ID:               uuid.New(),
@@ -187,9 +202,6 @@ func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveIn
 			}
 			waveIDCopy := wave.ID
 			header.WaveID = &waveIDCopy
-			if header.OutboundStatus == domain.OutboundStatusDraft {
-				header.OutboundStatus = domain.OutboundStatusConfirmed
-			}
 			if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
 				return fmt.Errorf("update outbound header with wave: %w", err)
 			}
@@ -331,6 +343,15 @@ func (uc *ReleaseWaveUseCase) Execute(ctx context.Context, input ReleaseWaveInpu
 		}
 		if wave.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
+		}
+		if wave.WaveStatus == domain.WaveStatusReleased || wave.WaveStatus == domain.WaveStatusPicking {
+			output.WaveID = wave.ID
+			output.WaveNo = wave.WaveNo
+			output.Status = wave.WaveStatus.String()
+			if wave.ReleasedAt != nil {
+				output.ReleasedAt = *wave.ReleasedAt
+			}
+			return nil
 		}
 		if wave.WaveStatus != domain.WaveStatusDraft {
 			return apperr.ErrConflict("wave can only be released from DRAFT status")

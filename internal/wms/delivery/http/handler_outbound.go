@@ -793,7 +793,23 @@ func (h *Handler) ReleaseWave(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "wave released", out)
+
+	pickingOut, pickErr := h.generatePickingUC.Execute(ctx, usecase.GeneratePickingInput{
+		TenantID:        tenantID,
+		WarehouseID:     warehouseID,
+		WaveID:          id,
+		UserID:          userID,
+		PickingStrategy: int16(usecase.PickingStrategyOrder),
+	})
+	if pickErr != nil {
+		response.Error(c, pickErr)
+		return
+	}
+
+	response.OK(c, "wave released and picking tasks generated", gin.H{
+		"wave":          out,
+		"picking_tasks": pickingOut.PickingTasks,
+	})
 }
 
 // ---- Create Load Plan ----------------------------------------------------

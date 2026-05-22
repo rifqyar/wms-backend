@@ -75,5 +75,7 @@ func (r *packingRepository) List(ctx context.Context, tenantID, warehouseID uuid
 }
 
 func (r *packingRepository) Update(ctx context.Context, packing *domain.Packing) error {
-	return r.db(ctx).WithContext(ctx).Save(packing).Error
+	return r.db(ctx).WithContext(ctx).
+		Session(&gorm.Session{FullSaveAssociations: true}).
+		Save(packing).Error
 }
