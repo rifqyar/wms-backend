@@ -588,10 +588,10 @@ func (uc *SalesOrderWorkflowUseCase) ReleaseHold(ctx context.Context, input Sale
 		if err := uc.orderRepo.ReleaseActiveHolds(txCtx, input.TenantID, order.ID, input.UserID, strings.TrimSpace(input.Reason)); err != nil {
 			return err
 		}
-		order.OrderStatus = newStatus
-		if err := uc.orderRepo.Update(txCtx, order); err != nil {
+		if err := uc.orderRepo.UpdateSalesOrderStatus(txCtx, input.TenantID, order.ID, newStatus); err != nil {
 			return err
 		}
+		order.OrderStatus = newStatus
 		if err := uc.orderRepo.RestoreSalesOrderLinesAfterHold(txCtx, input.TenantID, order.ID); err != nil {
 			return err
 		}

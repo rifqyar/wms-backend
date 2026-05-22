@@ -178,10 +178,17 @@ func (r *orderRepository) ReleaseActiveHolds(ctx context.Context, tenantID, orde
 	if releasedBy != nil {
 		updates["released_by"] = *releasedBy
 	}
-	return r.db(ctx).WithContext(ctx).
+	res := r.db(ctx).WithContext(ctx).
 		Model(&domain.OrderHold{}).
 		Where("tenant_id = ? AND sales_order_id = ? AND released_at IS NULL", tenantID, orderID).
-		Updates(updates).Error
+		Updates(updates)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return apperr.ErrConflict("sales order has no active hold to release")
+	}
+	return nil
 }
 
 func (r *orderRepository) MarkSalesOrderLinesOnHold(ctx context.Context, tenantID, orderID uuid.UUID) error {
@@ -261,10 +268,10 @@ func (r *orderRepository) RestoreSalesOrderLinesAfterHold(ctx context.Context, t
 	return r.db(ctx).WithContext(ctx).Exec(`
 		UPDATE oms.oms_sales_order_details
 		SET line_status = CASE
-			WHEN shipped_qty >= ordered_qty THEN ?
-			WHEN allocated_qty >= ordered_qty THEN ?
-			WHEN allocated_qty > 0 THEN ?
-			ELSE ?
+			WHEN shipped_qty >= ordered_qty THEN ?::smallint
+			WHEN allocated_qty >= ordered_qty THEN ?::smallint
+			WHEN allocated_qty > 0 THEN ?::smallint
+			ELSE ?::smallint
 		END
 		WHERE tenant_id = ?
 		  AND sales_order_id = ?
