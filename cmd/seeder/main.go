@@ -51,6 +51,17 @@ func main() {
 		log_.Fatal("failed to apply migrations", zap.Error(err))
 	}
 
+	orderAccessOnly := strings.EqualFold(os.Getenv("SEED_ORDER_ACCESS_ONLY"), "true") ||
+		strings.EqualFold(os.Getenv("SEED_ORDER_ACCESS_ONLY"), "1")
+	if orderAccessOnly {
+		log_.Info("--- Seeding OMS order access only ---")
+		if err := SeedOrderAccessOnly(); err != nil {
+			log_.Fatal("failed to seed OMS order access", zap.Error(err))
+		}
+		log_.Info("OMS order access seed completed successfully!")
+		return
+	}
+
 	if resetData {
 		log_.Info("--- Resetting all application data ---")
 		if err := ResetAllData(); err != nil {

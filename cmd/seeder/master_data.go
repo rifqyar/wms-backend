@@ -930,6 +930,11 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 	salesAdminPerms = append(salesAdminPerms, approvalPermissionSet()...)
 	salesAdminPerms = append(salesAdminPerms, outboundReadOnlyPermissionSet()...)
 
+	salesUserPerms := append(
+		permissionSet([]string{rbac.ModuleOMS}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate}),
+		salesOrderWriterPermissionSet()...,
+	)
+
 	purchasingAdminPerms := append(
 		permissionSet([]string{rbac.ModuleOMS, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionApprove}),
 		purchaseOrderPermissionSet()...,
@@ -940,6 +945,11 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		string(rbac.PermissionApprovalExecute),
 	}...)
 	purchasingAdminPerms = append(purchasingAdminPerms, outboundReadOnlyPermissionSet()...)
+
+	procurementUserPerms := append(
+		permissionSet([]string{rbac.ModuleOMS}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate}),
+		purchaseOrderWriterPermissionSet()...,
+	)
 
 	warehouseManagerPerms := append(
 		permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}),
@@ -972,6 +982,9 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		{"AP_STAFF", "AP Staff", true, apStaffPerms},
 		{"VIEWER", "Viewer", true, viewerPerms},
 		{"SALES_ADMIN", "Sales Admin", true, salesAdminPerms},
+		{"SALES_USER", "Sales User", true, salesUserPerms},
+		{"PROCUREMENT_ADMIN", "Procurement Admin", true, purchasingAdminPerms},
+		{"PROCUREMENT_USER", "Procurement User", true, procurementUserPerms},
 		{"PURCHASING_ADMIN", "Purchasing Admin", true, purchasingAdminPerms},
 		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
 		{"MANAGER_TENANT", "Manager Tenant", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...)},
@@ -1050,6 +1063,14 @@ func salesOrderPermissionSet() []string {
 	}
 }
 
+func salesOrderWriterPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionSalesOrderView),
+		string(rbac.PermissionSalesOrderCreate),
+		string(rbac.PermissionSalesOrderUpdate),
+	}
+}
+
 func purchaseOrderPermissionSet() []string {
 	return []string{
 		string(rbac.PermissionPurchaseOrderView),
@@ -1057,6 +1078,14 @@ func purchaseOrderPermissionSet() []string {
 		string(rbac.PermissionPurchaseOrderUpdate),
 		string(rbac.PermissionPurchaseOrderApprove),
 		string(rbac.PermissionPurchaseOrderCancel),
+	}
+}
+
+func purchaseOrderWriterPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionPurchaseOrderView),
+		string(rbac.PermissionPurchaseOrderCreate),
+		string(rbac.PermissionPurchaseOrderUpdate),
 	}
 }
 
@@ -1211,6 +1240,10 @@ func seedUsers(db *gorm.DB, data *seededData) error {
 			{fmt.Sprintf("%s_finance_admin", tenantCode), fmt.Sprintf("finance.admin@%s.wms.local", tenantCode), billingUserNames(tenantCode)[0], "FINANCE_ADMIN", "", 0},
 			{fmt.Sprintf("%s_ar_staff", tenantCode), fmt.Sprintf("ar.staff@%s.wms.local", tenantCode), billingUserNames(tenantCode)[1], "AR_STAFF", "", 0},
 			{fmt.Sprintf("%s_ap_staff", tenantCode), fmt.Sprintf("ap.staff@%s.wms.local", tenantCode), billingUserNames(tenantCode)[2], "AP_STAFF", "", 0},
+			{fmt.Sprintf("%s_sales_admin", tenantCode), fmt.Sprintf("sales.admin@%s.wms.local", tenantCode), orderUserNames(tenantCode)[0], "SALES_ADMIN", firstWarehouseCode(data, tenantCode), 3},
+			{fmt.Sprintf("%s_sales_user", tenantCode), fmt.Sprintf("sales.user@%s.wms.local", tenantCode), orderUserNames(tenantCode)[1], "SALES_USER", firstWarehouseCode(data, tenantCode), 1},
+			{fmt.Sprintf("%s_procurement_admin", tenantCode), fmt.Sprintf("procurement.admin@%s.wms.local", tenantCode), orderUserNames(tenantCode)[2], "PROCUREMENT_ADMIN", firstWarehouseCode(data, tenantCode), 3},
+			{fmt.Sprintf("%s_procurement_user", tenantCode), fmt.Sprintf("procurement.user@%s.wms.local", tenantCode), orderUserNames(tenantCode)[3], "PROCUREMENT_USER", firstWarehouseCode(data, tenantCode), 1},
 		}
 
 		for _, row := range roleUsers {
@@ -1264,6 +1297,21 @@ func billingUserNames(tenantCode string) []string {
 	return []string{"Finance Admin", "AR Staff", "AP Staff"}
 }
 
+func orderUserNames(tenantCode string) []string {
+	names := map[string][]string{
+		"FROZEN":   {"Nadia Sales Admin", "Dimas Sales User", "Putri Procurement Admin", "Reno Procurement User"},
+		"STEEL":    {"Surya Sales Admin", "Adit Sales User", "Mega Procurement Admin", "Tama Procurement User"},
+		"INDOFOOD": {"Kirana Sales Admin", "Bimo Sales User", "Salsa Procurement Admin", "Raka Procurement User"},
+		"UNILEVER": {"Vera Sales Admin", "Dion Sales User", "Nina Procurement Admin", "Farhan Procurement User"},
+		"KALBE":    {"Tasya Sales Admin", "Iqbal Sales User", "Melly Procurement Admin", "Yoga Procurement User"},
+		"GGRM":     {"Ratri Sales Admin", "Dika Sales User", "Seno Procurement Admin", "Ira Procurement User"},
+	}
+	if v, ok := names[tenantCode]; ok {
+		return v
+	}
+	return []string{"Sales Admin", "Sales User", "Procurement Admin", "Procurement User"}
+}
+
 func seedUser(db *gorm.DB, tenantID uuid.UUID, username, email, fullName, passwordHash string, isSuper bool, roleID uuid.UUID) (*iam_domain.User, error) {
 	user := iam_domain.User{
 		TenantID:     tenantID,
@@ -1278,6 +1326,9 @@ func seedUser(db *gorm.DB, tenantID uuid.UUID, username, email, fullName, passwo
 	if err := db.Omit("ID").Where("tenant_id = ? AND username = ?", tenantID, username).
 		Assign(iam_domain.User{Email: email, FullName: fullName, UserStatus: iam_domain.UserStatusActive, IsSuperAdmin: isSuper, UpdatedAt: time.Now().UTC()}).
 		FirstOrCreate(&user).Error; err != nil {
+		return nil, err
+	}
+	if err := db.Where("tenant_id = ? AND username = ?", tenantID, username).First(&user).Error; err != nil {
 		return nil, err
 	}
 

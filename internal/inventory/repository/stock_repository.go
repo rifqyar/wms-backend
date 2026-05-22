@@ -150,6 +150,7 @@ func (r *stockRepository) Update(ctx context.Context, balance *domain.InventoryB
 
 func (r *stockRepository) UpdateBalance(ctx context.Context, balance *domain.InventoryBalance) error {
 	return r.db(ctx).WithContext(ctx).
+		Model(&domain.InventoryBalance{}).
 		Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
 			balance.TenantID, balance.WarehouseID, balance.ProductID, balance.BinLocationID, balance.InventoryStatus, balance.BatchNo, balance.SerialNo).
 		Updates(map[string]interface{}{
