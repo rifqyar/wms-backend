@@ -631,6 +631,7 @@ type WaveGroupingRequest struct {
 type GenerateWaveRequest struct {
 	WaveType    *int16              `json:"wave_type,omitempty"`
 	Priority    *int16              `json:"priority,omitempty"`
+	Plan        bool                `json:"plan,omitempty"`
 	Grouping    WaveGroupingRequest `json:"grouping"`
 	OutboundIDs []string            `json:"outbound_ids" validate:"required,min=1"`
 }
@@ -688,6 +689,7 @@ func (h *Handler) GenerateWave(c *gin.Context) {
 		WarehouseID: warehouseID,
 		WaveType:    req.WaveType,
 		Priority:    req.Priority,
+		Plan:        req.Plan,
 		Grouping: usecase.WaveGroupingCriteria{
 			ShipmentDate:     shipmentDate,
 			TruckDeparture:   truckDeparture,
@@ -769,6 +771,33 @@ func (h *Handler) GetWaveByID(c *gin.Context) {
 	response.OK(c, "wave retrieved", toWaveResponse(out.Wave))
 }
 
+// ---- Plan Wave -----------------------------------------------------------
+
+func (h *Handler) PlanWave(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.planWaveUC.Execute(ctx, usecase.PlanWaveInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		WaveID:      id,
+		UserID:      userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "wave planned", out)
+}
+
 // ---- Release Wave --------------------------------------------------------
 
 func (h *Handler) ReleaseWave(c *gin.Context) {
@@ -810,6 +839,49 @@ func (h *Handler) ReleaseWave(c *gin.Context) {
 		"wave":          out,
 		"picking_tasks": pickingOut.PickingTasks,
 	})
+}
+
+// ---- Cancel Wave ---------------------------------------------------------
+
+type CancelWaveRequest struct {
+	Reason string `json:"reason"`
+}
+
+func (h *Handler) CancelWave(c *gin.Context) {
+	h.cancelWave(c, false)
+}
+
+func (h *Handler) SupervisorCancelWave(c *gin.Context) {
+	h.cancelWave(c, true)
+}
+
+func (h *Handler) cancelWave(c *gin.Context, supervisorOverride bool) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var req CancelWaveRequest
+	_ = c.ShouldBindJSON(&req)
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.cancelWaveUC.Execute(ctx, usecase.CancelWaveInput{
+		TenantID:           tenantID,
+		WarehouseID:        warehouseID,
+		WaveID:             id,
+		UserID:             userID,
+		Reason:             req.Reason,
+		SupervisorOverride: supervisorOverride,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "wave cancelled", out)
 }
 
 // ---- Create Load Plan ----------------------------------------------------

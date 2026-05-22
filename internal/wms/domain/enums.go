@@ -246,22 +246,28 @@ func (s WmsShipmentStatus) String() string {
 type WaveStatus int16
 
 const (
-	WaveStatusDraft    WaveStatus = 0
-	WaveStatusReleased WaveStatus = 1
-	WaveStatusPicking  WaveStatus = 2
-	WaveStatusComplete WaveStatus = 3
+	WaveStatusDraft     WaveStatus = 0
+	WaveStatusPlanned   WaveStatus = 1
+	WaveStatusReleased  WaveStatus = 2
+	WaveStatusPicking   WaveStatus = 3
+	WaveStatusCompleted WaveStatus = 4
+	WaveStatusCancelled WaveStatus = 9
 )
 
 func (s WaveStatus) String() string {
 	switch s {
 	case WaveStatusDraft:
 		return "DRAFT"
+	case WaveStatusPlanned:
+		return "PLANNED"
 	case WaveStatusReleased:
 		return "RELEASED"
 	case WaveStatusPicking:
 		return "PICKING"
-	case WaveStatusComplete:
-		return "COMPLETE"
+	case WaveStatusCompleted:
+		return "COMPLETED"
+	case WaveStatusCancelled:
+		return "CANCELLED"
 	default:
 		return "UNKNOWN"
 	}

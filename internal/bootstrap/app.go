@@ -408,6 +408,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	waveRepo := wmsRepo.NewWaveRepository(dbManager.Core())
 	loadPlanRepo := wmsRepo.NewLoadPlanRepository(dbManager.Core())
 	allocationPrefRepo := wmsUC.NewAllocationPreferenceRepository(dbManager.Core())
+	pickingRepo := wmsRepo.NewPickingRepository(dbManager.Core())
+	laborRepo := taskRepoPkg.NewLaborRepository(dbManager.Core())
 
 	// Outbound — Allocation usecases
 	baseAllocation := wmsUC.BaseAllocationUseCase{
@@ -435,6 +437,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	baseWave := wmsUC.BaseWaveUseCase{
 		OutboundRepo: outboundRepo,
 		WaveRepo:     waveRepo,
+		PickingRepo:  pickingRepo,
+		TaskRepo:     taskRepo,
 		LoadPlanRepo: loadPlanRepo,
 		OutboxRepo:   outboxRepo,
 		Uow:          coreTxManager,
@@ -443,16 +447,17 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	generateWaveUC := wmsUC.NewGenerateWaveUseCase(baseWave)
 	listWavesUC := wmsUC.NewListWavesUseCase(baseWave)
 	getWaveByIDUC := wmsUC.NewGetWaveByIDUseCase(baseWave)
+	planWaveUC := wmsUC.NewPlanWaveUseCase(baseWave)
 	releaseWaveUC := wmsUC.NewReleaseWaveUseCase(baseWave)
+	cancelWaveUC := wmsUC.NewCancelWaveUseCase(baseWave)
 	createLoadPlanUC := wmsUC.NewCreateLoadPlanUseCase(baseWave)
 	getLoadPlanByIDUC := wmsUC.NewGetLoadPlanByIDUseCase(baseWave)
 	listLoadPlansUC := wmsUC.NewListLoadPlansUseCase(baseWave)
-	laborRepo := taskRepoPkg.NewLaborRepository(dbManager.Core())
 
 	// Outbound — Picking usecases
 	basePicking := wmsUC.BasePickingUseCase{
 		OutboundRepo:    outboundRepo,
-		PickingRepo:     wmsRepo.NewPickingRepository(dbManager.Core()),
+		PickingRepo:     pickingRepo,
 		WaveRepo:        waveRepo,
 		TaskRepo:        taskRepo,
 		LaborRepo:       laborRepo,
@@ -598,7 +603,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		generateWaveUC,
 		listWavesUC,
 		getWaveByIDUC,
+		planWaveUC,
 		releaseWaveUC,
+		cancelWaveUC,
 		createLoadPlanUC,
 		getLoadPlanByIDUC,
 		listLoadPlansUC,

@@ -11,6 +11,8 @@ import (
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
+	task_domain "github.com/rifqyar/wms-backend/internal/task/domain"
+	task_repo "github.com/rifqyar/wms-backend/internal/task/repository"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -21,6 +23,8 @@ import (
 type BaseWaveUseCase struct {
 	OutboundRepo repository.OutboundRepository
 	WaveRepo     repository.WaveRepository
+	PickingRepo  repository.PickingRepository
+	TaskRepo     task_repo.TaskRepository
 	LoadPlanRepo repository.LoadPlanRepository
 	OutboxRepo   OutboxSaver
 	Uow          transaction.UnitOfWork
@@ -60,6 +64,7 @@ type GenerateWaveInput struct {
 	WarehouseID uuid.UUID
 	WaveType    *int16               `json:"wave_type,omitempty"`
 	Priority    *int16               `json:"priority,omitempty"`
+	Plan        bool                 `json:"plan,omitempty"`
 	Grouping    WaveGroupingCriteria `json:"grouping"`
 	OutboundIDs []uuid.UUID          `json:"outbound_ids"`
 	UserID      uuid.UUID
@@ -181,6 +186,9 @@ func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveIn
 			CreatedBy:        &input.UserID,
 			CreatedAt:        now,
 		}
+		if input.Plan {
+			wave.WaveStatus = domain.WaveStatusPlanned
+		}
 
 		if err := uc.WaveRepo.Save(txCtx, wave); err != nil {
 			return fmt.Errorf("save wave: %w", err)
@@ -219,11 +227,76 @@ func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveIn
 			"total_orders": totalOrders,
 			"outbound_ids": input.OutboundIDs,
 		})
+		if input.Plan {
+			_ = uc.emitOutboxEvent(txCtx, input.TenantID, wave.ID, "Wave", "WavePlanned", map[string]any{
+				"wave_id":    wave.ID.String(),
+				"wave_no":    wave.WaveNo,
+				"planned_by": input.UserID.String(),
+			})
+		}
 
 		return nil
 	})
 
 	return output, err
+}
+
+// ---- Plan Wave ----
+
+type PlanWaveInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	WaveID      uuid.UUID
+	UserID      uuid.UUID
+}
+
+type PlanWaveOutput struct {
+	WaveID uuid.UUID `json:"wave_id"`
+	WaveNo string    `json:"wave_no"`
+	Status string    `json:"status"`
+}
+
+type PlanWaveUseCase struct {
+	BaseWaveUseCase
+}
+
+func NewPlanWaveUseCase(base BaseWaveUseCase) *PlanWaveUseCase {
+	return &PlanWaveUseCase{BaseWaveUseCase: base}
+}
+
+func (uc *PlanWaveUseCase) Execute(ctx context.Context, input PlanWaveInput) (*PlanWaveOutput, error) {
+	var output PlanWaveOutput
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		wave, err := uc.WaveRepo.FindByID(txCtx, input.WaveID)
+		if err != nil {
+			return apperr.ErrNotFound("wave not found")
+		}
+		if wave.TenantID != input.TenantID {
+			return apperr.ErrForbidden("tenant mismatch")
+		}
+		if wave.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("warehouse mismatch")
+		}
+		if wave.WaveStatus == domain.WaveStatusPlanned {
+			output = PlanWaveOutput{WaveID: wave.ID, WaveNo: wave.WaveNo, Status: wave.WaveStatus.String()}
+			return nil
+		}
+		if wave.WaveStatus != domain.WaveStatusDraft {
+			return apperr.ErrConflict("wave can only be planned from DRAFT status")
+		}
+		wave.WaveStatus = domain.WaveStatusPlanned
+		if err := uc.WaveRepo.Update(txCtx, wave); err != nil {
+			return fmt.Errorf("plan wave: %w", err)
+		}
+		output = PlanWaveOutput{WaveID: wave.ID, WaveNo: wave.WaveNo, Status: wave.WaveStatus.String()}
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, wave.ID, "Wave", "WavePlanned", map[string]any{
+			"wave_id":    wave.ID.String(),
+			"wave_no":    wave.WaveNo,
+			"planned_by": input.UserID.String(),
+		})
+		return nil
+	})
+	return &output, err
 }
 
 // ---- List Waves ----
@@ -353,8 +426,8 @@ func (uc *ReleaseWaveUseCase) Execute(ctx context.Context, input ReleaseWaveInpu
 			}
 			return nil
 		}
-		if wave.WaveStatus != domain.WaveStatusDraft {
-			return apperr.ErrConflict("wave can only be released from DRAFT status")
+		if wave.WaveStatus != domain.WaveStatusPlanned {
+			return apperr.ErrConflict("wave can only be released from PLANNED status")
 		}
 
 		now := time.Now().UTC()
@@ -396,6 +469,219 @@ func (uc *ReleaseWaveUseCase) Execute(ctx context.Context, input ReleaseWaveInpu
 	})
 
 	return &output, err
+}
+
+// ---- Cancel Wave ----
+
+type CancelWaveInput struct {
+	TenantID           uuid.UUID
+	WarehouseID        uuid.UUID
+	WaveID             uuid.UUID
+	UserID             uuid.UUID
+	Reason             string
+	SupervisorOverride bool
+}
+
+type CancelWaveOutput struct {
+	WaveID uuid.UUID `json:"wave_id"`
+	WaveNo string    `json:"wave_no"`
+	Status string    `json:"status"`
+	Reason string    `json:"reason,omitempty"`
+}
+
+type CancelWaveUseCase struct {
+	BaseWaveUseCase
+}
+
+func NewCancelWaveUseCase(base BaseWaveUseCase) *CancelWaveUseCase {
+	return &CancelWaveUseCase{BaseWaveUseCase: base}
+}
+
+func (uc *CancelWaveUseCase) rejectCancel(ctx context.Context, tenantID uuid.UUID, wave *domain.Wave, reason string, userID uuid.UUID) error {
+	_ = uc.emitOutboxEvent(ctx, tenantID, wave.ID, "Wave", "WaveCancelRejected", map[string]any{
+		"wave_id":      wave.ID.String(),
+		"wave_no":      wave.WaveNo,
+		"reason":       reason,
+		"requested_by": userID.String(),
+	})
+	return apperr.ErrConflict(reason)
+}
+
+func (uc *CancelWaveUseCase) Execute(ctx context.Context, input CancelWaveInput) (*CancelWaveOutput, error) {
+	var output CancelWaveOutput
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		wave, err := uc.WaveRepo.FindByID(txCtx, input.WaveID)
+		if err != nil {
+			return apperr.ErrNotFound("wave not found")
+		}
+		if wave.TenantID != input.TenantID {
+			return apperr.ErrForbidden("tenant mismatch")
+		}
+		if wave.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("warehouse mismatch")
+		}
+		if wave.WaveStatus == domain.WaveStatusCancelled {
+			output = CancelWaveOutput{WaveID: wave.ID, WaveNo: wave.WaveNo, Status: wave.WaveStatus.String(), Reason: input.Reason}
+			return nil
+		}
+		if wave.WaveStatus == domain.WaveStatusCompleted {
+			return uc.rejectCancel(txCtx, input.TenantID, wave, "completed wave cannot be cancelled", input.UserID)
+		}
+
+		pickings := []*domain.Picking{}
+		if uc.PickingRepo != nil {
+			pickings, err = uc.PickingRepo.FindByWaveID(txCtx, input.TenantID, input.WarehouseID, wave.ID)
+			if err != nil {
+				return fmt.Errorf("load wave picking tasks: %w", err)
+			}
+		}
+		started := false
+		for _, picking := range pickings {
+			if picking.StartedAt != nil || picking.PickingStatus == domain.PickingStatusInProgress || picking.PickingStatus == domain.PickingStatusPartiallyPicked || picking.PickedQty > 0 || picking.ShortQty > 0 {
+				started = true
+				break
+			}
+		}
+
+		switch wave.WaveStatus {
+		case domain.WaveStatusDraft, domain.WaveStatusPlanned:
+		case domain.WaveStatusReleased:
+			if started {
+				return uc.rejectCancel(txCtx, input.TenantID, wave, "released wave cannot be cancelled because picking has started", input.UserID)
+			}
+		case domain.WaveStatusPicking:
+			if !input.SupervisorOverride {
+				return uc.rejectCancel(txCtx, input.TenantID, wave, "wave is already PICKING; supervisor override is required", input.UserID)
+			}
+		default:
+			return uc.rejectCancel(txCtx, input.TenantID, wave, "wave status is not safe for cancellation", input.UserID)
+		}
+
+		now := time.Now().UTC()
+		for _, picking := range pickings {
+			if input.SupervisorOverride || picking.PickingStatus == domain.PickingStatusPending {
+				picking.PickingStatus = domain.PickingStatusFailed
+				if picking.CompletedAt == nil {
+					picking.CompletedAt = &now
+				}
+				for i := range picking.Details {
+					if !isWavePickingLineResolved(picking.Details[i].LineStatus) {
+						reason := input.Reason
+						if reason == "" {
+							reason = "WAVE_CANCELLED"
+						}
+						picking.Details[i].LineStatus = domain.PickingLineCancelled
+						picking.Details[i].DenialReason = &reason
+						picking.Details[i].ConfirmedAt = &now
+					}
+				}
+				if uc.PickingRepo != nil {
+					if err := uc.PickingRepo.Update(txCtx, picking); err != nil {
+						return fmt.Errorf("cancel picking for wave: %w", err)
+					}
+				}
+			}
+		}
+
+		if uc.TaskRepo != nil {
+			docType := int16(9)
+			for _, wo := range wave.Orders {
+				tasks, err := uc.TaskRepo.FindBySourceDocument(txCtx, input.TenantID, wo.OutboundHeaderID, docType)
+				if err != nil {
+					return fmt.Errorf("load wave tasks: %w", err)
+				}
+				for _, task := range tasks {
+					if task.TaskType != task_domain.TaskTypePicking || !taskBelongsToWave(task, wave.ID) {
+						continue
+					}
+					if task.TaskStatus == task_domain.TaskStatusCompleted {
+						continue
+					}
+					task.TaskStatus = task_domain.TaskStatusCancelled
+					if task.CompletedAt == nil {
+						task.CompletedAt = &now
+					}
+					if err := uc.TaskRepo.Update(txCtx, task); err != nil {
+						return fmt.Errorf("cancel wave task: %w", err)
+					}
+					oldStatus := int16(task_domain.TaskStatusPending)
+					newStatus := int16(task_domain.TaskStatusCancelled)
+					_ = uc.TaskRepo.SaveHistory(txCtx, &task_domain.TaskHistory{
+						ID:        uuid.New(),
+						TaskID:    task.ID,
+						OldStatus: &oldStatus,
+						NewStatus: &newStatus,
+						Remarks:   "wave cancelled: " + input.Reason,
+						ChangedBy: &input.UserID,
+						ChangedAt: now,
+					})
+				}
+			}
+		}
+
+		for _, wo := range wave.Orders {
+			header, err := uc.OutboundRepo.FindHeaderByID(txCtx, wo.OutboundHeaderID)
+			if err != nil {
+				uc.Log.Warn("outbound header not found while cancelling wave", zap.Error(err))
+				continue
+			}
+			if header.TenantID != input.TenantID || header.WarehouseID != input.WarehouseID {
+				return apperr.ErrForbidden("outbound is outside current warehouse scope")
+			}
+			if header.OutboundStatus != domain.OutboundStatusShipped && header.OutboundStatus != domain.OutboundStatusCancelled {
+				header.OutboundStatus = domain.OutboundStatusConfirmed
+			}
+			header.WaveID = nil
+			if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
+				return fmt.Errorf("clear outbound wave assignment: %w", err)
+			}
+		}
+
+		wave.WaveStatus = domain.WaveStatusCancelled
+		if wave.CompletedAt == nil {
+			wave.CompletedAt = &now
+		}
+		if err := uc.WaveRepo.Update(txCtx, wave); err != nil {
+			return fmt.Errorf("cancel wave: %w", err)
+		}
+
+		eventType := "WaveCancelled"
+		if input.SupervisorOverride {
+			eventType = "WaveSupervisorCancelled"
+		}
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, wave.ID, "Wave", eventType, map[string]any{
+			"wave_id":      wave.ID.String(),
+			"wave_no":      wave.WaveNo,
+			"cancelled_by": input.UserID.String(),
+			"reason":       input.Reason,
+			"cancelled_at": now.Format(time.RFC3339),
+		})
+
+		output = CancelWaveOutput{WaveID: wave.ID, WaveNo: wave.WaveNo, Status: wave.WaveStatus.String(), Reason: input.Reason}
+		return nil
+	})
+	return &output, err
+}
+
+func isWavePickingLineResolved(status domain.PickingLineStatus) bool {
+	return status == domain.PickingLinePicked ||
+		status == domain.PickingLineShortPick ||
+		status == domain.PickingLineFailed ||
+		status == domain.PickingLineSkipped ||
+		status == domain.PickingLineCancelled
+}
+
+func taskBelongsToWave(task *task_domain.Task, waveID uuid.UUID) bool {
+	var payload struct {
+		WaveID string `json:"wave_id"`
+	}
+	if len(task.ExtensionData) == 0 {
+		return false
+	}
+	if err := json.Unmarshal(task.ExtensionData, &payload); err != nil {
+		return false
+	}
+	return payload.WaveID == waveID.String()
 }
 
 // ---- Create Load Plan ----
@@ -452,7 +738,7 @@ func (uc *CreateLoadPlanUseCase) Execute(ctx context.Context, input CreateLoadPl
 		if wave.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("wave warehouse mismatch")
 		}
-		if wave.WaveStatus == domain.WaveStatusDraft {
+		if wave.WaveStatus != domain.WaveStatusReleased && wave.WaveStatus != domain.WaveStatusPicking && wave.WaveStatus != domain.WaveStatusCompleted {
 			return apperr.ErrConflict("wave must be released before load planning")
 		}
 

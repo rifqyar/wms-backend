@@ -15,6 +15,7 @@ type PickingRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.Picking, error)
 	List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.PickingStatus) ([]*domain.Picking, int64, error)
 	FindByOutboundHeaderID(ctx context.Context, tenantID, outboundHeaderID uuid.UUID) ([]*domain.Picking, error)
+	FindByWaveID(ctx context.Context, tenantID, warehouseID, waveID uuid.UUID) ([]*domain.Picking, error)
 	Update(ctx context.Context, picking *domain.Picking) error
 }
 
@@ -70,6 +71,15 @@ func (r *pickingRepository) FindByOutboundHeaderID(ctx context.Context, tenantID
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Details").
 		Where("tenant_id = ? AND outbound_header_id = ?", tenantID, outboundHeaderID).
+		Find(&rows).Error
+	return rows, err
+}
+
+func (r *pickingRepository) FindByWaveID(ctx context.Context, tenantID, warehouseID, waveID uuid.UUID) ([]*domain.Picking, error) {
+	var rows []*domain.Picking
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND warehouse_id = ? AND wave_id = ?", tenantID, warehouseID, waveID).
 		Find(&rows).Error
 	return rows, err
 }

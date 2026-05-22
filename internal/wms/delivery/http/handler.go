@@ -108,7 +108,9 @@ type Handler struct {
 	generateWaveUC *usecase.GenerateWaveUseCase
 	listWavesUC    *usecase.ListWavesUseCase
 	getWaveByIDUC  *usecase.GetWaveByIDUseCase
+	planWaveUC     *usecase.PlanWaveUseCase
 	releaseWaveUC  *usecase.ReleaseWaveUseCase
+	cancelWaveUC   *usecase.CancelWaveUseCase
 
 	// Outbound — Load Plan
 	createLoadPlanUC  *usecase.CreateLoadPlanUseCase
@@ -220,7 +222,9 @@ func NewHandler(
 	generateWaveUC *usecase.GenerateWaveUseCase,
 	listWavesUC *usecase.ListWavesUseCase,
 	getWaveByIDUC *usecase.GetWaveByIDUseCase,
+	planWaveUC *usecase.PlanWaveUseCase,
 	releaseWaveUC *usecase.ReleaseWaveUseCase,
+	cancelWaveUC *usecase.CancelWaveUseCase,
 	createLoadPlanUC *usecase.CreateLoadPlanUseCase,
 	getLoadPlanByIDUC *usecase.GetLoadPlanByIDUseCase,
 	listLoadPlansUC *usecase.ListLoadPlansUseCase,
@@ -318,7 +322,9 @@ func NewHandler(
 		generateWaveUC:          generateWaveUC,
 		listWavesUC:             listWavesUC,
 		getWaveByIDUC:           getWaveByIDUC,
+		planWaveUC:              planWaveUC,
 		releaseWaveUC:           releaseWaveUC,
+		cancelWaveUC:            cancelWaveUC,
 		createLoadPlanUC:        createLoadPlanUC,
 		getLoadPlanByIDUC:       getLoadPlanByIDUC,
 		listLoadPlansUC:         listLoadPlansUC,
@@ -326,7 +332,7 @@ func NewHandler(
 		startPickingUC:          startPickingUC,
 		confirmPickLineUC:       confirmPickLineUC,
 		shortPickUC:             shortPickUC,
-		cancelPickLineUC:       cancelPickLineUC,
+		cancelPickLineUC:        cancelPickLineUC,
 		completePickingUC:       completePickingUC,
 		listPickingsUC:          listPickingsUC,
 		getPickingByIDUC:        getPickingByIDUC,
@@ -1231,9 +1237,21 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				middleware.RequirePermission(rbac.PermissionOutboundView),
 				h.GetWaveByID,
 			)
+			waves.POST("/:id/plan",
+				middleware.RequirePermission(rbac.PermissionOutboundWavePlan),
+				h.PlanWave,
+			)
 			waves.POST("/:id/release",
 				middleware.RequirePermission(rbac.PermissionOutboundWaveRelease),
 				h.ReleaseWave,
+			)
+			waves.POST("/:id/cancel",
+				middleware.RequirePermission(rbac.PermissionOutboundWaveCancel),
+				h.CancelWave,
+			)
+			waves.POST("/:id/supervisor-cancel",
+				middleware.RequirePermission(rbac.PermissionOutboundWaveSupervisorCancel),
+				h.SupervisorCancelWave,
 			)
 		}
 
@@ -1349,9 +1367,21 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 					middleware.RequirePermission(rbac.PermissionOutboundView),
 					h.GetWaveByID,
 				)
+				outboundWaves.POST("/:id/plan",
+					middleware.RequirePermission(rbac.PermissionOutboundWavePlan),
+					h.PlanWave,
+				)
 				outboundWaves.POST("/:id/release",
 					middleware.RequirePermission(rbac.PermissionOutboundWaveRelease),
 					h.ReleaseWave,
+				)
+				outboundWaves.POST("/:id/cancel",
+					middleware.RequirePermission(rbac.PermissionOutboundWaveCancel),
+					h.CancelWave,
+				)
+				outboundWaves.POST("/:id/supervisor-cancel",
+					middleware.RequirePermission(rbac.PermissionOutboundWaveSupervisorCancel),
+					h.SupervisorCancelWave,
 				)
 			}
 

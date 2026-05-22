@@ -258,6 +258,46 @@ func (uc *BasePickingUseCase) syncOutboundFromResolvedPicking(ctx context.Contex
 	return nil
 }
 
+func (uc *BasePickingUseCase) syncWaveStatusFromPickings(ctx context.Context, tenantID, warehouseID uuid.UUID, waveID *uuid.UUID) error {
+	if waveID == nil || uc.WaveRepo == nil || uc.PickingRepo == nil {
+		return nil
+	}
+	wave, err := uc.WaveRepo.FindByID(ctx, *waveID)
+	if err != nil {
+		return nil
+	}
+	if wave.TenantID != tenantID || wave.WarehouseID != warehouseID || wave.WaveStatus == domain.WaveStatusCancelled {
+		return nil
+	}
+	pickings, err := uc.PickingRepo.FindByWaveID(ctx, tenantID, warehouseID, *waveID)
+	if err != nil || len(pickings) == 0 {
+		return err
+	}
+	allDone := true
+	anyStarted := false
+	for _, p := range pickings {
+		if p.StartedAt != nil || p.PickingStatus == domain.PickingStatusInProgress || p.PickingStatus == domain.PickingStatusPartiallyPicked || p.PickedQty > 0 || p.ShortQty > 0 {
+			anyStarted = true
+		}
+		if p.PickingStatus != domain.PickingStatusCompleted && p.PickingStatus != domain.PickingStatusPartiallyPicked {
+			allDone = false
+		}
+	}
+	switch {
+	case allDone:
+		now := time.Now().UTC()
+		wave.WaveStatus = domain.WaveStatusCompleted
+		if wave.CompletedAt == nil {
+			wave.CompletedAt = &now
+		}
+	case anyStarted:
+		wave.WaveStatus = domain.WaveStatusPicking
+	default:
+		wave.WaveStatus = domain.WaveStatusReleased
+	}
+	return uc.WaveRepo.Update(ctx, wave)
+}
+
 type GeneratePickingUseCase struct {
 	BasePickingUseCase
 }
@@ -280,8 +320,8 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 		if wave.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if wave.WaveStatus != domain.WaveStatusReleased && wave.WaveStatus != domain.WaveStatusPicking {
-			return apperr.ErrConflict("wave must be in RELEASED or PICKING status to generate picking tasks")
+		if wave.WaveStatus != domain.WaveStatusReleased {
+			return apperr.ErrConflict("wave must be in RELEASED status to generate picking tasks")
 		}
 
 		now := time.Now().UTC()
@@ -558,13 +598,6 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 			}
 		}
 
-		if len(output.PickingTasks) > 0 {
-			wave.WaveStatus = domain.WaveStatusPicking
-			if err := uc.WaveRepo.Update(txCtx, wave); err != nil {
-				return fmt.Errorf("update wave status to picking: %w", err)
-			}
-		}
-
 		return nil
 	})
 
@@ -646,6 +679,9 @@ func (uc *StartPickingUseCase) Execute(ctx context.Context, input StartPickingIn
 
 		if err := uc.PickingRepo.Update(txCtx, picking); err != nil {
 			return fmt.Errorf("update picking: %w", err)
+		}
+		if err := uc.syncWaveStatusFromPickings(txCtx, input.TenantID, input.WarehouseID, picking.WaveID); err != nil {
+			return fmt.Errorf("update wave picking status: %w", err)
 		}
 
 		output = StartPickingOutput{
@@ -777,6 +813,9 @@ func (uc *ConfirmPickLineUseCase) Execute(ctx context.Context, input ConfirmPick
 		if allResolved {
 			if err := uc.syncOutboundFromResolvedPicking(txCtx, picking, status); err != nil {
 				return err
+			}
+			if err := uc.syncWaveStatusFromPickings(txCtx, input.TenantID, input.WarehouseID, picking.WaveID); err != nil {
+				return fmt.Errorf("update wave completion status: %w", err)
 			}
 		}
 
@@ -913,6 +952,9 @@ func (uc *ShortPickUseCase) Execute(ctx context.Context, input ShortPickInput) (
 			if err := uc.syncOutboundFromResolvedPicking(txCtx, picking, status); err != nil {
 				return err
 			}
+			if err := uc.syncWaveStatusFromPickings(txCtx, input.TenantID, input.WarehouseID, picking.WaveID); err != nil {
+				return fmt.Errorf("update wave completion status: %w", err)
+			}
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PickingDetail", "ShortPickRecorded", map[string]any{
@@ -1016,6 +1058,9 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 
 		if err := uc.PickingRepo.Update(txCtx, picking); err != nil {
 			return fmt.Errorf("update picking: %w", err)
+		}
+		if err := uc.syncWaveStatusFromPickings(txCtx, input.TenantID, input.WarehouseID, picking.WaveID); err != nil {
+			return fmt.Errorf("update wave completion status: %w", err)
 		}
 
 		confirmedByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
@@ -1176,6 +1221,9 @@ func (uc *CancelPickLineUseCase) Execute(ctx context.Context, input CancelPickLi
 		if allResolved {
 			if err := uc.syncOutboundFromResolvedPicking(txCtx, picking, status); err != nil {
 				return err
+			}
+			if err := uc.syncWaveStatusFromPickings(txCtx, input.TenantID, input.WarehouseID, picking.WaveID); err != nil {
+				return fmt.Errorf("update wave completion status: %w", err)
 			}
 		}
 
