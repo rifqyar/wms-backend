@@ -139,6 +139,97 @@ func decodePickingMetadata(raw []byte) pickingMetadata {
 	return metadata
 }
 
+func isResolvedPickLine(status domain.PickingLineStatus) bool {
+	return status == domain.PickingLinePicked ||
+		status == domain.PickingLineShortPick ||
+		status == domain.PickingLineCancelled
+}
+
+func aggregatePickingStatus(picking *domain.Picking) (domain.PickingStatus, float64, float64, bool) {
+	var totalPicked float64
+	var totalShort float64
+	allResolved := len(picking.Details) > 0
+	hasShort := false
+	hasActive := false
+
+	for _, d := range picking.Details {
+		totalPicked += d.ConfirmedQty
+		totalShort += d.ShortQty
+		if d.LineStatus == domain.PickingLineShortPick || d.ShortQty > 0 {
+			hasShort = true
+		}
+		if !isResolvedPickLine(d.LineStatus) {
+			allResolved = false
+		}
+		if d.LineStatus != domain.PickingLinePending || d.ConfirmedQty > 0 || d.ShortQty > 0 {
+			hasActive = true
+		}
+	}
+
+	switch {
+	case allResolved && hasShort:
+		return domain.PickingStatusPartiallyPicked, totalPicked, totalShort, true
+	case allResolved:
+		return domain.PickingStatusCompleted, totalPicked, totalShort, true
+	case hasActive || picking.StartedAt != nil:
+		return domain.PickingStatusInProgress, totalPicked, totalShort, false
+	default:
+		return domain.PickingStatusPending, totalPicked, totalShort, false
+	}
+}
+
+func outboundStatusForPicking(pickingStatus domain.PickingStatus) domain.OutboundStatus {
+	if pickingStatus == domain.PickingStatusPartiallyPicked {
+		return domain.OutboundStatusPartiallyPicked
+	}
+	if pickingStatus == domain.PickingStatusCompleted {
+		return domain.OutboundStatusPicked
+	}
+	return domain.OutboundStatusPicking
+}
+
+func (uc *BasePickingUseCase) syncOutboundFromResolvedPicking(ctx context.Context, picking *domain.Picking, status domain.PickingStatus) error {
+	confirmedByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
+	shortByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
+	for _, d := range picking.Details {
+		confirmedByOutboundDetail[d.OutboundDetailID] = d.ConfirmedQty
+		shortByOutboundDetail[d.OutboundDetailID] = d.ShortQty
+	}
+	updatedHeaders := make(map[uuid.UUID]bool)
+	for outboundDetailID := range confirmedByOutboundDetail {
+		header, err := uc.OutboundRepo.FindHeaderByDetailID(ctx, picking.TenantID, outboundDetailID)
+		if err != nil {
+			uc.Log.Warn("outbound header not found on picking sync", zap.Error(err), zap.String("outbound_detail_id", outboundDetailID.String()))
+			continue
+		}
+		if updatedHeaders[header.ID] {
+			continue
+		}
+		for _, d := range header.Details {
+			confirmedQty, ok := confirmedByOutboundDetail[d.ID]
+			if !ok {
+				continue
+			}
+			shortQty := shortByOutboundDetail[d.ID]
+			d.PickedQty = confirmedQty
+			if shortQty > 0 {
+				d.LineStatus = domain.OutboundLinePartial
+			} else {
+				d.LineStatus = domain.OutboundLinePicked
+			}
+			if err := uc.OutboundRepo.UpdateDetail(ctx, &d); err != nil {
+				return fmt.Errorf("update outbound detail picked qty: %w", err)
+			}
+		}
+		header.OutboundStatus = outboundStatusForPicking(status)
+		if err := uc.OutboundRepo.UpdateHeader(ctx, header); err != nil {
+			return fmt.Errorf("update outbound status after picking: %w", err)
+		}
+		updatedHeaders[header.ID] = true
+	}
+	return nil
+}
+
 type GeneratePickingUseCase struct {
 	BasePickingUseCase
 }
@@ -597,7 +688,7 @@ func (uc *ConfirmPickLineUseCase) Execute(ctx context.Context, input ConfirmPick
 			return apperr.ErrNotFound("picking detail not found")
 		}
 
-		if detail.LineStatus == domain.PickingLinePicked {
+		if isResolvedPickLine(detail.LineStatus) {
 			return apperr.ErrConflict("pick line already confirmed")
 		}
 		if input.ConfirmedQty < 0 {
@@ -632,8 +723,25 @@ func (uc *ConfirmPickLineUseCase) Execute(ctx context.Context, input ConfirmPick
 			detail.SerialNo = input.SerialNo
 		}
 
+		status, totalPicked, totalShort, allResolved := aggregatePickingStatus(picking)
+		picking.PickingStatus = status
+		picking.PickedQty = totalPicked
+		picking.ShortQty = totalShort
+		if allResolved {
+			picking.PickedBy = &input.UserID
+			picking.PickedAt = &now
+			if picking.CompletedAt == nil {
+				picking.CompletedAt = &now
+			}
+		}
+
 		if err := uc.PickingRepo.Update(txCtx, picking); err != nil {
 			return fmt.Errorf("update picking detail: %w", err)
+		}
+		if allResolved {
+			if err := uc.syncOutboundFromResolvedPicking(txCtx, picking, status); err != nil {
+				return err
+			}
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PickingDetail", "PickLineConfirmed", map[string]any{
@@ -642,6 +750,27 @@ func (uc *ConfirmPickLineUseCase) Execute(ctx context.Context, input ConfirmPick
 			"confirmed_qty": input.ConfirmedQty,
 			"short_qty":     shortQty,
 		})
+		if shortQty > 0 {
+			_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PickingDetail", "ShortPickRecorded", map[string]any{
+				"picking_id":    picking.ID.String(),
+				"detail_id":     detail.ID.String(),
+				"confirmed_qty": input.ConfirmedQty,
+				"short_qty":     shortQty,
+			})
+		}
+		if allResolved {
+			eventType := "PickingCompleted"
+			if status == domain.PickingStatusPartiallyPicked {
+				eventType = "PickingPartiallyCompleted"
+			}
+			_ = uc.emitOutboxEvent(txCtx, input.TenantID, picking.ID, "Picking", eventType, map[string]any{
+				"picking_id":   picking.ID.String(),
+				"picking_no":   picking.PickingNo,
+				"total_picked": totalPicked,
+				"total_short":  totalShort,
+				"completed_by": input.UserID.String(),
+			})
+		}
 
 		output = ConfirmPickLineOutput{
 			PickingID:    picking.ID,
@@ -711,6 +840,9 @@ func (uc *ShortPickUseCase) Execute(ctx context.Context, input ShortPickInput) (
 		if detail == nil {
 			return apperr.ErrNotFound("picking detail not found")
 		}
+		if isResolvedPickLine(detail.LineStatus) {
+			return apperr.ErrConflict("pick line already resolved")
+		}
 		if input.ShortQty <= 0 {
 			return apperr.ErrBadRequest("short quantity must be greater than zero")
 		}
@@ -722,19 +854,51 @@ func (uc *ShortPickUseCase) Execute(ctx context.Context, input ShortPickInput) (
 		detail.ConfirmedQty = detail.PickedQty - input.ShortQty
 		detail.LineStatus = domain.PickingLineShortPick
 		detail.DenialReason = &input.DenialReason
+		now := time.Now().UTC()
+		detail.PickedBy = &input.UserID
+		detail.PickedAt = &now
+		detail.ConfirmedAt = &now
 
-		picking.ShortQty += input.ShortQty
+		status, totalPicked, totalShort, allResolved := aggregatePickingStatus(picking)
+		picking.PickingStatus = status
+		picking.PickedQty = totalPicked
+		picking.ShortQty = totalShort
+		if allResolved {
+			picking.PickedBy = &input.UserID
+			picking.PickedAt = &now
+			if picking.CompletedAt == nil {
+				picking.CompletedAt = &now
+			}
+		}
 		if err := uc.PickingRepo.Update(txCtx, picking); err != nil {
 			return fmt.Errorf("update picking: %w", err)
 		}
+		if allResolved {
+			if err := uc.syncOutboundFromResolvedPicking(txCtx, picking, status); err != nil {
+				return err
+			}
+		}
 
-		_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PickingDetail", "PickDenied", map[string]any{
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PickingDetail", "ShortPickRecorded", map[string]any{
 			"picking_id":    picking.ID.String(),
 			"detail_id":     detail.ID.String(),
 			"product_id":    detail.ProductID.String(),
 			"short_qty":     input.ShortQty,
 			"denial_reason": input.DenialReason,
 		})
+		if allResolved {
+			eventType := "PickingCompleted"
+			if status == domain.PickingStatusPartiallyPicked {
+				eventType = "PickingPartiallyCompleted"
+			}
+			_ = uc.emitOutboxEvent(txCtx, input.TenantID, picking.ID, "Picking", eventType, map[string]any{
+				"picking_id":   picking.ID.String(),
+				"picking_no":   picking.PickingNo,
+				"total_picked": totalPicked,
+				"total_short":  totalShort,
+				"completed_by": input.UserID.String(),
+			})
+		}
 
 		output = ShortPickOutput{
 			PickingID: picking.ID,
@@ -788,33 +952,25 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 		if picking.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if picking.PickingStatus != domain.PickingStatusInProgress {
+		if picking.PickingStatus != domain.PickingStatusInProgress &&
+			picking.PickingStatus != domain.PickingStatusCompleted &&
+			picking.PickingStatus != domain.PickingStatusPartiallyPicked {
 			return apperr.ErrConflict("picking must be in IN_PROGRESS status to complete")
 		}
 
 		now := time.Now().UTC()
-		var totalPicked float64
-		var totalShort float64
-		allDone := true
-
-		for i := range picking.Details {
-			d := &picking.Details[i]
-			if d.LineStatus == domain.PickingLinePending {
-				allDone = false
-				continue
-			}
-			totalPicked += d.ConfirmedQty
-			totalShort += d.ShortQty
-		}
+		finalStatus, totalPicked, totalShort, allDone := aggregatePickingStatus(picking)
 
 		if !allDone {
 			return apperr.ErrConflict("not all pick lines have been confirmed or short-picked")
 		}
 
-		picking.PickingStatus = domain.PickingStatusCompleted
+		picking.PickingStatus = finalStatus
 		picking.PickedBy = &input.UserID
 		picking.PickedAt = &now
-		picking.CompletedAt = &now
+		if picking.CompletedAt == nil {
+			picking.CompletedAt = &now
+		}
 		picking.PickedQty = totalPicked
 		picking.ShortQty = totalShort
 
@@ -857,7 +1013,7 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 					return fmt.Errorf("update outbound detail picked qty: %w", err)
 				}
 			}
-			header.OutboundStatus = domain.OutboundStatusPicking
+			header.OutboundStatus = outboundStatusForPicking(finalStatus)
 			if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
 				uc.Log.Warn("failed to update outbound header on picking complete", zap.Error(err))
 			}
@@ -867,12 +1023,16 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 		output = CompletePickingOutput{
 			PickingID:   picking.ID,
 			PickingNo:   picking.PickingNo,
-			Status:      "completed",
+			Status:      finalStatus.String(),
 			TotalPicked: totalPicked,
 			TotalShort:  totalShort,
 		}
 
-		_ = uc.emitOutboxEvent(txCtx, input.TenantID, picking.ID, "Picking", "PickingCompleted", map[string]any{
+		eventType := "PickingCompleted"
+		if finalStatus == domain.PickingStatusPartiallyPicked {
+			eventType = "PickingPartiallyCompleted"
+		}
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, picking.ID, "Picking", eventType, map[string]any{
 			"picking_id":   picking.ID.String(),
 			"picking_no":   picking.PickingNo,
 			"total_picked": totalPicked,

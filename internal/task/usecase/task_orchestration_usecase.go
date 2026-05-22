@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,6 +13,8 @@ import (
 	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/task/domain"
 	"github.com/rifqyar/wms-backend/internal/task/repository"
+	wms_domain "github.com/rifqyar/wms-backend/internal/wms/domain"
+	wms_repo "github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
@@ -24,10 +27,12 @@ type OutboxSaver interface {
 
 // BaseTaskOrchestration holds shared dependencies for all task usecases.
 type BaseTaskOrchestration struct {
-	TaskRepo   repository.TaskRepository
-	OutboxRepo OutboxSaver
-	Uow        transaction.UnitOfWork
-	Log        *zap.Logger
+	TaskRepo     repository.TaskRepository
+	PickingRepo  wms_repo.PickingRepository
+	OutboundRepo wms_repo.OutboundRepository
+	OutboxRepo   OutboxSaver
+	Uow          transaction.UnitOfWork
+	Log          *zap.Logger
 }
 
 func (b *BaseTaskOrchestration) emitOutboxEvent(ctx context.Context, tenantID, aggregateID uuid.UUID, aggregateType, eventType string, payloadData map[string]any) error {
@@ -56,6 +61,218 @@ func (b *BaseTaskOrchestration) recordHistory(ctx context.Context, taskID uuid.U
 		ChangedBy: changedBy,
 		ChangedAt: time.Now().UTC(),
 	})
+}
+
+type pickingTaskPayload struct {
+	PickingID       string  `json:"picking_id"`
+	PickingDetailID string  `json:"picking_detail_id"`
+	OrderedQty      float64 `json:"ordered_qty"`
+}
+
+func (b *BaseTaskOrchestration) syncPickingTaskStarted(ctx context.Context, task *domain.Task, userID uuid.UUID) error {
+	if task.TaskType != domain.TaskTypePicking || b.PickingRepo == nil {
+		return nil
+	}
+	var payload pickingTaskPayload
+	if err := json.Unmarshal(task.ExtensionData, &payload); err != nil || payload.PickingID == "" {
+		return nil
+	}
+	pickingID, err := uuid.Parse(payload.PickingID)
+	if err != nil {
+		return nil
+	}
+	picking, err := b.PickingRepo.FindByID(ctx, pickingID)
+	if err != nil {
+		return fmt.Errorf("find picking for task start: %w", err)
+	}
+	if picking.PickingStatus != wms_domain.PickingStatusPending && picking.PickingStatus != wms_domain.PickingStatusInProgress {
+		return nil
+	}
+	now := time.Now().UTC()
+	picking.PickingStatus = wms_domain.PickingStatusInProgress
+	picking.AssignedTo = &userID
+	if picking.StartedAt == nil {
+		picking.StartedAt = &now
+	}
+	if err := b.PickingRepo.Update(ctx, picking); err != nil {
+		return fmt.Errorf("sync picking start from task: %w", err)
+	}
+	_ = b.emitOutboxEvent(ctx, task.TenantID, picking.ID, "Picking", "PickingStarted", map[string]any{
+		"picking_id": picking.ID.String(),
+		"task_id":    task.ID.String(),
+		"started_by": userID.String(),
+	})
+	return nil
+}
+
+func resolvedPickLine(status wms_domain.PickingLineStatus) bool {
+	return status == wms_domain.PickingLinePicked ||
+		status == wms_domain.PickingLineShortPick ||
+		status == wms_domain.PickingLineCancelled
+}
+
+func aggregateTaskPicking(picking *wms_domain.Picking) (wms_domain.PickingStatus, float64, float64, bool) {
+	var totalPicked float64
+	var totalShort float64
+	allResolved := len(picking.Details) > 0
+	hasShort := false
+	hasActive := false
+	for _, d := range picking.Details {
+		totalPicked += d.ConfirmedQty
+		totalShort += d.ShortQty
+		if d.LineStatus == wms_domain.PickingLineShortPick || d.ShortQty > 0 {
+			hasShort = true
+		}
+		if !resolvedPickLine(d.LineStatus) {
+			allResolved = false
+		}
+		if d.LineStatus != wms_domain.PickingLinePending || d.ConfirmedQty > 0 || d.ShortQty > 0 {
+			hasActive = true
+		}
+	}
+	switch {
+	case allResolved && hasShort:
+		return wms_domain.PickingStatusPartiallyPicked, totalPicked, totalShort, true
+	case allResolved:
+		return wms_domain.PickingStatusCompleted, totalPicked, totalShort, true
+	case hasActive || picking.StartedAt != nil:
+		return wms_domain.PickingStatusInProgress, totalPicked, totalShort, false
+	default:
+		return wms_domain.PickingStatusPending, totalPicked, totalShort, false
+	}
+}
+
+func outboundStatusFromTaskPicking(status wms_domain.PickingStatus) wms_domain.OutboundStatus {
+	if status == wms_domain.PickingStatusPartiallyPicked {
+		return wms_domain.OutboundStatusPartiallyPicked
+	}
+	if status == wms_domain.PickingStatusCompleted {
+		return wms_domain.OutboundStatusPicked
+	}
+	return wms_domain.OutboundStatusPicking
+}
+
+func (b *BaseTaskOrchestration) syncPickingTaskCompleted(ctx context.Context, task *domain.Task, userID uuid.UUID) error {
+	if task.TaskType != domain.TaskTypePicking || b.PickingRepo == nil {
+		return nil
+	}
+	var payload pickingTaskPayload
+	if err := json.Unmarshal(task.ExtensionData, &payload); err != nil || payload.PickingID == "" || payload.PickingDetailID == "" {
+		return nil
+	}
+	pickingID, err := uuid.Parse(payload.PickingID)
+	if err != nil {
+		return nil
+	}
+	detailID, err := uuid.Parse(payload.PickingDetailID)
+	if err != nil {
+		return nil
+	}
+	picking, err := b.PickingRepo.FindByID(ctx, pickingID)
+	if err != nil {
+		return fmt.Errorf("find picking for task completion: %w", err)
+	}
+	now := time.Now().UTC()
+	if picking.StartedAt == nil {
+		picking.StartedAt = &now
+	}
+	picking.AssignedTo = &userID
+
+	var syncedDetail *wms_domain.PickingDetail
+	for i := range picking.Details {
+		if picking.Details[i].ID == detailID {
+			syncedDetail = &picking.Details[i]
+			break
+		}
+	}
+	if syncedDetail == nil {
+		return nil
+	}
+	if !resolvedPickLine(syncedDetail.LineStatus) {
+		syncedDetail.ConfirmedQty = syncedDetail.PickedQty
+		syncedDetail.ShortQty = 0
+		syncedDetail.PickedBy = &userID
+		syncedDetail.PickedAt = &now
+		syncedDetail.ConfirmedAt = &now
+		syncedDetail.LineStatus = wms_domain.PickingLinePicked
+		_ = b.emitOutboxEvent(ctx, task.TenantID, syncedDetail.ID, "PickingDetail", "PickLineConfirmed", map[string]any{
+			"picking_id":    picking.ID.String(),
+			"detail_id":     syncedDetail.ID.String(),
+			"confirmed_qty": syncedDetail.ConfirmedQty,
+			"task_id":       task.ID.String(),
+		})
+	}
+
+	status, totalPicked, totalShort, allResolved := aggregateTaskPicking(picking)
+	picking.PickingStatus = status
+	picking.PickedQty = totalPicked
+	picking.ShortQty = totalShort
+	if allResolved {
+		picking.PickedBy = &userID
+		picking.PickedAt = &now
+		if picking.CompletedAt == nil {
+			picking.CompletedAt = &now
+		}
+	}
+	if err := b.PickingRepo.Update(ctx, picking); err != nil {
+		return fmt.Errorf("sync picking completion from task: %w", err)
+	}
+	if allResolved && b.OutboundRepo != nil {
+		return b.syncOutboundFromPicking(ctx, picking, status)
+	}
+	return nil
+}
+
+func (b *BaseTaskOrchestration) syncOutboundFromPicking(ctx context.Context, picking *wms_domain.Picking, status wms_domain.PickingStatus) error {
+	confirmedByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
+	shortByOutboundDetail := make(map[uuid.UUID]float64, len(picking.Details))
+	for _, d := range picking.Details {
+		confirmedByOutboundDetail[d.OutboundDetailID] = d.ConfirmedQty
+		shortByOutboundDetail[d.OutboundDetailID] = d.ShortQty
+	}
+	updatedHeaders := make(map[uuid.UUID]bool)
+	for outboundDetailID := range confirmedByOutboundDetail {
+		header, err := b.OutboundRepo.FindHeaderByDetailID(ctx, picking.TenantID, outboundDetailID)
+		if err != nil {
+			b.Log.Warn("outbound header not found on task picking sync", zap.Error(err), zap.String("outbound_detail_id", outboundDetailID.String()))
+			continue
+		}
+		if updatedHeaders[header.ID] {
+			continue
+		}
+		for _, d := range header.Details {
+			confirmedQty, ok := confirmedByOutboundDetail[d.ID]
+			if !ok {
+				continue
+			}
+			shortQty := shortByOutboundDetail[d.ID]
+			d.PickedQty = confirmedQty
+			if shortQty > 0 {
+				d.LineStatus = wms_domain.OutboundLinePartial
+			} else {
+				d.LineStatus = wms_domain.OutboundLinePicked
+			}
+			if err := b.OutboundRepo.UpdateDetail(ctx, &d); err != nil {
+				return fmt.Errorf("update outbound detail from picking task: %w", err)
+			}
+		}
+		header.OutboundStatus = outboundStatusFromTaskPicking(status)
+		if err := b.OutboundRepo.UpdateHeader(ctx, header); err != nil {
+			return fmt.Errorf("update outbound header from picking task: %w", err)
+		}
+		updatedHeaders[header.ID] = true
+	}
+	eventType := "PickingCompleted"
+	if status == wms_domain.PickingStatusPartiallyPicked {
+		eventType = "PickingPartiallyCompleted"
+	}
+	_ = b.emitOutboxEvent(ctx, picking.TenantID, picking.ID, "Picking", eventType, map[string]any{
+		"picking_id":   picking.ID.String(),
+		"picking_no":   picking.PickingNo,
+		"total_picked": picking.PickedQty,
+		"total_short":  picking.ShortQty,
+	})
+	return nil
 }
 
 // ==============================================================================
@@ -129,7 +346,12 @@ func (uc *AssignTaskUseCase) Execute(ctx context.Context, input AssignTaskInput)
 		// Record history
 		_ = uc.recordHistory(txCtx, task.ID, oldStatus, task.TaskStatus, "task assigned", &input.UserID)
 
-		return uc.emitOutboxEvent(txCtx, input.TenantID, task.ID, "Task", "TaskAssigned", map[string]any{
+		if err := uc.emitOutboxEvent(txCtx, input.TenantID, task.ID, "Task", "TaskAssigned", map[string]any{
+			"task_id": task.ID, "user_id": input.UserID, "task_type": task.TaskType,
+		}); err != nil {
+			return err
+		}
+		return uc.emitOutboxEvent(txCtx, input.TenantID, task.ID, "Task", "TaskClaimed", map[string]any{
 			"task_id": task.ID, "user_id": input.UserID, "task_type": task.TaskType,
 		})
 	})
@@ -178,6 +400,9 @@ func (uc *StartTaskUseCase) Execute(ctx context.Context, input StartTaskInput) e
 		task.Start()
 
 		if err := uc.TaskRepo.Update(txCtx, task); err != nil {
+			return err
+		}
+		if err := uc.syncPickingTaskStarted(txCtx, task, input.UserID); err != nil {
 			return err
 		}
 
@@ -236,6 +461,9 @@ func (uc *CompleteTaskUseCase) Execute(ctx context.Context, input CompleteTaskIn
 		task.Complete()
 
 		if err := uc.TaskRepo.Update(txCtx, task); err != nil {
+			return err
+		}
+		if err := uc.syncPickingTaskCompleted(txCtx, task, input.UserID); err != nil {
 			return err
 		}
 

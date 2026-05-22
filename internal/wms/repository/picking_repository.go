@@ -75,5 +75,7 @@ func (r *pickingRepository) FindByOutboundHeaderID(ctx context.Context, tenantID
 }
 
 func (r *pickingRepository) Update(ctx context.Context, picking *domain.Picking) error {
-	return r.db(ctx).WithContext(ctx).Save(picking).Error
+	return r.db(ctx).WithContext(ctx).
+		Session(&gorm.Session{FullSaveAssociations: true}).
+		Save(picking).Error
 }

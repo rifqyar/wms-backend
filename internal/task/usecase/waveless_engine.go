@@ -288,6 +288,9 @@ func (uc *CompleteTaskWithLaborUseCase) Execute(ctx context.Context, taskID uuid
 		if err := uc.TaskRepo.Update(txCtx, task); err != nil {
 			return err
 		}
+		if err := uc.syncPickingTaskCompleted(txCtx, task, userID); err != nil {
+			return err
+		}
 
 		// Save history
 		now := time.Now().UTC()
@@ -318,7 +321,7 @@ func (uc *CompleteTaskWithLaborUseCase) Execute(ctx context.Context, taskID uuid
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, task.TenantID, task.ID, "Task", "TaskCompleted", map[string]any{
-			"task_id": task.ID, "user_id": userID,
+			"task_id": task.ID, "user_id": userID, "task_type": task.TaskType,
 		})
 
 		return nil

@@ -74,8 +74,10 @@ func (uc *StartPackingUseCase) Execute(ctx context.Context, input StartPackingIn
 		if header.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if header.OutboundStatus != domain.OutboundStatusPicking {
-			return apperr.ErrConflict("outbound must be in PICKING status to start packing")
+		if header.OutboundStatus != domain.OutboundStatusPicking &&
+			header.OutboundStatus != domain.OutboundStatusPicked &&
+			header.OutboundStatus != domain.OutboundStatusPartiallyPicked {
+			return apperr.ErrConflict("outbound must be in PICKING or PICKED status to start packing")
 		}
 
 		existing, _ := uc.PackingRepo.FindByOutboundHeaderID(txCtx, input.TenantID, input.OutboundHeaderID)

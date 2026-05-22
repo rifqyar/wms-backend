@@ -45,6 +45,8 @@ type PickingResponse struct {
 	PickedBy         *uuid.UUID              `json:"picked_by,omitempty"`
 	PickedAt         *string                 `json:"picked_at,omitempty"`
 	AssignedTo       *uuid.UUID              `json:"assigned_to,omitempty"`
+	StartedAt        *string                 `json:"started_at,omitempty"`
+	CompletedAt      *string                 `json:"completed_at,omitempty"`
 	TotalLines       int                     `json:"total_lines"`
 	TotalQty         float64                 `json:"total_qty"`
 	PickedQty        float64                 `json:"picked_qty"`
@@ -74,6 +76,14 @@ func toPickingResponse(p *domain.Picking) PickingResponse {
 	if p.PickedAt != nil {
 		s := p.PickedAt.Format("2006-01-02T15:04:05Z")
 		resp.PickedAt = &s
+	}
+	if p.StartedAt != nil {
+		s := p.StartedAt.Format("2006-01-02T15:04:05Z")
+		resp.StartedAt = &s
+	}
+	if p.CompletedAt != nil {
+		s := p.CompletedAt.Format("2006-01-02T15:04:05Z")
+		resp.CompletedAt = &s
 	}
 	if len(p.ExtensionData) > 0 {
 		var metadata map[string]any

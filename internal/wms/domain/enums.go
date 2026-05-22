@@ -87,12 +87,14 @@ func (s InboundStatus) IsTerminal() bool {
 type OutboundStatus int16
 
 const (
-	OutboundStatusDraft     OutboundStatus = 0
-	OutboundStatusConfirmed OutboundStatus = 1
-	OutboundStatusPicking   OutboundStatus = 2
-	OutboundStatusPacked    OutboundStatus = 3
-	OutboundStatusShipped   OutboundStatus = 4
-	OutboundStatusCancelled OutboundStatus = 5
+	OutboundStatusDraft           OutboundStatus = 0
+	OutboundStatusConfirmed       OutboundStatus = 1
+	OutboundStatusPicking         OutboundStatus = 2
+	OutboundStatusPacked          OutboundStatus = 3
+	OutboundStatusShipped         OutboundStatus = 4
+	OutboundStatusCancelled       OutboundStatus = 5
+	OutboundStatusPicked          OutboundStatus = 6
+	OutboundStatusPartiallyPicked OutboundStatus = 7
 )
 
 // ---- Receiving Status --------------------------------------------------
@@ -146,9 +148,11 @@ func (s PutawayStatus) String() string {
 type PickingStatus int16
 
 const (
-	PickingStatusPending    PickingStatus = 0
-	PickingStatusInProgress PickingStatus = 1
-	PickingStatusCompleted  PickingStatus = 2
+	PickingStatusPending         PickingStatus = 0
+	PickingStatusInProgress      PickingStatus = 1
+	PickingStatusCompleted       PickingStatus = 2
+	PickingStatusPartiallyPicked PickingStatus = 3
+	PickingStatusFailed          PickingStatus = 4
 )
 
 func (s PickingStatus) String() string {
@@ -159,6 +163,10 @@ func (s PickingStatus) String() string {
 		return "IN_PROGRESS"
 	case PickingStatusCompleted:
 		return "COMPLETED"
+	case PickingStatusPartiallyPicked:
+		return "PARTIALLY_PICKED"
+	case PickingStatusFailed:
+		return "FAILED"
 	default:
 		return "UNKNOWN"
 	}
@@ -266,6 +274,9 @@ const (
 	PickingLinePending   PickingLineStatus = 0
 	PickingLinePicked    PickingLineStatus = 1
 	PickingLineShortPick PickingLineStatus = 2
+	PickingLineFailed    PickingLineStatus = 3
+	PickingLineSkipped   PickingLineStatus = 4
+	PickingLineCancelled PickingLineStatus = 8
 )
 
 func (s PickingLineStatus) String() string {
@@ -275,7 +286,13 @@ func (s PickingLineStatus) String() string {
 	case PickingLinePicked:
 		return "PICKED"
 	case PickingLineShortPick:
-		return "SHORT_PICK"
+		return "SHORT_PICKED"
+	case PickingLineFailed:
+		return "FAILED"
+	case PickingLineSkipped:
+		return "SKIPPED"
+	case PickingLineCancelled:
+		return "CANCELLED"
 	default:
 		return "UNKNOWN"
 	}

@@ -635,10 +635,12 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// ---- Task Orchestration Module -------------------------------------
 
 	baseTaskOrch := taskUC.BaseTaskOrchestration{
-		TaskRepo:   taskRepo,
-		OutboxRepo: outboxRepo,
-		Uow:        coreTxManager,
-		Log:        log,
+		TaskRepo:     taskRepo,
+		PickingRepo:  basePicking.PickingRepo,
+		OutboundRepo: basePicking.OutboundRepo,
+		OutboxRepo:   outboxRepo,
+		Uow:          coreTxManager,
+		Log:          log,
 	}
 	getTaskQueueUC := taskUC.NewGetTaskQueueUseCase(baseTaskOrch)
 	assignTaskUC := taskUC.NewAssignTaskUseCase(baseTaskOrch)
