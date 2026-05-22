@@ -7,25 +7,32 @@ import (
 )
 
 type WmsShipment struct {
-	ID               uuid.UUID         `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID         uuid.UUID         `gorm:"type:uuid;not null"`
-	WarehouseID      uuid.UUID         `gorm:"type:uuid;not null"`
-	ShipmentNo       string            `gorm:"type:varchar(50);not null"`
-	OutboundHeaderID uuid.UUID         `gorm:"type:uuid;not null"`
-	ShipmentStatus   WmsShipmentStatus `gorm:"type:smallint;default:0"`
-	CarrierID        *uuid.UUID        `gorm:"type:uuid"`
-	VehicleNo        string            `gorm:"type:varchar(50)"`
-	DriverName       string            `gorm:"type:varchar(100)"`
-	DockDoorID       *uuid.UUID        `gorm:"type:uuid"`
-	StagingArea      *string           `gorm:"type:varchar(50)"`
-	LoadPlanID       *uuid.UUID        `gorm:"type:uuid"`
-	TrackingURL      *string           `gorm:"type:varchar(500)"`
-	LabelData        []byte            `gorm:"type:jsonb"`
-	LabelGeneratedAt *time.Time        `gorm:"type:timestamptz"`
-	DispatchedBy     *uuid.UUID        `gorm:"type:uuid"`
-	DepartureTime    *time.Time        `gorm:"type:timestamptz"`
-	DeliveredAt      *time.Time        `gorm:"type:timestamptz"`
-	CreatedAt        time.Time         `gorm:"type:timestamptz;default:now()"`
+	ID                    uuid.UUID         `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID              uuid.UUID         `gorm:"type:uuid;not null"`
+	WarehouseID           uuid.UUID         `gorm:"type:uuid;not null"`
+	ShipmentNo            string            `gorm:"type:varchar(50);not null"`
+	OutboundHeaderID      uuid.UUID         `gorm:"type:uuid;not null"`
+	ShipmentStatus        WmsShipmentStatus `gorm:"type:smallint;default:0"`
+	CarrierID             *uuid.UUID        `gorm:"type:uuid"`
+	VehicleNo             string            `gorm:"type:varchar(50)"`
+	DriverName            string            `gorm:"type:varchar(100)"`
+	DockDoorID            *uuid.UUID        `gorm:"type:uuid"`
+	StagingArea           *string           `gorm:"type:varchar(50)"`
+	LoadPlanID            *uuid.UUID        `gorm:"type:uuid"`
+	TrackingURL           *string           `gorm:"type:varchar(500)"`
+	LabelData             []byte            `gorm:"type:jsonb"`
+	LabelGeneratedAt      *time.Time        `gorm:"type:timestamptz"`
+	DispatchedBy          *uuid.UUID        `gorm:"type:uuid"`
+	DepartureTime         *time.Time        `gorm:"type:timestamptz"`
+	InTransitAt           *time.Time        `gorm:"type:timestamptz"`
+	DeliveredAt           *time.Time        `gorm:"type:timestamptz"`
+	ReceiverName          string            `gorm:"type:varchar(150)"`
+	DeliveryNotes         string            `gorm:"type:text"`
+	PODReference          string            `gorm:"type:varchar(100);column:pod_reference"`
+	DeliveryFailedAt      *time.Time        `gorm:"type:timestamptz"`
+	DeliveryFailureReason string            `gorm:"type:text"`
+	ReturnedAt            *time.Time        `gorm:"type:timestamptz"`
+	CreatedAt             time.Time         `gorm:"type:timestamptz;default:now()"`
 
 	Details []WmsShipmentDetail `gorm:"foreignKey:ShipmentID"`
 }

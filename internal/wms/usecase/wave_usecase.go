@@ -641,10 +641,11 @@ type ReleaseWaveOutput struct {
 
 type ReleaseWaveUseCase struct {
 	BaseWaveUseCase
+	GeneratePickingUC *GeneratePickingUseCase
 }
 
-func NewReleaseWaveUseCase(base BaseWaveUseCase) *ReleaseWaveUseCase {
-	return &ReleaseWaveUseCase{BaseWaveUseCase: base}
+func NewReleaseWaveUseCase(base BaseWaveUseCase, generatePickingUC *GeneratePickingUseCase) *ReleaseWaveUseCase {
+	return &ReleaseWaveUseCase{BaseWaveUseCase: base, GeneratePickingUC: generatePickingUC}
 }
 
 func (uc *ReleaseWaveUseCase) Execute(ctx context.Context, input ReleaseWaveInput) (*ReleaseWaveOutput, error) {
@@ -711,6 +712,21 @@ func (uc *ReleaseWaveUseCase) Execute(ctx context.Context, input ReleaseWaveInpu
 
 		return nil
 	})
+
+	if err == nil && output.Status == domain.WaveStatusReleased.String() {
+		// Automatically generate picking tasks
+		pickingInput := GeneratePickingInput{
+			TenantID:        input.TenantID,
+			WarehouseID:     input.WarehouseID,
+			WaveID:          output.WaveID,
+			UserID:          input.UserID,
+			PickingStrategy: 1, // Order-based default
+		}
+		_, pickErr := uc.GeneratePickingUC.Execute(ctx, pickingInput)
+		if pickErr != nil {
+			uc.Log.Warn("failed to automatically generate picking tasks after wave release", zap.Error(pickErr), zap.String("wave_id", output.WaveID.String()))
+		}
+	}
 
 	return &output, err
 }

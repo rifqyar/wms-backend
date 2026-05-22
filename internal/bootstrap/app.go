@@ -452,7 +452,6 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	listWavesUC := wmsUC.NewListWavesUseCase(baseWave)
 	getWaveByIDUC := wmsUC.NewGetWaveByIDUseCase(baseWave)
 	planWaveUC := wmsUC.NewPlanWaveUseCase(baseWave)
-	releaseWaveUC := wmsUC.NewReleaseWaveUseCase(baseWave)
 	cancelWaveUC := wmsUC.NewCancelWaveUseCase(baseWave)
 	createLoadPlanUC := wmsUC.NewCreateLoadPlanUseCase(baseWave)
 	getLoadPlanByIDUC := wmsUC.NewGetLoadPlanByIDUseCase(baseWave)
@@ -474,6 +473,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		Log:             log,
 	}
 	generatePickingUC := wmsUC.NewGeneratePickingUseCase(basePicking)
+	releaseWaveUC := wmsUC.NewReleaseWaveUseCase(baseWave, generatePickingUC)
 	startPickingUC := wmsUC.NewStartPickingUseCase(basePicking)
 	confirmPickLineUC := wmsUC.NewConfirmPickLineUseCase(basePicking)
 	shortPickUC := wmsUC.NewShortPickUseCase(basePicking)
@@ -514,18 +514,25 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	// Outbound — Shipment usecases
 	baseShipment := wmsUC.BaseShipmentUseCase{
-		ShipmentRepo: wmsRepo.NewShipmentRepository(dbManager.Core()),
-		OutboundRepo: outboundRepo,
-		LoadPlanRepo: loadPlanRepo,
-		VASRepo:      vasRepo,
-		OutboxRepo:   outboxRepo,
-		Uow:          coreTxManager,
-		Log:          log,
+		ShipmentRepo:    wmsRepo.NewShipmentRepository(dbManager.Core()),
+		OutboundRepo:    outboundRepo,
+		LoadPlanRepo:    loadPlanRepo,
+		VASRepo:         vasRepo,
+		StockRepo:       stockRepo,
+		MovementRepo:    movementRepo,
+		ReservationRepo: reservationRepo,
+		OutboxRepo:      outboxRepo,
+		Uow:             coreTxManager,
+		Log:             log,
 	}
 	createShipmentUC := wmsUC.NewCreateShipmentUseCase(baseShipment)
 	dispatchShipmentUC := wmsUC.NewDispatchShipmentUseCase(baseShipment)
 	listShipmentsUC := wmsUC.NewListShipmentsUseCase(baseShipment)
 	getShipmentByIDUC := wmsUC.NewGetShipmentByIDUseCase(baseShipment)
+	markShipmentInTransitUC := wmsUC.NewMarkShipmentInTransitUseCase(baseShipment)
+	confirmDeliveryUC := wmsUC.NewConfirmDeliveryUseCase(baseShipment)
+	failDeliveryUC := wmsUC.NewFailDeliveryUseCase(baseShipment)
+	returnToWarehouseUC := wmsUC.NewReturnToWarehouseUseCase(baseShipment)
 
 	// Outbound — Enterprise workflow (Approvals, Exceptions, Labels)
 	baseOutboundEnterprise := wmsUC.BaseOutboundEnterpriseUseCase{
@@ -642,6 +649,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		dispatchShipmentUC,
 		listShipmentsUC,
 		getShipmentByIDUC,
+		markShipmentInTransitUC,
+		confirmDeliveryUC,
+		failDeliveryUC,
+		returnToWarehouseUC,
 		requestApprovalUC,
 		approveOutboundUC,
 		rejectOutboundUC,

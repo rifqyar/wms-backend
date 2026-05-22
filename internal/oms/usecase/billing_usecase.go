@@ -227,6 +227,9 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 		if err := uc.repo.SaveARInvoice(txCtx, inv); err != nil {
 			return err
 		}
+		if err := uc.repo.UpdateSalesOrderBillingStatus(txCtx, input.TenantID, order.ID, domain.InvoiceStatusIssued, domain.PaymentStatusPending); err != nil {
+			return err
+		}
 		if err := uc.saveInvoiceApproval(txCtx, input.TenantID, "AR", inv.ID, "PENDING", nil, input.CreatedBy, "AR invoice generated and awaiting finance approval", map[string]any{"invoice_no": inv.InvoiceNo, "order_no": inv.OrderNo}); err != nil {
 			uc.log.Warn("failed to save invoice approval", zap.Error(err))
 		}
@@ -305,6 +308,9 @@ func (uc *BillingUseCase) updateARStatus(ctx context.Context, tenantID uuid.UUID
 			if inv.InvoiceStatus == domain.ARInvoiceStatusPaid {
 				return apperr.ErrBadRequest("paid invoices cannot be cancelled")
 			}
+			if strings.TrimSpace(reason) == "" {
+				return apperr.ErrBadRequest("cancel reason is required")
+			}
 			inv.CancelledAt = &now
 			inv.CancelledBy = userID
 			inv.CancelReason = strings.TrimSpace(reason)
@@ -319,6 +325,11 @@ func (uc *BillingUseCase) updateARStatus(ctx context.Context, tenantID uuid.UUID
 		inv.UpdatedAt = now
 		if err := uc.repo.UpdateARInvoice(txCtx, inv); err != nil {
 			return err
+		}
+		if status == domain.ARInvoiceStatusPaid {
+			if err := uc.repo.UpdateSalesOrderBillingStatus(txCtx, tenantID, inv.SalesOrderID, domain.InvoiceStatusPaid, domain.PaymentStatusPaid); err != nil {
+				return err
+			}
 		}
 		if approvalStatus := arApprovalStatus(status); approvalStatus != "" {
 			_ = uc.saveInvoiceApproval(txCtx, tenantID, "AR", inv.ID, approvalStatus, userID, userID, reason, map[string]any{"invoice_no": inv.InvoiceNo, "invoice_status": inv.InvoiceStatus})
@@ -907,4 +918,35 @@ func firstNonBlank(values ...string) string {
 		}
 	}
 	return ""
+}
+type EditARInvoiceInput struct {
+	TenantID       uuid.UUID
+	Ref            string
+	DiscountAmount float64
+	TaxAmount      float64
+	UserID         *uuid.UUID
+}
+
+func (uc *BillingUseCase) EditARInvoice(ctx context.Context, input EditARInvoiceInput) (*domain.ARInvoice, error) {
+	var invoice *domain.ARInvoice
+	err := uc.uow.Do(ctx, func(txCtx context.Context) error {
+		inv, err := uc.repo.FindARInvoiceByRef(txCtx, input.TenantID, input.Ref)
+		if err != nil {
+			return err
+		}
+		if inv.InvoiceStatus != domain.ARInvoiceStatusGenerated && inv.InvoiceStatus != domain.ARInvoiceStatusDraft {
+			return apperr.ErrBadRequest("only draft/generated invoices can be edited")
+		}
+		inv.DiscountAmount = input.DiscountAmount
+		inv.TaxAmount = input.TaxAmount
+		inv.TotalAmount = inv.SubtotalAmount - inv.DiscountAmount + inv.TaxAmount
+		inv.UpdatedAt = time.Now().UTC()
+		if err := uc.repo.UpdateARInvoice(txCtx, inv); err != nil {
+			return err
+		}
+		_ = uc.saveInvoiceEvent(txCtx, input.TenantID, "AR", inv.ID, "ARInvoiceEdited", input.UserID, map[string]any{"invoice_no": inv.InvoiceNo, "discount_amount": input.DiscountAmount, "tax_amount": input.TaxAmount})
+		invoice = inv
+		return nil
+	})
+	return invoice, err
 }

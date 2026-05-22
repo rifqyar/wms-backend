@@ -1279,3 +1279,39 @@ func NewGetReturnOrderByIDUseCase(repo repository.OrderRepository) *GetReturnOrd
 func (uc *GetReturnOrderByIDUseCase) Execute(ctx context.Context, tenantID, returnID uuid.UUID) (*domain.ReturnOrder, error) {
 	return uc.orderRepo.FindReturnOrderByID(ctx, tenantID, returnID)
 }
+func (uc *SalesOrderWorkflowUseCase) EvaluateSalesOrderCompletion(ctx context.Context, tenantID uuid.UUID, orderID uuid.UUID) error {
+	return uc.uow.Do(ctx, func(txCtx context.Context) error {
+		order, err := uc.orderRepo.FindByID(txCtx, tenantID, orderID)
+		if err != nil {
+			return err
+		}
+		if order.OrderStatus == domain.OrderStatusCompleted || order.OrderStatus == domain.OrderStatusCancelled {
+			return nil
+		}
+		// Enterprise Rule: Sales Order is considered completed if it is delivered AND fully paid
+		// In a multi-tenant system, this would be driven by a TenantConfig (e.g. require_payment_before_completion)
+		isDelivered := order.OrderStatus == domain.OrderStatusDelivered
+		isPaid := order.PaymentStatus == domain.PaymentStatusPaid
+		
+		if isDelivered && isPaid {
+			if err := uc.orderRepo.UpdateSalesOrderStatus(txCtx, tenantID, order.ID, domain.OrderStatusCompleted); err != nil {
+				return err
+			}
+			payloadBytes, _ := json.Marshal(map[string]any{"reason": "enterprise_auto_completion"})
+			outboxEvent := &int_domain.IntegrationOutbox{
+				ID:            uuid.New(),
+				TenantID:      tenantID,
+				AggregateType: "SalesOrder",
+				AggregateID:   order.ID,
+				EventType:     "SalesOrderCompleted",
+				EventPayload:  payloadBytes,
+			}
+			if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+				uc.log.Error("failed to create sales order completed outbox event", zap.Error(err))
+			}
+		}
+		return nil
+	})
+}
+
+

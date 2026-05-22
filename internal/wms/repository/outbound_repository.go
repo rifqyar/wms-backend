@@ -20,6 +20,8 @@ type OutboundRepository interface {
 	UpdateHeader(ctx context.Context, header *domain.OutboundHeader) error
 	UpdateDetail(ctx context.Context, detail *domain.OutboundDetail) error
 	MarkSalesOrderShippedInvoicePending(ctx context.Context, tenantID, salesOrderID uuid.UUID) error
+	MarkSalesOrderDelivered(ctx context.Context, tenantID, salesOrderID uuid.UUID) error
+	MarkSalesOrderInvoicePaid(ctx context.Context, tenantID, salesOrderID uuid.UUID) error
 }
 
 type outboundRepository struct {
@@ -28,8 +30,12 @@ type outboundRepository struct {
 
 const cancelledSalesOrderStatus = 10
 const shippedSalesOrderStatus = 7
+const deliveredSalesOrderStatus = 13
 const invoiceStatusPending = 1
+const invoiceStatusIssued = 2
+const invoiceStatusPaid = 3
 const paymentStatusPending = 1
+const paymentStatusPaid = 2
 
 func NewOutboundRepository(db *gorm.DB) OutboundRepository {
 	return &outboundRepository{defaultDB: db}
@@ -146,3 +152,31 @@ func (r *outboundRepository) MarkSalesOrderShippedInvoicePending(ctx context.Con
 			"payment_status": paymentStatusPending,
 		}).Error
 }
+
+func (r *outboundRepository) MarkSalesOrderDelivered(ctx context.Context, tenantID, salesOrderID uuid.UUID) error {
+	var paymentStatus int
+	r.db(ctx).Table("oms.oms_sales_orders").Select("payment_status").Where("id = ?", salesOrderID).Scan(&paymentStatus)
+	
+	statusToSet := deliveredSalesOrderStatus
+	if paymentStatus == 2 { // Paid
+		statusToSet = 9 // Completed
+	}
+	
+	return r.db(ctx).WithContext(ctx).
+		Table("oms.oms_sales_orders").
+		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
+		Updates(map[string]any{
+			"order_status": statusToSet,
+		}).Error
+}
+
+func (r *outboundRepository) MarkSalesOrderInvoicePaid(ctx context.Context, tenantID, salesOrderID uuid.UUID) error {
+	return r.db(ctx).WithContext(ctx).
+		Table("oms.oms_sales_orders").
+		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
+		Updates(map[string]any{
+			"invoice_status": invoiceStatusPaid,
+			"payment_status": paymentStatusPaid,
+		}).Error
+}
+

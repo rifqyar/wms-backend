@@ -2,6 +2,7 @@ package http
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -105,20 +106,27 @@ type ShipmentDetailResponse struct {
 }
 
 type ShipmentResponse struct {
-	ID               uuid.UUID                `json:"id"`
-	TenantID         uuid.UUID                `json:"tenant_id"`
-	WarehouseID      uuid.UUID                `json:"warehouse_id"`
-	ShipmentNo       string                   `json:"shipment_no"`
-	OutboundHeaderID uuid.UUID                `json:"outbound_header_id"`
-	ShipmentStatus   int16                    `json:"shipment_status"`
-	CarrierID        *uuid.UUID               `json:"carrier_id,omitempty"`
-	VehicleNo        string                   `json:"vehicle_no,omitempty"`
-	DriverName       string                   `json:"driver_name,omitempty"`
-	LoadPlanID       *uuid.UUID               `json:"load_plan_id,omitempty"`
-	DispatchedBy     *uuid.UUID               `json:"dispatched_by,omitempty"`
-	DepartureTime    *string                  `json:"departure_time,omitempty"`
-	Details          []ShipmentDetailResponse `json:"details,omitempty"`
-	CreatedAt        string                   `json:"created_at"`
+	ID                    uuid.UUID                `json:"id"`
+	TenantID              uuid.UUID                `json:"tenant_id"`
+	WarehouseID           uuid.UUID                `json:"warehouse_id"`
+	ShipmentNo            string                   `json:"shipment_no"`
+	OutboundHeaderID      uuid.UUID                `json:"outbound_header_id"`
+	ShipmentStatus        int16                    `json:"shipment_status"`
+	CarrierID             *uuid.UUID               `json:"carrier_id,omitempty"`
+	VehicleNo             string                   `json:"vehicle_no,omitempty"`
+	DriverName            string                   `json:"driver_name,omitempty"`
+	LoadPlanID            *uuid.UUID               `json:"load_plan_id,omitempty"`
+	DispatchedBy          *uuid.UUID               `json:"dispatched_by,omitempty"`
+	DepartureTime         *string                  `json:"departure_time,omitempty"`
+	InTransitAt           *string                  `json:"in_transit_at,omitempty"`
+	DeliveredAt           *string                  `json:"delivered_at,omitempty"`
+	ReceiverName          string                   `json:"receiver_name,omitempty"`
+	DeliveryNotes         string                   `json:"delivery_notes,omitempty"`
+	PODReference          string                   `json:"pod_reference,omitempty"`
+	DeliveryFailedAt      *string                  `json:"delivery_failed_at,omitempty"`
+	DeliveryFailureReason string                   `json:"delivery_failure_reason,omitempty"`
+	Details               []ShipmentDetailResponse `json:"details,omitempty"`
+	CreatedAt             string                   `json:"created_at"`
 }
 
 func toShipmentResponse(s *domain.WmsShipment) ShipmentResponse {
@@ -140,6 +148,22 @@ func toShipmentResponse(s *domain.WmsShipment) ShipmentResponse {
 		dt := s.DepartureTime.Format("2006-01-02T15:04:05Z")
 		resp.DepartureTime = &dt
 	}
+	if s.InTransitAt != nil {
+		v := s.InTransitAt.Format("2006-01-02T15:04:05Z")
+		resp.InTransitAt = &v
+	}
+	if s.DeliveredAt != nil {
+		v := s.DeliveredAt.Format("2006-01-02T15:04:05Z")
+		resp.DeliveredAt = &v
+	}
+	if s.DeliveryFailedAt != nil {
+		v := s.DeliveryFailedAt.Format("2006-01-02T15:04:05Z")
+		resp.DeliveryFailedAt = &v
+	}
+	resp.ReceiverName = s.ReceiverName
+	resp.DeliveryNotes = s.DeliveryNotes
+	resp.PODReference = s.PODReference
+	resp.DeliveryFailureReason = s.DeliveryFailureReason
 	if len(s.Details) > 0 {
 		resp.Details = make([]ShipmentDetailResponse, len(s.Details))
 		for i, d := range s.Details {
@@ -152,6 +176,115 @@ func toShipmentResponse(s *domain.WmsShipment) ShipmentResponse {
 		}
 	}
 	return resp
+}
+
+func (h *Handler) MarkShipmentInTransit(c *gin.Context) {
+	shipmentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	out, err := h.markShipmentInTransitUC.Execute(ctx, usecase.MarkShipmentInTransitInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)), ShipmentID: shipmentID, UserID: uuid.UUID(shared.UserIDFrom(ctx)),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "shipment marked in transit", out)
+}
+
+type ConfirmDeliveryRequest struct {
+	ReceiverName  string `json:"receiver_name" validate:"required"`
+	ReceivedAt    string `json:"received_at,omitempty"`
+	DeliveryNotes string `json:"delivery_notes,omitempty"`
+	PODReference  string `json:"pod_reference,omitempty"`
+}
+
+func (h *Handler) ConfirmShipmentDelivery(c *gin.Context) {
+	shipmentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var req ConfirmDeliveryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	var receivedAt *time.Time
+	if req.ReceivedAt != "" {
+		t, err := time.Parse(time.RFC3339, req.ReceivedAt)
+		if err != nil {
+			response.Error(c, err)
+			return
+		}
+		receivedAt = &t
+	}
+	ctx := shared.ContextFromGin(c)
+	out, err := h.confirmDeliveryUC.Execute(ctx, usecase.ConfirmDeliveryInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)), ShipmentID: shipmentID,
+		ReceiverName: req.ReceiverName, ReceivedAt: receivedAt, DeliveryNotes: req.DeliveryNotes, PODReference: req.PODReference, UserID: uuid.UUID(shared.UserIDFrom(ctx)),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "shipment delivery confirmed", out)
+}
+
+type DeliveryFailureRequest struct {
+	Reason string `json:"reason" validate:"required"`
+}
+
+func (h *Handler) FailShipmentDelivery(c *gin.Context) {
+	shipmentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var req DeliveryFailureRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	out, err := h.failDeliveryUC.Execute(ctx, usecase.FailDeliveryInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)), ShipmentID: shipmentID, Reason: req.Reason, UserID: uuid.UUID(shared.UserIDFrom(ctx)),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "shipment delivery failed", out)
+}
+
+func (h *Handler) ReturnShipmentToWarehouse(c *gin.Context) {
+	shipmentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var req DeliveryFailureRequest
+	_ = c.ShouldBindJSON(&req)
+	ctx := shared.ContextFromGin(c)
+	out, err := h.returnToWarehouseUC.Execute(ctx, usecase.ReturnToWarehouseInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)), ShipmentID: shipmentID, Reason: req.Reason, UserID: uuid.UUID(shared.UserIDFrom(ctx)),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "shipment returned to warehouse", out)
 }
 
 // ---- Start Packing --------------------------------------------------------

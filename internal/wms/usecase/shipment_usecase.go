@@ -11,19 +11,99 @@ import (
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
+	inv_domain "github.com/rifqyar/wms-backend/internal/inventory/domain"
+	inv_repo "github.com/rifqyar/wms-backend/internal/inventory/repository"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
 type BaseShipmentUseCase struct {
-	ShipmentRepo repository.ShipmentRepository
-	OutboundRepo repository.OutboundRepository
-	LoadPlanRepo repository.LoadPlanRepository
-	VASRepo      repository.VASRepository
-	OutboxRepo   OutboxSaver
-	Uow          transaction.UnitOfWork
-	Log          *zap.Logger
+	ShipmentRepo    repository.ShipmentRepository
+	OutboundRepo    repository.OutboundRepository
+	LoadPlanRepo    repository.LoadPlanRepository
+	VASRepo         repository.VASRepository
+	StockRepo       inv_repo.StockRepository
+	MovementRepo    inv_repo.MovementRepository
+	ReservationRepo inv_repo.ReservationRepository
+	OutboxRepo      OutboxSaver
+	Uow             transaction.UnitOfWork
+	Log             *zap.Logger
+}
+
+func (uc *BaseShipmentUseCase) postGoodsIssue(ctx context.Context, shipment *domain.WmsShipment, header *domain.OutboundHeader, userID uuid.UUID) error {
+	if uc.StockRepo == nil || uc.MovementRepo == nil {
+		return nil
+	}
+	existing, err := uc.MovementRepo.FindByReference(ctx, shipment.TenantID, shipment.WarehouseID, inv_domain.ReferenceTypeOutbound, shipment.ID)
+	if err != nil {
+		return err
+	}
+	for _, movement := range existing {
+		if movement.MovementType == inv_domain.MovementTypeGoodsIssue || movement.MovementType == inv_domain.MovementTypeOutbound {
+			return nil
+		}
+	}
+
+	detailsByID := make(map[uuid.UUID]domain.OutboundDetail, len(header.Details))
+	for _, detail := range header.Details {
+		detailsByID[detail.ID] = detail
+	}
+
+	now := time.Now().UTC()
+	movements := make([]*inv_domain.InventoryMovement, 0, len(shipment.Details))
+	for i, shipmentDetail := range shipment.Details {
+		outboundDetail, ok := detailsByID[shipmentDetail.OutboundDetailID]
+		if !ok {
+			return apperr.ErrConflict("shipment line does not match outbound detail")
+		}
+		if outboundDetail.SourceBinID == nil {
+			return apperr.ErrConflict("cannot post goods issue: outbound line is missing source bin")
+		}
+		if shipmentDetail.ShippedQty <= 0 {
+			continue
+		}
+		balance, err := uc.StockRepo.FindForUpdate(ctx, shipment.TenantID, shipment.WarehouseID, outboundDetail.ProductID, *outboundDetail.SourceBinID, inv_domain.InventoryStatusAvailable, outboundDetail.BatchNo, outboundDetail.SerialNo)
+		if err != nil {
+			return fmt.Errorf("load allocated inventory for goods issue: %w", err)
+		}
+		if err := balance.Consume(shipmentDetail.ShippedQty); err != nil {
+			return fmt.Errorf("consume allocated inventory: %w", err)
+		}
+		if err := uc.StockRepo.UpdateBalance(ctx, balance); err != nil {
+			return fmt.Errorf("update inventory balance after goods issue: %w", err)
+		}
+		movements = append(movements, inv_domain.NewInventoryMovement(
+			shipment.TenantID,
+			shipment.WarehouseID,
+			outboundDetail.ProductID,
+			shipment.ID,
+			fmt.Sprintf("GI-%s-%03d", now.Format("20060102150405"), i+1),
+			inv_domain.MovementTypeGoodsIssue,
+			inv_domain.ReferenceTypeOutbound,
+			outboundDetail.SourceBinID,
+			*outboundDetail.SourceBinID,
+			inv_domain.InventoryStatusAvailable,
+			outboundDetail.BatchNo,
+			outboundDetail.SerialNo,
+			shipmentDetail.ShippedQty,
+			"EA",
+			now,
+			&userID,
+		))
+	}
+	if err := uc.MovementRepo.AppendBatch(ctx, movements); err != nil {
+		return fmt.Errorf("append goods issue movements: %w", err)
+	}
+	if uc.ReservationRepo != nil {
+		_ = uc.ReservationRepo.ReleaseBySourceDocument(ctx, shipment.TenantID, shipment.WarehouseID, header.ID)
+	}
+	_ = uc.emitOutboxEvent(ctx, shipment.TenantID, shipment.ID, "Shipment", "InventoryIssued", map[string]any{
+		"shipment_id":   shipment.ID.String(),
+		"shipment_no":   shipment.ShipmentNo,
+		"movement_type": inv_domain.MovementTypeGoodsIssue.String(),
+	})
+	return nil
 }
 
 func (uc *BaseShipmentUseCase) emitOutboxEvent(ctx context.Context, tenantID, aggregateID uuid.UUID, aggregateType, eventType string, payloadData map[string]any) error {
@@ -136,7 +216,7 @@ func (uc *CreateShipmentUseCase) Execute(ctx context.Context, input CreateShipme
 			WarehouseID:      input.WarehouseID,
 			ShipmentNo:       shipmentNo,
 			OutboundHeaderID: header.ID,
-			ShipmentStatus:   domain.WmsShipmentStatusPending,
+			ShipmentStatus:   domain.WmsShipmentStatusPlanned,
 			LoadPlanID:       input.LoadPlanID,
 			CarrierID:        input.CarrierID,
 			DockDoorID:       input.DockDoorID,
@@ -238,8 +318,8 @@ func (uc *DispatchShipmentUseCase) Execute(ctx context.Context, input DispatchSh
 		if shipment.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if shipment.ShipmentStatus != domain.WmsShipmentStatusPending && shipment.ShipmentStatus != domain.WmsShipmentStatusLoading {
-			return apperr.ErrConflict("shipment must be in PENDING or LOADING status to dispatch")
+		if shipment.ShipmentStatus != domain.WmsShipmentStatusPlanned && shipment.ShipmentStatus != domain.WmsShipmentStatusReadyToDispatch {
+			return apperr.ErrConflict("shipment must be PLANNED or READY_TO_DISPATCH to dispatch")
 		}
 		header, err := uc.OutboundRepo.FindHeaderByID(txCtx, shipment.OutboundHeaderID)
 		if err != nil {
@@ -252,6 +332,15 @@ func (uc *DispatchShipmentUseCase) Execute(ctx context.Context, input DispatchSh
 			return apperr.ErrForbidden("outbound warehouse mismatch")
 		}
 		if err := uc.validateOutboundVASReady(txCtx, header); err != nil {
+			return err
+		}
+		if header.OutboundStatus != domain.OutboundStatusPacked {
+			return apperr.ErrConflict("packing must be completed before dispatch")
+		}
+		if shipment.LabelGeneratedAt == nil {
+			return apperr.ErrConflict("shipping label must be generated before dispatch")
+		}
+		if err := uc.postGoodsIssue(txCtx, shipment, header, input.UserID); err != nil {
 			return err
 		}
 
@@ -290,6 +379,11 @@ func (uc *DispatchShipmentUseCase) Execute(ctx context.Context, input DispatchSh
 			"shipment_id":    shipment.ID.String(),
 			"shipment_no":    shipment.ShipmentNo,
 			"dispatched_by":  input.UserID.String(),
+			"departure_time": now.Format(time.RFC3339),
+		})
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, shipment.ID, "Shipment", "ShipmentDeparted", map[string]any{
+			"shipment_id":    shipment.ID.String(),
+			"shipment_no":    shipment.ShipmentNo,
 			"departure_time": now.Format(time.RFC3339),
 		})
 
@@ -368,4 +462,179 @@ func (uc *GetShipmentByIDUseCase) Execute(ctx context.Context, input GetShipment
 		return nil, apperr.ErrForbidden("warehouse mismatch")
 	}
 	return &GetShipmentByIDOutput{Shipment: shipment}, nil
+}
+
+type MarkShipmentInTransitInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	ShipmentID  uuid.UUID
+	UserID      uuid.UUID
+}
+
+type ConfirmDeliveryInput struct {
+	TenantID      uuid.UUID
+	WarehouseID   uuid.UUID
+	ShipmentID    uuid.UUID
+	ReceiverName  string
+	ReceivedAt    *time.Time
+	DeliveryNotes string
+	PODReference  string
+	UserID        uuid.UUID
+}
+
+type FailDeliveryInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	ShipmentID  uuid.UUID
+	Reason      string
+	UserID      uuid.UUID
+}
+
+type ReturnToWarehouseInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	ShipmentID  uuid.UUID
+	Reason      string
+	UserID      uuid.UUID
+}
+
+type ShipmentTransitionOutput struct {
+	ShipmentID uuid.UUID `json:"shipment_id"`
+	ShipmentNo string    `json:"shipment_no"`
+	Status     string    `json:"status"`
+}
+
+type MarkShipmentInTransitUseCase struct{ BaseShipmentUseCase }
+type ConfirmDeliveryUseCase struct{ BaseShipmentUseCase }
+type FailDeliveryUseCase struct{ BaseShipmentUseCase }
+type ReturnToWarehouseUseCase struct{ BaseShipmentUseCase }
+
+func NewMarkShipmentInTransitUseCase(base BaseShipmentUseCase) *MarkShipmentInTransitUseCase {
+	return &MarkShipmentInTransitUseCase{BaseShipmentUseCase: base}
+}
+func NewConfirmDeliveryUseCase(base BaseShipmentUseCase) *ConfirmDeliveryUseCase {
+	return &ConfirmDeliveryUseCase{BaseShipmentUseCase: base}
+}
+func NewFailDeliveryUseCase(base BaseShipmentUseCase) *FailDeliveryUseCase {
+	return &FailDeliveryUseCase{BaseShipmentUseCase: base}
+}
+func NewReturnToWarehouseUseCase(base BaseShipmentUseCase) *ReturnToWarehouseUseCase {
+	return &ReturnToWarehouseUseCase{BaseShipmentUseCase: base}
+}
+
+func (uc *MarkShipmentInTransitUseCase) Execute(ctx context.Context, input MarkShipmentInTransitInput) (*ShipmentTransitionOutput, error) {
+	var output ShipmentTransitionOutput
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		shipment, err := uc.ShipmentRepo.FindByID(txCtx, input.ShipmentID)
+		if err != nil {
+			return apperr.ErrNotFound("shipment not found")
+		}
+		if shipment.TenantID != input.TenantID || shipment.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("shipment outside current scope")
+		}
+		if shipment.ShipmentStatus != domain.WmsShipmentStatusDeparted && shipment.ShipmentStatus != domain.WmsShipmentStatusDispatched {
+			return apperr.ErrConflict("shipment must be DEPARTED before it can move in transit")
+		}
+		now := time.Now().UTC()
+		shipment.ShipmentStatus = domain.WmsShipmentStatusInTransit
+		shipment.InTransitAt = &now
+		if err := uc.ShipmentRepo.Update(txCtx, shipment); err != nil {
+			return err
+		}
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, shipment.ID, "Shipment", "ShipmentInTransit", map[string]any{"shipment_id": shipment.ID.String(), "shipment_no": shipment.ShipmentNo})
+		output = ShipmentTransitionOutput{ShipmentID: shipment.ID, ShipmentNo: shipment.ShipmentNo, Status: shipment.ShipmentStatus.String()}
+		return nil
+	})
+	return &output, err
+}
+
+func (uc *ConfirmDeliveryUseCase) Execute(ctx context.Context, input ConfirmDeliveryInput) (*ShipmentTransitionOutput, error) {
+	var output ShipmentTransitionOutput
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		shipment, err := uc.ShipmentRepo.FindByID(txCtx, input.ShipmentID)
+		if err != nil {
+			return apperr.ErrNotFound("shipment not found")
+		}
+		if shipment.TenantID != input.TenantID || shipment.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("shipment outside current scope")
+		}
+		if shipment.ShipmentStatus != domain.WmsShipmentStatusDeparted && shipment.ShipmentStatus != domain.WmsShipmentStatusInTransit {
+			return apperr.ErrConflict("shipment must be DEPARTED or IN_TRANSIT before delivery confirmation")
+		}
+		now := time.Now().UTC()
+		receivedAt := now
+		if input.ReceivedAt != nil {
+			receivedAt = input.ReceivedAt.UTC()
+		}
+		shipment.ShipmentStatus = domain.WmsShipmentStatusDelivered
+		shipment.DeliveredAt = &receivedAt
+		shipment.ReceiverName = input.ReceiverName
+		shipment.DeliveryNotes = input.DeliveryNotes
+		shipment.PODReference = input.PODReference
+		if err := uc.ShipmentRepo.Update(txCtx, shipment); err != nil {
+			return err
+		}
+		header, err := uc.OutboundRepo.FindHeaderByID(txCtx, shipment.OutboundHeaderID)
+		if err == nil && header.TenantID == input.TenantID && header.WarehouseID == input.WarehouseID {
+			if header.SalesOrderID != nil {
+				_ = uc.OutboundRepo.MarkSalesOrderDelivered(txCtx, input.TenantID, *header.SalesOrderID)
+				_ = uc.emitOutboxEvent(txCtx, input.TenantID, *header.SalesOrderID, "SalesOrder", "SalesOrderCompleted", map[string]any{"sales_order_id": header.SalesOrderID.String(), "trigger": "delivery_confirmed"})
+			}
+		}
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, shipment.ID, "Shipment", "ShipmentDelivered", map[string]any{
+			"shipment_id": shipment.ID.String(), "shipment_no": shipment.ShipmentNo, "receiver_name": input.ReceiverName, "pod_reference": input.PODReference,
+		})
+		output = ShipmentTransitionOutput{ShipmentID: shipment.ID, ShipmentNo: shipment.ShipmentNo, Status: shipment.ShipmentStatus.String()}
+		return nil
+	})
+	return &output, err
+}
+
+func (uc *FailDeliveryUseCase) Execute(ctx context.Context, input FailDeliveryInput) (*ShipmentTransitionOutput, error) {
+	var output ShipmentTransitionOutput
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		shipment, err := uc.ShipmentRepo.FindByID(txCtx, input.ShipmentID)
+		if err != nil {
+			return apperr.ErrNotFound("shipment not found")
+		}
+		if shipment.TenantID != input.TenantID || shipment.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("shipment outside current scope")
+		}
+		if input.Reason == "" {
+			return apperr.ErrBadRequest("delivery failure reason is required")
+		}
+		now := time.Now().UTC()
+		shipment.DeliveryFailedAt = &now
+		shipment.DeliveryFailureReason = input.Reason
+		if err := uc.ShipmentRepo.Update(txCtx, shipment); err != nil {
+			return err
+		}
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, shipment.ID, "Shipment", "ShipmentDeliveryFailed", map[string]any{"shipment_id": shipment.ID.String(), "reason": input.Reason})
+		output = ShipmentTransitionOutput{ShipmentID: shipment.ID, ShipmentNo: shipment.ShipmentNo, Status: shipment.ShipmentStatus.String()}
+		return nil
+	})
+	return &output, err
+}
+
+func (uc *ReturnToWarehouseUseCase) Execute(ctx context.Context, input ReturnToWarehouseInput) (*ShipmentTransitionOutput, error) {
+	var output ShipmentTransitionOutput
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		shipment, err := uc.ShipmentRepo.FindByID(txCtx, input.ShipmentID)
+		if err != nil {
+			return apperr.ErrNotFound("shipment not found")
+		}
+		if shipment.TenantID != input.TenantID || shipment.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("shipment outside current scope")
+		}
+		now := time.Now().UTC()
+		shipment.ReturnedAt = &now
+		shipment.ShipmentStatus = domain.WmsShipmentStatusClosed
+		if err := uc.ShipmentRepo.Update(txCtx, shipment); err != nil {
+			return err
+		}
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, shipment.ID, "Shipment", "ShipmentReturnedToWarehouse", map[string]any{"shipment_id": shipment.ID.String(), "reason": input.Reason})
+		output = ShipmentTransitionOutput{ShipmentID: shipment.ID, ShipmentNo: shipment.ShipmentNo, Status: shipment.ShipmentStatus.String()}
+		return nil
+	})
+	return &output, err
 }

@@ -28,6 +28,7 @@ type BillingRepository interface {
 	ListARInvoices(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.ARInvoiceStatus) ([]*domain.ARInvoice, int64, error)
 	FindARInvoiceByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.ARInvoice, error)
 	UpdateARInvoice(ctx context.Context, invoice *domain.ARInvoice) error
+	UpdateSalesOrderBillingStatus(ctx context.Context, tenantID, salesOrderID uuid.UUID, invoiceStatus domain.InvoiceStatus, paymentStatus domain.PaymentStatus) error
 
 	FindPurchaseOrderForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.PurchaseOrder, error)
 	FindInboundForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*wmsDomain.InboundHeader, error)
@@ -163,7 +164,7 @@ func (r *billingRepository) FindExistingARInvoiceByIdempotency(ctx context.Conte
 	var invoice domain.ARInvoice
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Lines").
-		Where("tenant_id = ? AND idempotency_key = ?", tenantID, key).
+		Where("tenant_id = ? AND idempotency_key = ? AND invoice_status <> ?", tenantID, key, domain.ARInvoiceStatusCancelled).
 		First(&invoice).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound("ar invoice")
@@ -204,6 +205,27 @@ func (r *billingRepository) FindARInvoiceByRef(ctx context.Context, tenantID uui
 
 func (r *billingRepository) UpdateARInvoice(ctx context.Context, invoice *domain.ARInvoice) error {
 	return r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", invoice.TenantID, invoice.ID).Save(invoice).Error
+}
+
+func (r *billingRepository) UpdateSalesOrderBillingStatus(ctx context.Context, tenantID, salesOrderID uuid.UUID, invoiceStatus domain.InvoiceStatus, paymentStatus domain.PaymentStatus) error {
+	now := time.Now().UTC()
+	updates := map[string]any{
+		"invoice_status": invoiceStatus,
+		"payment_status": paymentStatus,
+		"updated_at":     now,
+	}
+	// Enterprise rule: If already delivered (13) and now paid (2), mark as completed (9)
+	if paymentStatus == domain.PaymentStatusPaid {
+		var currentStatus int
+		r.db(ctx).Table("oms.oms_sales_orders").Select("order_status").Where("id = ?", salesOrderID).Scan(&currentStatus)
+		if currentStatus == 13 || currentStatus == 7 { // Delivered or Shipped
+			updates["order_status"] = 9 // Completed
+		}
+	}
+	return r.db(ctx).WithContext(ctx).
+		Table("oms.oms_sales_orders").
+		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
+		Updates(updates).Error
 }
 
 func (r *billingRepository) FindPurchaseOrderForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.PurchaseOrder, error) {
@@ -367,3 +389,4 @@ func (r *billingRepository) FindApplicableDiscountRules(ctx context.Context, ten
 		Find(&rows).Error
 	return rows, err
 }
+

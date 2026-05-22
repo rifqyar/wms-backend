@@ -220,22 +220,41 @@ func (s PackingStatus) String() string {
 type WmsShipmentStatus int16
 
 const (
-	WmsShipmentStatusPending   WmsShipmentStatus = 0
-	WmsShipmentStatusLoading   WmsShipmentStatus = 1
-	WmsShipmentStatusDeparted  WmsShipmentStatus = 2
-	WmsShipmentStatusDelivered WmsShipmentStatus = 3
+	WmsShipmentStatusDraft           WmsShipmentStatus = 0
+	WmsShipmentStatusPlanned         WmsShipmentStatus = 1
+	WmsShipmentStatusReadyToDispatch WmsShipmentStatus = 2
+	WmsShipmentStatusDispatched      WmsShipmentStatus = 3
+	WmsShipmentStatusDeparted        WmsShipmentStatus = 4
+	WmsShipmentStatusInTransit       WmsShipmentStatus = 5
+	WmsShipmentStatusDelivered       WmsShipmentStatus = 6
+	WmsShipmentStatusClosed          WmsShipmentStatus = 7
+	WmsShipmentStatusCancelled       WmsShipmentStatus = 9
+
+	// Backward-compatible aliases for older handlers/UI.
+	WmsShipmentStatusPending = WmsShipmentStatusDraft
+	WmsShipmentStatusLoading = WmsShipmentStatusReadyToDispatch
 )
 
 func (s WmsShipmentStatus) String() string {
 	switch s {
-	case WmsShipmentStatusPending:
-		return "PENDING"
-	case WmsShipmentStatusLoading:
-		return "LOADING"
+	case WmsShipmentStatusDraft:
+		return "DRAFT"
+	case WmsShipmentStatusPlanned:
+		return "PLANNED"
+	case WmsShipmentStatusReadyToDispatch:
+		return "READY_TO_DISPATCH"
+	case WmsShipmentStatusDispatched:
+		return "DISPATCHED"
 	case WmsShipmentStatusDeparted:
 		return "DEPARTED"
+	case WmsShipmentStatusInTransit:
+		return "IN_TRANSIT"
 	case WmsShipmentStatusDelivered:
 		return "DELIVERED"
+	case WmsShipmentStatusClosed:
+		return "CLOSED"
+	case WmsShipmentStatusCancelled:
+		return "CANCELLED"
 	default:
 		return "UNKNOWN"
 	}

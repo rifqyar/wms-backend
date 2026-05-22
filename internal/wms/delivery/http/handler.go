@@ -145,10 +145,14 @@ type Handler struct {
 	getPackingByIDUC       *usecase.GetPackingByIDUseCase
 
 	// Outbound — Shipment
-	createShipmentUC   *usecase.CreateShipmentUseCase
-	dispatchShipmentUC *usecase.DispatchShipmentUseCase
-	listShipmentsUC    *usecase.ListShipmentsUseCase
-	getShipmentByIDUC  *usecase.GetShipmentByIDUseCase
+	createShipmentUC        *usecase.CreateShipmentUseCase
+	dispatchShipmentUC      *usecase.DispatchShipmentUseCase
+	listShipmentsUC         *usecase.ListShipmentsUseCase
+	getShipmentByIDUC       *usecase.GetShipmentByIDUseCase
+	markShipmentInTransitUC *usecase.MarkShipmentInTransitUseCase
+	confirmDeliveryUC       *usecase.ConfirmDeliveryUseCase
+	failDeliveryUC          *usecase.FailDeliveryUseCase
+	returnToWarehouseUC     *usecase.ReturnToWarehouseUseCase
 
 	// Outbound — Workflow (Approvals, Exceptions, Labels)
 	requestApprovalUC       *usecase.RequestApprovalUseCase
@@ -257,6 +261,10 @@ func NewHandler(
 	dispatchShipmentUC *usecase.DispatchShipmentUseCase,
 	listShipmentsUC *usecase.ListShipmentsUseCase,
 	getShipmentByIDUC *usecase.GetShipmentByIDUseCase,
+	markShipmentInTransitUC *usecase.MarkShipmentInTransitUseCase,
+	confirmDeliveryUC *usecase.ConfirmDeliveryUseCase,
+	failDeliveryUC *usecase.FailDeliveryUseCase,
+	returnToWarehouseUC *usecase.ReturnToWarehouseUseCase,
 	requestApprovalUC *usecase.RequestApprovalUseCase,
 	approveOutboundUC *usecase.ApproveOutboundUseCase,
 	rejectOutboundUC *usecase.RejectOutboundUseCase,
@@ -361,6 +369,10 @@ func NewHandler(
 		dispatchShipmentUC:               dispatchShipmentUC,
 		listShipmentsUC:                  listShipmentsUC,
 		getShipmentByIDUC:                getShipmentByIDUC,
+		markShipmentInTransitUC:          markShipmentInTransitUC,
+		confirmDeliveryUC:                confirmDeliveryUC,
+		failDeliveryUC:                   failDeliveryUC,
+		returnToWarehouseUC:              returnToWarehouseUC,
 		requestApprovalUC:                requestApprovalUC,
 		approveOutboundUC:                approveOutboundUC,
 		rejectOutboundUC:                 rejectOutboundUC,
@@ -1548,6 +1560,22 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
 					h.DispatchShipment,
 				)
+				outboundShipments.POST("/:id/mark-in-transit",
+					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					h.MarkShipmentInTransit,
+				)
+				outboundShipments.POST("/:id/confirm-delivery",
+					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					h.ConfirmShipmentDelivery,
+				)
+				outboundShipments.POST("/:id/fail-delivery",
+					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					h.FailShipmentDelivery,
+				)
+				outboundShipments.POST("/:id/return-to-warehouse",
+					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					h.ReturnShipmentToWarehouse,
+				)
 				outboundShipments.POST("/:id/label",
 					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
 					h.GenerateShipmentLabel,
@@ -1601,6 +1629,22 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			shipments.POST("/:id/dispatch",
 				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
 				h.DispatchShipment,
+			)
+			shipments.POST("/:id/mark-in-transit",
+				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				h.MarkShipmentInTransit,
+			)
+			shipments.POST("/:id/confirm-delivery",
+				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				h.ConfirmShipmentDelivery,
+			)
+			shipments.POST("/:id/fail-delivery",
+				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				h.FailShipmentDelivery,
+			)
+			shipments.POST("/:id/return-to-warehouse",
+				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				h.ReturnShipmentToWarehouse,
 			)
 			shipments.GET("",
 				middleware.RequirePermission(rbac.PermissionOutboundView),

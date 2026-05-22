@@ -547,6 +547,9 @@ func (uc *GenerateShippingLabelUseCase) Execute(ctx context.Context, input Gener
 		if shipment.TenantID != input.TenantID {
 			return apperr.ErrForbidden("tenant mismatch")
 		}
+		if shipment.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("warehouse mismatch")
+		}
 
 		now := time.Now().UTC()
 		labelNo := fmt.Sprintf("LBL-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
@@ -582,6 +585,18 @@ func (uc *GenerateShippingLabelUseCase) Execute(ctx context.Context, input Gener
 
 		if err := uc.LabelRepo.Save(txCtx, label); err != nil {
 			return fmt.Errorf("save shipping label: %w", err)
+		}
+		shipment.LabelData = labelData
+		shipment.LabelGeneratedAt = &now
+		if input.TrackingNo != nil && *input.TrackingNo != "" {
+			trackingURL := fmt.Sprintf("tracking:%s", *input.TrackingNo)
+			shipment.TrackingURL = &trackingURL
+		}
+		if shipment.ShipmentStatus == domain.WmsShipmentStatusPlanned || shipment.ShipmentStatus == domain.WmsShipmentStatusDraft {
+			shipment.ShipmentStatus = domain.WmsShipmentStatusReadyToDispatch
+		}
+		if err := uc.ShipmentRepo.Update(txCtx, shipment); err != nil {
+			return fmt.Errorf("update shipment label metadata: %w", err)
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, label.ID, "ShippingLabel", "ShippingLabelGenerated", map[string]any{

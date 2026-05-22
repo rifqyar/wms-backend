@@ -995,9 +995,9 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		{"PURCHASING_ADMIN", "Purchasing Admin", true, purchasingAdminPerms},
 		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
 		{"MANAGER_TENANT", "Manager Tenant", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...)},
-		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), warehouseOmsPermissionSet()...), outboundPermissionSet()...)},
+		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...)},
 		{"MANAGER_WAREHOUSE", "Manager / SPV Gudang", true, warehouseManagerPerms},
-		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionExecute}), enterpriseReadOnlyPermissionSet()...), outboundOperationalPermissionSet()...)},
+		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionExecute}), outboundOperationalPermissionSet()...)},
 	}
 
 	for tenantCode, tenant := range data.Tenants {

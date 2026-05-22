@@ -9,13 +9,13 @@ import "sort"
 type InventoryStatus int16
 
 const (
-	InventoryStatusAvailable InventoryStatus = 1
-	InventoryStatusReserved  InventoryStatus = 2
-	InventoryStatusAllocated InventoryStatus = 3
-	InventoryStatusOnHold    InventoryStatus = 4
-	InventoryStatusDamaged   InventoryStatus = 5
-	InventoryStatusExpired   InventoryStatus = 6
-	InventoryStatusInTransit InventoryStatus = 7
+	InventoryStatusAvailable  InventoryStatus = 1
+	InventoryStatusReserved   InventoryStatus = 2
+	InventoryStatusAllocated  InventoryStatus = 3
+	InventoryStatusOnHold     InventoryStatus = 4
+	InventoryStatusDamaged    InventoryStatus = 5
+	InventoryStatusExpired    InventoryStatus = 6
+	InventoryStatusInTransit  InventoryStatus = 7
 	InventoryStatusQCPending  InventoryStatus = 8
 	InventoryStatusBlocked    InventoryStatus = 9
 	InventoryStatusQCHold     InventoryStatus = 10
@@ -68,6 +68,7 @@ const (
 	MovementTypeRelease     MovementType = 6
 	MovementTypeCycleCount  MovementType = 7
 	MovementTypeReplenish   MovementType = 8
+	MovementTypeGoodsIssue  MovementType = 9
 )
 
 func (m MovementType) String() string {
@@ -88,6 +89,8 @@ func (m MovementType) String() string {
 		return "cycle_count"
 	case MovementTypeReplenish:
 		return "replenish"
+	case MovementTypeGoodsIssue:
+		return "GOODS_ISSUE"
 	default:
 		return "unknown"
 	}

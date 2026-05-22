@@ -19,11 +19,11 @@ const (
 	OrderStatusCancelled          OrderStatus = 10
 	OrderStatusOnHold             OrderStatus = 11
 	OrderStatusReturned           OrderStatus = 12
+	OrderStatusDelivered          OrderStatus = 13
 
 	// Backward-compatible aliases used by existing code paths.
 	OrderStatusConfirmed = OrderStatusApproved
 	OrderStatusPacked    = OrderStatusPacking
-	OrderStatusDelivered = OrderStatusCompleted
 	OrderStatusPartial   = OrderStatusPartiallyAllocated
 )
 

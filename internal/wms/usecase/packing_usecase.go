@@ -239,8 +239,29 @@ func (uc *ConfirmPackingDetailUseCase) Execute(ctx context.Context, input Confir
 		detail.PackedBy = &input.UserID
 		detail.PackedAt = &now
 
+		// Dynamically update header aggregates
+		var totalWeight, totalVolume float64
+		cartonSet := make(map[string]bool)
+		palletSet := make(map[string]bool)
+
+		for i := range packing.Details {
+			totalWeight += packing.Details[i].Weight
+			totalVolume += packing.Details[i].Volume
+			if packing.Details[i].CartonNo != "" {
+				cartonSet[packing.Details[i].CartonNo] = true
+			}
+			if packing.Details[i].PalletNo != "" {
+				palletSet[packing.Details[i].PalletNo] = true
+			}
+		}
+
+		packing.TotalWeight = totalWeight
+		packing.TotalVolume = totalVolume
+		packing.CartonCount = len(cartonSet)
+		packing.PalletCount = len(palletSet)
+
 		if err := uc.PackingRepo.Update(txCtx, packing); err != nil {
-			return fmt.Errorf("update packing detail: %w", err)
+			return fmt.Errorf("update packing detail and header: %w", err)
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PackingDetail", "PackingDetailConfirmed", map[string]any{

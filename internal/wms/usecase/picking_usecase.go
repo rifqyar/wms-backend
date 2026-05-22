@@ -600,8 +600,28 @@ func (uc *GeneratePickingUseCase) Execute(ctx context.Context, input GeneratePic
 		if wave.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if wave.WaveStatus != domain.WaveStatusReleased {
+		if wave.WaveStatus != domain.WaveStatusReleased && wave.WaveStatus != domain.WaveStatusPicking {
 			return apperr.ErrConflict("wave must be in RELEASED status to generate picking tasks")
+		}
+		existingForWave, err := uc.PickingRepo.FindByWaveID(txCtx, input.TenantID, input.WarehouseID, input.WaveID)
+		if err != nil {
+			return fmt.Errorf("check existing wave picking tasks: %w", err)
+		}
+		if len(existingForWave) > 0 {
+			for _, picking := range existingForWave {
+				metadata := decodePickingMetadata(picking.ExtensionData)
+				output.PickingTasks = append(output.PickingTasks, PickingTaskSummary{
+					PickingID:        picking.ID,
+					PickingNo:        picking.PickingNo,
+					OutboundHeaderID: picking.OutboundHeaderID,
+					TotalLines:       picking.TotalLines,
+					TotalQty:         picking.TotalQty,
+					PickingStrategy:  metadata.PickingStrategy,
+					ClusterID:        metadata.ClusterID,
+					CartID:           metadata.CartID,
+				})
+			}
+			return nil
 		}
 
 		now := time.Now().UTC()
