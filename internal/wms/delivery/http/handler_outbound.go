@@ -212,6 +212,30 @@ type AllocationPreferenceResponse struct {
 	RespectExpiry          bool       `json:"respect_expiry"`
 	MinShelfLifeDays       int        `json:"min_shelf_life_days"`
 	PriorityOrder          int        `json:"priority_order"`
+	IsActive               bool       `json:"is_active"`
+	CreatedAt              time.Time  `json:"created_at"`
+	UpdatedAt              time.Time  `json:"updated_at"`
+}
+
+func toAllocationPreferenceResponse(pref domain.AllocationPreference) AllocationPreferenceResponse {
+	return AllocationPreferenceResponse{
+		ID:                     pref.ID,
+		TenantID:               pref.TenantID,
+		WarehouseID:            pref.WarehouseID,
+		ScopeLevel:             int16(pref.ScopeLevel),
+		CategoryID:             pref.CategoryID,
+		ProductID:              pref.ProductID,
+		AllocationStrategy:     pref.AllocationStrategy,
+		AllowPartialAllocation: pref.AllowPartialAllocation,
+		ShortageBehavior:       int16(pref.ShortageBehavior),
+		RespectHold:            pref.RespectHold,
+		RespectExpiry:          pref.RespectExpiry,
+		MinShelfLifeDays:       pref.MinShelfLifeDays,
+		PriorityOrder:          pref.PriorityOrder,
+		IsActive:               pref.IsActive,
+		CreatedAt:              pref.CreatedAt,
+		UpdatedAt:              pref.UpdatedAt,
+	}
 }
 
 // ---- List Outbounds -----------------------------------------------------
@@ -496,16 +520,16 @@ func (h *Handler) GetAllocationByOrder(c *gin.Context) {
 // ---- Allocation Preferences ----------------------------------------------
 
 type UpsertAllocationPreferenceRequest struct {
-	ScopeLevel             int16   `json:"scope_level"               validate:"required"`
+	ScopeLevel             int16   `json:"scope_level"               validate:"min=0,max=2"`
 	CategoryID             *string `json:"category_id,omitempty"     validate:"omitempty,uuid"`
 	ProductID              *string `json:"product_id,omitempty"       validate:"omitempty,uuid"`
-	AllocationStrategy     int16   `json:"allocation_strategy"        validate:"required"`
+	AllocationStrategy     int16   `json:"allocation_strategy"        validate:"required,min=1,max=3"`
 	AllowPartialAllocation bool    `json:"allow_partial_allocation"`
-	ShortageBehavior       int16   `json:"shortage_behavior"`
+	ShortageBehavior       int16   `json:"shortage_behavior"          validate:"required,min=1,max=4"`
 	RespectHold            bool    `json:"respect_hold"`
 	RespectExpiry          bool    `json:"respect_expiry"`
-	MinShelfLifeDays       int     `json:"min_shelf_life_days"`
-	PriorityOrder          int     `json:"priority_order"`
+	MinShelfLifeDays       int     `json:"min_shelf_life_days"        validate:"min=0"`
+	PriorityOrder          int     `json:"priority_order"             validate:"min=0"`
 }
 
 func (h *Handler) UpsertAllocationPreference(c *gin.Context) {
@@ -516,6 +540,14 @@ func (h *Handler) UpsertAllocationPreference(c *gin.Context) {
 	}
 	if errs := validator.ValidateStruct(req); errs != nil {
 		response.ValidationError(c, errs)
+		return
+	}
+	if req.ScopeLevel == int16(domain.AllocPrefScopeCategory) && (req.CategoryID == nil || *req.CategoryID == "") {
+		response.ValidationError(c, map[string]string{"category_id": "category_id is required for category scope"})
+		return
+	}
+	if req.ScopeLevel == int16(domain.AllocPrefScopeProduct) && (req.ProductID == nil || *req.ProductID == "") {
+		response.ValidationError(c, map[string]string{"product_id": "product_id is required for product scope"})
 		return
 	}
 
@@ -552,11 +584,12 @@ func (h *Handler) UpsertAllocationPreference(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "allocation preference saved", out)
+	response.OK(c, "allocation preference saved", toAllocationPreferenceResponse(*out.Preference))
 }
 
 func (h *Handler) ListAllocationPreferences(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
+	page := pagination.FromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 
@@ -565,7 +598,21 @@ func (h *Handler) ListAllocationPreferences(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "allocation preferences retrieved", out)
+	total := len(out.Preferences)
+	start := page.Offset()
+	if start > total {
+		start = total
+	}
+	end := start + page.Limit
+	if end > total {
+		end = total
+	}
+	preferences := out.Preferences[start:end]
+	items := make([]AllocationPreferenceResponse, len(preferences))
+	for i, pref := range preferences {
+		items[i] = toAllocationPreferenceResponse(pref)
+	}
+	response.Paginated(c, "allocation preferences retrieved", items, pagination.NewMeta(page, int64(total)))
 }
 
 // ---- Generate Wave -------------------------------------------------------

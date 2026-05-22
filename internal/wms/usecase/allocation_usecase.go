@@ -84,7 +84,35 @@ func (r *allocationPreferenceRepo) ListPreferencesByTenant(ctx context.Context, 
 }
 
 func (r *allocationPreferenceRepo) SavePreference(ctx context.Context, pref *domain.AllocationPreference) error {
-	return r.db(ctx).WithContext(ctx).Save(pref).Error
+	db := r.db(ctx).WithContext(ctx)
+	var existing domain.AllocationPreference
+	q := db.Where(
+		"tenant_id = ? AND warehouse_id = ? AND scope_level = ?",
+		pref.TenantID,
+		pref.WarehouseID,
+		pref.ScopeLevel,
+	)
+	if pref.CategoryID == nil {
+		q = q.Where("category_id IS NULL")
+	} else {
+		q = q.Where("category_id = ?", *pref.CategoryID)
+	}
+	if pref.ProductID == nil {
+		q = q.Where("product_id IS NULL")
+	} else {
+		q = q.Where("product_id = ?", *pref.ProductID)
+	}
+
+	err := q.First(&existing).Error
+	if err == nil {
+		pref.ID = existing.ID
+		pref.CreatedAt = existing.CreatedAt
+		return db.Save(pref).Error
+	}
+	if err != gorm.ErrRecordNotFound {
+		return err
+	}
+	return db.Create(pref).Error
 }
 
 // ---- Allocation Engine Base ----
