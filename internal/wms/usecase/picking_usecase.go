@@ -142,6 +142,8 @@ func decodePickingMetadata(raw []byte) pickingMetadata {
 func isResolvedPickLine(status domain.PickingLineStatus) bool {
 	return status == domain.PickingLinePicked ||
 		status == domain.PickingLineShortPick ||
+		status == domain.PickingLineFailed ||
+		status == domain.PickingLineSkipped ||
 		status == domain.PickingLineCancelled
 }
 
@@ -673,8 +675,8 @@ func (uc *ConfirmPickLineUseCase) Execute(ctx context.Context, input ConfirmPick
 		if picking.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if picking.PickingStatus != domain.PickingStatusInProgress {
-			return apperr.ErrConflict("picking must be IN_PROGRESS before line confirmation")
+		if picking.PickingStatus != domain.PickingStatusInProgress && picking.PickingStatus != domain.PickingStatusPartiallyPicked {
+			return apperr.ErrConflict("picking must be IN_PROGRESS or PARTIALLY_PICKED before line confirmation")
 		}
 
 		var detail *domain.PickingDetail
@@ -689,7 +691,7 @@ func (uc *ConfirmPickLineUseCase) Execute(ctx context.Context, input ConfirmPick
 		}
 
 		if isResolvedPickLine(detail.LineStatus) {
-			return apperr.ErrConflict("pick line already confirmed")
+			return apperr.ErrConflict("pick line already confirmed or resolved")
 		}
 		if input.ConfirmedQty < 0 {
 			return apperr.ErrBadRequest("confirmed quantity cannot be negative")
@@ -826,8 +828,8 @@ func (uc *ShortPickUseCase) Execute(ctx context.Context, input ShortPickInput) (
 		if picking.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if picking.PickingStatus != domain.PickingStatusInProgress {
-			return apperr.ErrConflict("picking must be IN_PROGRESS before denial")
+		if picking.PickingStatus != domain.PickingStatusInProgress && picking.PickingStatus != domain.PickingStatusPartiallyPicked {
+			return apperr.ErrConflict("picking must be IN_PROGRESS or PARTIALLY_PICKED before denial")
 		}
 
 		var detail *domain.PickingDetail
@@ -952,17 +954,21 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 		if picking.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("warehouse mismatch")
 		}
-		if picking.PickingStatus != domain.PickingStatusInProgress &&
-			picking.PickingStatus != domain.PickingStatusCompleted &&
-			picking.PickingStatus != domain.PickingStatusPartiallyPicked {
-			return apperr.ErrConflict("picking must be in IN_PROGRESS status to complete")
+if picking.PickingStatus != domain.PickingStatusInProgress && picking.PickingStatus != domain.PickingStatusPartiallyPicked {
+			return apperr.ErrConflict("picking must be IN_PROGRESS or PARTIALLY_PICKED to complete")
 		}
 
 		now := time.Now().UTC()
 		finalStatus, totalPicked, totalShort, allDone := aggregatePickingStatus(picking)
 
 		if !allDone {
-			return apperr.ErrConflict("not all pick lines have been confirmed or short-picked")
+			unresolvedCount := 0
+			for _, d := range picking.Details {
+				if !isResolvedPickLine(d.LineStatus) {
+					unresolvedCount++
+				}
+			}
+			return apperr.ErrConflict(fmt.Sprintf("cannot complete picking: %d line(s) unresolved (confirm, short-pick, or cancel remaining lines)", unresolvedCount))
 		}
 
 		picking.PickingStatus = finalStatus
@@ -1039,6 +1045,129 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 			"total_short":  totalShort,
 			"completed_by": input.UserID.String(),
 		})
+
+		return nil
+	})
+
+	return &output, err
+}
+
+// ---- Cancel Pick Line ---------------------------------------------------
+
+type CancelPickLineInput struct {
+	TenantID     uuid.UUID
+	WarehouseID  uuid.UUID
+	PickingID    uuid.UUID
+	DetailID     uuid.UUID
+	DenialReason string
+	UserID       uuid.UUID
+}
+
+type CancelPickLineOutput struct {
+	PickingID uuid.UUID `json:"picking_id"`
+	DetailID  uuid.UUID `json:"detail_id"`
+	LineStatus string   `json:"line_status"`
+}
+
+type CancelPickLineUseCase struct {
+	BasePickingUseCase
+}
+
+func NewCancelPickLineUseCase(base BasePickingUseCase) *CancelPickLineUseCase {
+	return &CancelPickLineUseCase{BasePickingUseCase: base}
+}
+
+func (uc *CancelPickLineUseCase) Execute(ctx context.Context, input CancelPickLineInput) (*CancelPickLineOutput, error) {
+	var output CancelPickLineOutput
+
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		picking, err := uc.PickingRepo.FindByID(txCtx, input.PickingID)
+		if err != nil {
+			return apperr.ErrNotFound("picking not found")
+		}
+		if picking.TenantID != input.TenantID {
+			return apperr.ErrForbidden("tenant mismatch")
+		}
+		if picking.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("warehouse mismatch")
+		}
+		if picking.PickingStatus != domain.PickingStatusInProgress && picking.PickingStatus != domain.PickingStatusPartiallyPicked {
+			return apperr.ErrConflict("picking must be IN_PROGRESS or PARTIALLY_PICKED to cancel a line")
+		}
+
+		var detail *domain.PickingDetail
+		for i := range picking.Details {
+			if picking.Details[i].ID == input.DetailID {
+				detail = &picking.Details[i]
+				break
+			}
+		}
+		if detail == nil {
+			return apperr.ErrNotFound("picking detail not found")
+		}
+		if isResolvedPickLine(detail.LineStatus) {
+			return apperr.ErrConflict("pick line already resolved")
+		}
+
+		now := time.Now().UTC()
+		detail.ConfirmedQty = 0
+		detail.ShortQty = detail.PickedQty
+		detail.DenialReason = &input.DenialReason
+		if detail.DenialReason == nil || *detail.DenialReason == "" {
+			reason := "CANCELLED"
+			detail.DenialReason = &reason
+		}
+		detail.PickedBy = &input.UserID
+		detail.PickedAt = &now
+		detail.ConfirmedAt = &now
+		detail.LineStatus = domain.PickingLineCancelled
+
+		status, totalPicked, totalShort, allResolved := aggregatePickingStatus(picking)
+		picking.PickingStatus = status
+		picking.PickedQty = totalPicked
+		picking.ShortQty = totalShort
+		if allResolved {
+			picking.PickedBy = &input.UserID
+			picking.PickedAt = &now
+			if picking.CompletedAt == nil {
+				picking.CompletedAt = &now
+			}
+		}
+
+		if err := uc.PickingRepo.Update(txCtx, picking); err != nil {
+			return fmt.Errorf("update picking on line cancel: %w", err)
+		}
+		if allResolved {
+			if err := uc.syncOutboundFromResolvedPicking(txCtx, picking, status); err != nil {
+				return err
+			}
+		}
+
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PickingDetail", "PickLineCancelled", map[string]any{
+			"picking_id":     picking.ID.String(),
+			"detail_id":      detail.ID.String(),
+			"denial_reason":  input.DenialReason,
+			"cancelled_qty":  detail.PickedQty,
+		})
+		if allResolved {
+			eventType := "PickingCompleted"
+			if status == domain.PickingStatusPartiallyPicked {
+				eventType = "PickingPartiallyCompleted"
+			}
+			_ = uc.emitOutboxEvent(txCtx, input.TenantID, picking.ID, "Picking", eventType, map[string]any{
+				"picking_id":   picking.ID.String(),
+				"picking_no":   picking.PickingNo,
+				"total_picked": totalPicked,
+				"total_short":  totalShort,
+				"completed_by": input.UserID.String(),
+			})
+		}
+
+		output = CancelPickLineOutput{
+			PickingID:  picking.ID,
+			DetailID:   detail.ID,
+			LineStatus: domain.PickingLineCancelled.String(),
+		}
 
 		return nil
 	})

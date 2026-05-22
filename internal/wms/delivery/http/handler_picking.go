@@ -287,6 +287,54 @@ func (h *Handler) ShortPick(c *gin.Context) {
 	response.OK(c, "short pick recorded", out)
 }
 
+// ---- Cancel Pick Line ---------------------------------------------------
+
+type CancelPickLineRequest struct {
+	DenialReason string `json:"denial_reason" validate:"required,min=3"`
+}
+
+func (h *Handler) CancelPickLine(c *gin.Context) {
+	pickingID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	detailID, err := uuid.Parse(c.Param("detailId"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	var req CancelPickLineRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.cancelPickLineUC.Execute(ctx, usecase.CancelPickLineInput{
+		TenantID:     tenantID,
+		WarehouseID:  warehouseID,
+		PickingID:    pickingID,
+		DetailID:     detailID,
+		DenialReason: req.DenialReason,
+		UserID:       userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "pick line cancelled", out)
+}
+
 // ---- Complete Picking ----------------------------------------------------
 
 func (h *Handler) CompletePicking(c *gin.Context) {

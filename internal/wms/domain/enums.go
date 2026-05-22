@@ -97,6 +97,26 @@ const (
 	OutboundStatusPartiallyPicked OutboundStatus = 7
 )
 
+var ValidOutboundTransitions = map[OutboundStatus][]OutboundStatus{
+	OutboundStatusDraft:           {OutboundStatusConfirmed, OutboundStatusCancelled},
+	OutboundStatusConfirmed:       {OutboundStatusPicking, OutboundStatusCancelled},
+	OutboundStatusPicking:         {OutboundStatusPicked, OutboundStatusPartiallyPicked, OutboundStatusCancelled},
+	OutboundStatusPicked:          {OutboundStatusPacked, OutboundStatusShipped, OutboundStatusCancelled},
+	OutboundStatusPartiallyPicked: {OutboundStatusPicking, OutboundStatusPacked, OutboundStatusCancelled},
+	OutboundStatusPacked:          {OutboundStatusShipped, OutboundStatusCancelled},
+	OutboundStatusShipped:         {},
+	OutboundStatusCancelled:       {},
+}
+
+func (s OutboundStatus) CanTransitionTo(target OutboundStatus) bool {
+	for _, allowed := range ValidOutboundTransitions[s] {
+		if allowed == target {
+			return true
+		}
+	}
+	return false
+}
+
 // ---- Receiving Status --------------------------------------------------
 
 type ReceivingStatus int16

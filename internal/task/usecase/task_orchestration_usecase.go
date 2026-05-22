@@ -90,7 +90,9 @@ func (b *BaseTaskOrchestration) syncPickingTaskStarted(ctx context.Context, task
 	}
 	now := time.Now().UTC()
 	picking.PickingStatus = wms_domain.PickingStatusInProgress
-	picking.AssignedTo = &userID
+	if picking.AssignedTo == nil {
+		picking.AssignedTo = &userID
+	}
 	if picking.StartedAt == nil {
 		picking.StartedAt = &now
 	}
@@ -108,6 +110,8 @@ func (b *BaseTaskOrchestration) syncPickingTaskStarted(ctx context.Context, task
 func resolvedPickLine(status wms_domain.PickingLineStatus) bool {
 	return status == wms_domain.PickingLinePicked ||
 		status == wms_domain.PickingLineShortPick ||
+		status == wms_domain.PickingLineFailed ||
+		status == wms_domain.PickingLineSkipped ||
 		status == wms_domain.PickingLineCancelled
 }
 
@@ -172,11 +176,14 @@ func (b *BaseTaskOrchestration) syncPickingTaskCompleted(ctx context.Context, ta
 	if err != nil {
 		return fmt.Errorf("find picking for task completion: %w", err)
 	}
+
 	now := time.Now().UTC()
 	if picking.StartedAt == nil {
 		picking.StartedAt = &now
 	}
-	picking.AssignedTo = &userID
+	if picking.AssignedTo == nil {
+		picking.AssignedTo = &userID
+	}
 
 	var syncedDetail *wms_domain.PickingDetail
 	for i := range picking.Details {
@@ -188,6 +195,7 @@ func (b *BaseTaskOrchestration) syncPickingTaskCompleted(ctx context.Context, ta
 	if syncedDetail == nil {
 		return nil
 	}
+
 	if !resolvedPickLine(syncedDetail.LineStatus) {
 		syncedDetail.ConfirmedQty = syncedDetail.PickedQty
 		syncedDetail.ShortQty = 0
@@ -200,6 +208,7 @@ func (b *BaseTaskOrchestration) syncPickingTaskCompleted(ctx context.Context, ta
 			"detail_id":     syncedDetail.ID.String(),
 			"confirmed_qty": syncedDetail.ConfirmedQty,
 			"task_id":       task.ID.String(),
+			"source":        "task_completion",
 		})
 	}
 

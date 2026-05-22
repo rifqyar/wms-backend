@@ -120,6 +120,7 @@ type Handler struct {
 	startPickingUC    *usecase.StartPickingUseCase
 	confirmPickLineUC *usecase.ConfirmPickLineUseCase
 	shortPickUC       *usecase.ShortPickUseCase
+	cancelPickLineUC  *usecase.CancelPickLineUseCase
 	completePickingUC *usecase.CompletePickingUseCase
 	listPickingsUC    *usecase.ListPickingsUseCase
 	getPickingByIDUC  *usecase.GetPickingByIDUseCase
@@ -227,6 +228,7 @@ func NewHandler(
 	startPickingUC *usecase.StartPickingUseCase,
 	confirmPickLineUC *usecase.ConfirmPickLineUseCase,
 	shortPickUC *usecase.ShortPickUseCase,
+	cancelPickLineUC *usecase.CancelPickLineUseCase,
 	completePickingUC *usecase.CompletePickingUseCase,
 	listPickingsUC *usecase.ListPickingsUseCase,
 	getPickingByIDUC *usecase.GetPickingByIDUseCase,
@@ -324,6 +326,7 @@ func NewHandler(
 		startPickingUC:          startPickingUC,
 		confirmPickLineUC:       confirmPickLineUC,
 		shortPickUC:             shortPickUC,
+		cancelPickLineUC:       cancelPickLineUC,
 		completePickingUC:       completePickingUC,
 		listPickingsUC:          listPickingsUC,
 		getPickingByIDUC:        getPickingByIDUC,
@@ -1274,6 +1277,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				middleware.RequirePermission(rbac.PermissionOutboundPick),
 				h.ShortPick,
 			)
+			picking.POST("/:id/details/:detailId/cancel",
+				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				h.CancelPickLine,
+			)
 			picking.GET("",
 				middleware.RequirePermission(rbac.PermissionOutboundView),
 				h.ListPickings,
@@ -1389,6 +1396,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				pickingTasks.POST("/:id/details/:detailId/deny",
 					middleware.RequirePermission(rbac.PermissionOutboundPick),
 					h.ShortPick,
+				)
+				pickingTasks.POST("/:id/details/:detailId/cancel",
+					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					h.CancelPickLine,
 				)
 				pickingTasks.GET("/:id",
 					middleware.RequirePermission(rbac.PermissionOutboundView),

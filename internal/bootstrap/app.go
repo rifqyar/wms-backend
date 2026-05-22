@@ -467,6 +467,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	startPickingUC := wmsUC.NewStartPickingUseCase(basePicking)
 	confirmPickLineUC := wmsUC.NewConfirmPickLineUseCase(basePicking)
 	shortPickUC := wmsUC.NewShortPickUseCase(basePicking)
+	cancelPickLineUC := wmsUC.NewCancelPickLineUseCase(basePicking)
 	completePickingUC := wmsUC.NewCompletePickingUseCase(basePicking)
 	listPickingsUC := wmsUC.NewListPickingsUseCase(basePicking)
 	getPickingByIDUC := wmsUC.NewGetPickingByIDUseCase(basePicking)
@@ -605,6 +606,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		startPickingUC,
 		confirmPickLineUC,
 		shortPickUC,
+		cancelPickLineUC,
 		completePickingUC,
 		listPickingsUC,
 		getPickingByIDUC,
