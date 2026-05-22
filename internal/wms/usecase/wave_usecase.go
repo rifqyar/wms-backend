@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -47,14 +49,23 @@ func (uc *BaseWaveUseCase) emitOutboxEvent(ctx context.Context, tenantID, aggreg
 
 // Wave grouping criteria passed by the caller.
 type WaveGroupingCriteria struct {
+	Strategy         string     `json:"strategy,omitempty"`
 	ShipmentDate     *time.Time `json:"shipment_date,omitempty"`
 	TruckDeparture   *time.Time `json:"truck_departure,omitempty"`
+	CarrierID        *uuid.UUID `json:"carrier_id,omitempty"`
+	RouteID          *string    `json:"route_id,omitempty"`
 	CarrierRoute     *string    `json:"carrier_route,omitempty"`
 	CustomerPriority *int       `json:"customer_priority,omitempty"`
 	SLADeadline      *time.Time `json:"sla_deadline,omitempty"`
 	WarehouseZone    *string    `json:"warehouse_zone,omitempty"`
+	ZoneCodes        []string   `json:"zone_codes,omitempty"`
 	OrderPriority    *int       `json:"order_priority,omitempty"`
+	PriorityLevels   []int16    `json:"priority_levels,omitempty"`
 	TemperatureClass *string    `json:"temperature_class,omitempty"`
+	ProductCategory  *string    `json:"product_category,omitempty"`
+	MaxOrders        *int       `json:"max_orders,omitempty"`
+	MaxLines         *int       `json:"max_lines,omitempty"`
+	MaxWorkload      *float64   `json:"max_estimated_workload,omitempty"`
 }
 
 // ---- Generate Wave ----
@@ -71,12 +82,40 @@ type GenerateWaveInput struct {
 }
 
 type GenerateWaveOutput struct {
-	WaveID      uuid.UUID   `json:"wave_id"`
-	WaveNo      string      `json:"wave_no"`
-	TotalOrders int         `json:"total_orders"`
-	TotalLines  int         `json:"total_lines"`
-	TotalQty    float64     `json:"total_qty"`
-	OutboundIDs []uuid.UUID `json:"outbound_ids"`
+	WaveID            uuid.UUID            `json:"wave_id"`
+	WaveNo            string               `json:"wave_no"`
+	TotalOrders       int                  `json:"total_orders"`
+	TotalLines        int                  `json:"total_lines"`
+	TotalQty          float64              `json:"total_qty"`
+	OutboundIDs       []uuid.UUID          `json:"outbound_ids"`
+	GeneratedWaves    []WaveGeneratedItem  `json:"generated_waves"`
+	IncludedOutbounds []WaveIncludedItem   `json:"included_outbounds"`
+	ExcludedOutbounds []WaveExcludedItem   `json:"excluded_outbounds"`
+	WorkloadEstimate  float64              `json:"workload_estimate"`
+	Warnings          []string             `json:"warnings"`
+	GroupingReason    string               `json:"grouping_reason"`
+}
+
+type WaveGeneratedItem struct {
+	WaveID      uuid.UUID `json:"wave_id"`
+	WaveNo      string    `json:"wave_no"`
+	TotalOrders int       `json:"total_orders"`
+	TotalLines  int       `json:"total_lines"`
+	TotalQty    float64   `json:"total_qty"`
+}
+
+type WaveIncludedItem struct {
+	OutboundID uuid.UUID `json:"outbound_id"`
+	OutboundNo string    `json:"outbound_no"`
+	Reason     string    `json:"reason"`
+	Lines      int       `json:"lines"`
+	Qty        float64   `json:"qty"`
+}
+
+type WaveExcludedItem struct {
+	OutboundID *uuid.UUID `json:"outbound_id,omitempty"`
+	OutboundNo string     `json:"outbound_no,omitempty"`
+	Reason     string     `json:"reason"`
 }
 
 type GenerateWaveUseCase struct {
@@ -88,15 +127,27 @@ func NewGenerateWaveUseCase(base BaseWaveUseCase) *GenerateWaveUseCase {
 }
 
 func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveInput) (*GenerateWaveOutput, error) {
-	if len(input.OutboundIDs) == 0 {
-		return nil, apperr.ErrBadRequest("at least one outbound ID is required")
-	}
-
 	output := &GenerateWaveOutput{
-		OutboundIDs: make([]uuid.UUID, 0, len(input.OutboundIDs)),
+		OutboundIDs:       make([]uuid.UUID, 0, len(input.OutboundIDs)),
+		GeneratedWaves:    make([]WaveGeneratedItem, 0, 1),
+		IncludedOutbounds: make([]WaveIncludedItem, 0),
+		ExcludedOutbounds: make([]WaveExcludedItem, 0),
+		Warnings:          make([]string, 0),
 	}
 
 	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		if len(input.OutboundIDs) == 0 {
+			selected, excluded, err := uc.selectOptimizedWaveOutbounds(txCtx, input, output)
+			if err != nil {
+				return err
+			}
+			input.OutboundIDs = selected
+			output.ExcludedOutbounds = append(output.ExcludedOutbounds, excluded...)
+		}
+		if len(input.OutboundIDs) == 0 {
+			return apperr.ErrConflict("no eligible outbound requests matched the wave grouping criteria")
+		}
+
 		now := time.Now().UTC()
 		waveNo := fmt.Sprintf("WV-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
 
@@ -157,6 +208,14 @@ func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveIn
 			totalOrders++
 			totalLines += eligibleLines
 			totalQty += eligibleQty
+			output.WorkloadEstimate += estimateWaveWorkload(eligibleLines, eligibleQty)
+			output.IncludedOutbounds = append(output.IncludedOutbounds, WaveIncludedItem{
+				OutboundID: outboundID,
+				OutboundNo: header.OutboundNo,
+				Reason:     groupingReason(input.Grouping),
+				Lines:      eligibleLines,
+				Qty:        eligibleQty,
+			})
 
 			waveOrder := domain.WaveOrder{
 				ID:               uuid.New(),
@@ -220,6 +279,14 @@ func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveIn
 		output.TotalOrders = totalOrders
 		output.TotalLines = totalLines
 		output.TotalQty = totalQty
+		output.GroupingReason = groupingReason(input.Grouping)
+		output.GeneratedWaves = append(output.GeneratedWaves, WaveGeneratedItem{
+			WaveID:      wave.ID,
+			WaveNo:      wave.WaveNo,
+			TotalOrders: totalOrders,
+			TotalLines:  totalLines,
+			TotalQty:    totalQty,
+		})
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, wave.ID, "Wave", "WaveGenerated", map[string]any{
 			"wave_id":      wave.ID.String(),
@@ -239,6 +306,183 @@ func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveIn
 	})
 
 	return output, err
+}
+
+func (uc *BaseWaveUseCase) selectOptimizedWaveOutbounds(ctx context.Context, input GenerateWaveInput, output *GenerateWaveOutput) ([]uuid.UUID, []WaveExcludedItem, error) {
+	status := domain.OutboundStatusConfirmed
+	candidates, _, err := uc.OutboundRepo.ListHeaders(ctx, input.TenantID, input.WarehouseID, 1000, 0, &status)
+	if err != nil {
+		return nil, nil, err
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if uuidString(a.CarrierID) != uuidString(b.CarrierID) {
+			return uuidString(a.CarrierID) < uuidString(b.CarrierID)
+		}
+		if dateString(a.ShipmentDate) != dateString(b.ShipmentDate) {
+			return dateString(a.ShipmentDate) < dateString(b.ShipmentDate)
+		}
+		if a.Priority != b.Priority {
+			return a.Priority < b.Priority
+		}
+		return a.OutboundNo < b.OutboundNo
+	})
+
+	var selected []uuid.UUID
+	var excluded []WaveExcludedItem
+	totalLines := 0
+	var workload float64
+	for _, header := range candidates {
+		lines, qty, reason := eligibleOutboundForWave(header, input.Grouping)
+		if reason != "" {
+			id := header.ID
+			excluded = append(excluded, WaveExcludedItem{OutboundID: &id, OutboundNo: header.OutboundNo, Reason: reason})
+			continue
+		}
+		if input.Grouping.MaxOrders != nil && len(selected) >= *input.Grouping.MaxOrders {
+			id := header.ID
+			excluded = append(excluded, WaveExcludedItem{OutboundID: &id, OutboundNo: header.OutboundNo, Reason: "max orders reached"})
+			continue
+		}
+		if input.Grouping.MaxLines != nil && totalLines+lines > *input.Grouping.MaxLines {
+			id := header.ID
+			excluded = append(excluded, WaveExcludedItem{OutboundID: &id, OutboundNo: header.OutboundNo, Reason: "max lines reached"})
+			continue
+		}
+		lineWorkload := estimateWaveWorkload(lines, qty)
+		if input.Grouping.MaxWorkload != nil && workload+lineWorkload > *input.Grouping.MaxWorkload {
+			id := header.ID
+			excluded = append(excluded, WaveExcludedItem{OutboundID: &id, OutboundNo: header.OutboundNo, Reason: "max workload reached"})
+			continue
+		}
+		selected = append(selected, header.ID)
+		totalLines += lines
+		workload += lineWorkload
+	}
+	if len(candidates) == 1000 {
+		output.Warnings = append(output.Warnings, "candidate scan capped at 1000 confirmed outbound requests")
+	}
+	return selected, excluded, nil
+}
+
+func eligibleOutboundForWave(header *domain.OutboundHeader, criteria WaveGroupingCriteria) (int, float64, string) {
+	if header.WaveID != nil {
+		return 0, 0, "outbound already assigned to an active wave"
+	}
+	if criteria.CarrierID != nil && (header.CarrierID == nil || *header.CarrierID != *criteria.CarrierID) {
+		return 0, 0, "carrier filter mismatch"
+	}
+	if criteria.ShipmentDate != nil && (header.ShipmentDate == nil || !sameDate(*header.ShipmentDate, *criteria.ShipmentDate)) {
+		return 0, 0, "ship date filter mismatch"
+	}
+	if criteria.RouteID != nil {
+		route := ""
+		if header.ReferenceNo != nil {
+			route = *header.ReferenceNo
+		}
+		if route != *criteria.RouteID {
+			return 0, 0, "route filter mismatch"
+		}
+	}
+	if len(criteria.PriorityLevels) > 0 && !containsPriority(criteria.PriorityLevels, header.Priority) {
+		return 0, 0, "priority filter mismatch"
+	}
+	lines := 0
+	var qty float64
+	for _, d := range header.Details {
+		if d.LineStatus != domain.OutboundLineAllocated && d.LineStatus != domain.OutboundLinePartial {
+			continue
+		}
+		if d.SourceBinID == nil {
+			return 0, 0, "allocated line is missing source bin"
+		}
+		if len(criteria.ZoneCodes) > 0 && !containsString(criteria.ZoneCodes, d.SourceBinID.String()) {
+			return 0, 0, "zone filter mismatch"
+		}
+		lines++
+		qty += d.OrderedQty
+	}
+	if lines == 0 {
+		return 0, 0, "no allocated lines eligible for wave planning"
+	}
+	return lines, qty, ""
+}
+
+func groupingReason(criteria WaveGroupingCriteria) string {
+	parts := []string{}
+	if criteria.Strategy != "" {
+		parts = append(parts, criteria.Strategy)
+	}
+	if criteria.CarrierID != nil {
+		parts = append(parts, "carrier")
+	}
+	if criteria.RouteID != nil || criteria.CarrierRoute != nil {
+		parts = append(parts, "route")
+	}
+	if criteria.SLADeadline != nil {
+		parts = append(parts, "SLA")
+	}
+	if criteria.ShipmentDate != nil {
+		parts = append(parts, "ship date")
+	}
+	if len(criteria.PriorityLevels) > 0 || criteria.OrderPriority != nil {
+		parts = append(parts, "priority")
+	}
+	if len(criteria.ZoneCodes) > 0 || criteria.WarehouseZone != nil {
+		parts = append(parts, "zone")
+	}
+	if criteria.TemperatureClass != nil {
+		parts = append(parts, "temperature")
+	}
+	if criteria.ProductCategory != nil {
+		parts = append(parts, "product category")
+	}
+	if len(parts) == 0 {
+		return "confirmed allocated outbounds"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func estimateWaveWorkload(lines int, qty float64) float64 {
+	return float64(lines*5) + qty
+}
+
+func sameDate(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	return ay == by && am == bm && ad == bd
+}
+
+func containsPriority(values []int16, target int16) bool {
+	for _, v := range values {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}
+
+func containsString(values []string, target string) bool {
+	for _, v := range values {
+		if strings.EqualFold(v, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func uuidString(id *uuid.UUID) string {
+	if id == nil {
+		return ""
+	}
+	return id.String()
+}
+
+func dateString(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format("2006-01-02")
 }
 
 // ---- Plan Wave ----

@@ -618,22 +618,40 @@ func (h *Handler) ListAllocationPreferences(c *gin.Context) {
 // ---- Generate Wave -------------------------------------------------------
 
 type WaveGroupingRequest struct {
-	ShipmentDate     *string `json:"shipment_date,omitempty"`
-	TruckDeparture   *string `json:"truck_departure,omitempty"`
-	CarrierRoute     *string `json:"carrier_route,omitempty"`
-	CustomerPriority *int    `json:"customer_priority,omitempty"`
-	SLADeadline      *string `json:"sla_deadline,omitempty"`
-	WarehouseZone    *string `json:"warehouse_zone,omitempty"`
-	OrderPriority    *int    `json:"order_priority,omitempty"`
-	TemperatureClass *string `json:"temperature_class,omitempty"`
+	Strategy         string   `json:"strategy,omitempty"`
+	ShipmentDate     *string  `json:"shipment_date,omitempty"`
+	TruckDeparture   *string  `json:"truck_departure,omitempty"`
+	CarrierID        *string  `json:"carrier_id,omitempty"`
+	RouteID          *string  `json:"route_id,omitempty"`
+	CarrierRoute     *string  `json:"carrier_route,omitempty"`
+	CustomerPriority *int     `json:"customer_priority,omitempty"`
+	SLADeadline      *string  `json:"sla_deadline,omitempty"`
+	WarehouseZone    *string  `json:"warehouse_zone,omitempty"`
+	ZoneCodes        []string `json:"zone_codes,omitempty"`
+	OrderPriority    *int     `json:"order_priority,omitempty"`
+	TemperatureClass *string  `json:"temperature_class,omitempty"`
+	ProductCategory  *string  `json:"product_category,omitempty"`
+	MaxOrders        *int     `json:"max_orders,omitempty"`
+	MaxLines         *int     `json:"max_lines,omitempty"`
+	MaxWorkload      *float64 `json:"max_estimated_workload,omitempty"`
+	PriorityLevels   []int16  `json:"priority_levels,omitempty"`
 }
 
 type GenerateWaveRequest struct {
-	WaveType    *int16              `json:"wave_type,omitempty"`
-	Priority    *int16              `json:"priority,omitempty"`
-	Plan        bool                `json:"plan,omitempty"`
-	Grouping    WaveGroupingRequest `json:"grouping"`
-	OutboundIDs []string            `json:"outbound_ids" validate:"required,min=1"`
+	WaveType             *int16              `json:"wave_type,omitempty"`
+	Priority             *int16              `json:"priority,omitempty"`
+	Plan                 bool                `json:"plan,omitempty"`
+	Strategy             string              `json:"strategy,omitempty"`
+	ShipDate             *string             `json:"ship_date,omitempty"`
+	CarrierID            *string             `json:"carrier_id,omitempty"`
+	RouteID              *string             `json:"route_id,omitempty"`
+	MaxOrders            *int                `json:"max_orders,omitempty"`
+	MaxLines             *int                `json:"max_lines,omitempty"`
+	MaxEstimatedWorkload *float64            `json:"max_estimated_workload,omitempty"`
+	ZoneCodes            []string            `json:"zone_codes,omitempty"`
+	PriorityLevels       []int16             `json:"priority_levels,omitempty"`
+	Grouping             WaveGroupingRequest `json:"grouping"`
+	OutboundIDs          []string            `json:"outbound_ids"`
 }
 
 func (h *Handler) GenerateWave(c *gin.Context) {
@@ -642,11 +660,6 @@ func (h *Handler) GenerateWave(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	if errs := validator.ValidateStruct(req); errs != nil {
-		response.ValidationError(c, errs)
-		return
-	}
-
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
@@ -663,25 +676,61 @@ func (h *Handler) GenerateWave(c *gin.Context) {
 	}
 
 	var shipmentDate *time.Time
-	if req.Grouping.ShipmentDate != nil {
-		t, err := time.Parse(time.RFC3339, *req.Grouping.ShipmentDate)
-		if err == nil {
+	shipmentDateRaw := firstStringPtr(req.Grouping.ShipmentDate, req.ShipDate)
+	if shipmentDateRaw != nil {
+		t, err := parseWaveTime(*shipmentDateRaw)
+		if err != nil {
+			response.Error(c, err)
+			return
+		} else {
 			shipmentDate = &t
 		}
 	}
 	var truckDeparture *time.Time
 	if req.Grouping.TruckDeparture != nil {
-		t, err := time.Parse(time.RFC3339, *req.Grouping.TruckDeparture)
-		if err == nil {
+		t, err := parseWaveTime(*req.Grouping.TruckDeparture)
+		if err != nil {
+			response.Error(c, err)
+			return
+		} else {
 			truckDeparture = &t
 		}
 	}
 	var slaDeadline *time.Time
 	if req.Grouping.SLADeadline != nil {
-		t, err := time.Parse(time.RFC3339, *req.Grouping.SLADeadline)
-		if err == nil {
+		t, err := parseWaveTime(*req.Grouping.SLADeadline)
+		if err != nil {
+			response.Error(c, err)
+			return
+		} else {
 			slaDeadline = &t
 		}
+	}
+	var carrierID *uuid.UUID
+	carrierIDRaw := firstStringPtr(req.Grouping.CarrierID, req.CarrierID)
+	if carrierIDRaw != nil && *carrierIDRaw != "" {
+		id, err := uuid.Parse(*carrierIDRaw)
+		if err != nil {
+			response.Error(c, err)
+			return
+		}
+		carrierID = &id
+	}
+	routeID := firstStringPtr(req.Grouping.RouteID, req.RouteID)
+	maxOrders := firstIntPtr(req.Grouping.MaxOrders, req.MaxOrders)
+	maxLines := firstIntPtr(req.Grouping.MaxLines, req.MaxLines)
+	maxWorkload := firstFloatPtr(req.Grouping.MaxWorkload, req.MaxEstimatedWorkload)
+	zoneCodes := req.Grouping.ZoneCodes
+	if len(zoneCodes) == 0 {
+		zoneCodes = req.ZoneCodes
+	}
+	priorityLevels := req.Grouping.PriorityLevels
+	if len(priorityLevels) == 0 {
+		priorityLevels = req.PriorityLevels
+	}
+	strategy := req.Grouping.Strategy
+	if strategy == "" {
+		strategy = req.Strategy
 	}
 
 	out, err := h.generateWaveUC.Execute(ctx, usecase.GenerateWaveInput{
@@ -691,14 +740,23 @@ func (h *Handler) GenerateWave(c *gin.Context) {
 		Priority:    req.Priority,
 		Plan:        req.Plan,
 		Grouping: usecase.WaveGroupingCriteria{
+			Strategy:         strategy,
 			ShipmentDate:     shipmentDate,
 			TruckDeparture:   truckDeparture,
+			CarrierID:        carrierID,
+			RouteID:          routeID,
 			CarrierRoute:     req.Grouping.CarrierRoute,
 			CustomerPriority: req.Grouping.CustomerPriority,
 			SLADeadline:      slaDeadline,
 			WarehouseZone:    req.Grouping.WarehouseZone,
+			ZoneCodes:        zoneCodes,
 			OrderPriority:    req.Grouping.OrderPriority,
+			PriorityLevels:   priorityLevels,
 			TemperatureClass: req.Grouping.TemperatureClass,
+			ProductCategory:  req.Grouping.ProductCategory,
+			MaxOrders:        maxOrders,
+			MaxLines:         maxLines,
+			MaxWorkload:      maxWorkload,
 		},
 		OutboundIDs: outboundIDs,
 		UserID:      userID,
@@ -708,6 +766,40 @@ func (h *Handler) GenerateWave(c *gin.Context) {
 		return
 	}
 	response.Created(c, "wave generated", out)
+}
+
+func parseWaveTime(raw string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t, nil
+	}
+	return time.Parse("2006-01-02", raw)
+}
+
+func firstStringPtr(values ...*string) *string {
+	for _, value := range values {
+		if value != nil && *value != "" {
+			return value
+		}
+	}
+	return nil
+}
+
+func firstIntPtr(values ...*int) *int {
+	for _, value := range values {
+		if value != nil {
+			return value
+		}
+	}
+	return nil
+}
+
+func firstFloatPtr(values ...*float64) *float64 {
+	for _, value := range values {
+		if value != nil {
+			return value
+		}
+	}
+	return nil
 }
 
 // ---- List Waves ----------------------------------------------------------

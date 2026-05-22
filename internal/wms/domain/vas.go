@@ -17,6 +17,23 @@ const (
 	VASStatusCancelled  VASStatus = 4
 )
 
+func (s VASStatus) String() string {
+	switch s {
+	case VASStatusPending:
+		return "PENDING"
+	case VASStatusInProgress:
+		return "IN_PROGRESS"
+	case VASStatusQC:
+		return "QC"
+	case VASStatusCompleted:
+		return "COMPLETED"
+	case VASStatusCancelled:
+		return "CANCELLED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
 // VAS Activity Types
 const (
 	VASActivityRelabel  = "RELABEL"
@@ -29,18 +46,18 @@ const (
 // VASOrder is the central request document for Value Added Services.
 // Table: wms.wms_vas_orders
 type VASOrder struct {
-	ID            uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID      uuid.UUID  `gorm:"type:uuid;not null"`
-	WarehouseID   uuid.UUID  `gorm:"type:uuid;not null"`
-	VASNo         string     `gorm:"type:varchar(50);not null"`
-	ReferenceType *string    `gorm:"type:varchar(50)"`
-	ReferenceID   *uuid.UUID `gorm:"type:uuid"`
+	ID               uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID         uuid.UUID  `gorm:"type:uuid;not null"`
+	WarehouseID      uuid.UUID  `gorm:"type:uuid;not null"`
+	VASNo            string     `gorm:"type:varchar(50);not null"`
+	ReferenceType    *string    `gorm:"type:varchar(50)"`
+	ReferenceID      *uuid.UUID `gorm:"type:uuid"`
 	OutboundHeaderID *uuid.UUID `gorm:"type:uuid"`
-	Status        VASStatus  `gorm:"type:smallint;not null;default:0"`
-	CreatedBy     *uuid.UUID `gorm:"type:uuid"`
-	CreatedAt     time.Time  `gorm:"type:timestamptz;default:now()"`
-	UpdatedAt     time.Time  `gorm:"type:timestamptz;default:now()"`
-	CompletedAt   *time.Time `gorm:"type:timestamptz"`
+	Status           VASStatus  `gorm:"type:smallint;not null;default:0"`
+	CreatedBy        *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt        time.Time  `gorm:"type:timestamptz;default:now()"`
+	UpdatedAt        time.Time  `gorm:"type:timestamptz;default:now()"`
+	CompletedAt      *time.Time `gorm:"type:timestamptz"`
 
 	Tasks []VASTask `gorm:"foreignKey:VASOrderID"`
 }

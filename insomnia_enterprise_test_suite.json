@@ -900,12 +900,84 @@
       "parentId": "fld_1006",
       "modified": 1778351994872,
       "created": 1778351994872,
-      "url": "{{ _.base_url }}/wms/waves",
+      "url": "{{ _.base_url }}/wms/outbound/waves/generate",
       "name": "Create Outbound Wave",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"order_ids\": [\n    \"REPLACE_ME\"\n  ]\n}"
+        "text": "{\n  \"plan\": true,\n  \"grouping\": {\n    \"strategy\": \"ROUTE_SLA_PRIORITY\",\n    \"max_orders\": 50,\n    \"max_lines\": 500\n  },\n  \"outbound_ids\": [\n    \"REPLACE_OUTBOUND_ID\"\n  ]\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1040_wave_optimize",
+      "parentId": "fld_1006",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/outbound/waves/generate",
+      "name": "Generate Optimized Wave",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"wave_type\": 2,\n  \"priority\": 3,\n  \"plan\": true,\n  \"grouping\": {\n    \"strategy\": \"ROUTE_SLA_PRIORITY\",\n    \"shipment_date\": \"2026-05-23\",\n    \"route_id\": \"ROUTE-A\",\n    \"priority_levels\": [1, 2, 3],\n    \"zone_codes\": [],\n    \"max_orders\": 50,\n    \"max_lines\": 500,\n    \"max_estimated_workload\": 2500\n  },\n  \"outbound_ids\": []\n}"
+      },
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "X-CSRF-Token",
+          "value": "{{ _.csrf_token }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1040_vas_status",
+      "parentId": "fld_1006",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/outbound/REPLACE_OUTBOUND_ID/vas/status",
+      "name": "Get Outbound VAS Status",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_sa', 'b64::JC5kYXRhLmFjY2Vzc190b2tlbg==::46b', 'never', 60 %}"
+      },
+      "_type": "request"
+    },
+    {
+      "_id": "req_1040_vas_waive",
+      "parentId": "fld_1006",
+      "modified": 1778351994872,
+      "created": 1778351994872,
+      "url": "{{ _.base_url }}/wms/outbound/REPLACE_OUTBOUND_ID/vas/waive",
+      "name": "Waive Required VAS",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"activity_type\": \"RELABEL\",\n  \"reason\": \"Supervisor approved customer shipment waiver\"\n}"
       },
       "headers": [
         {

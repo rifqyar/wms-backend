@@ -22,6 +22,7 @@ import (
 
 type BaseVASUseCase struct {
 	VASRepo      repository.VASRepository
+	OutboundRepo repository.OutboundRepository
 	TaskRepo     task_repo.TaskRepository
 	StockRepo    inv_repo.StockRepository
 	MovementRepo inv_repo.MovementRepository
@@ -125,6 +126,9 @@ func (uc *CreateVASOrderUseCase) Execute(ctx context.Context, input CreateVASOrd
 			CreatedAt:     now,
 			UpdatedAt:     now,
 		}
+		if input.ReferenceID != nil && input.ReferenceType == "OUTBOUND" {
+			vasOrder.OutboundHeaderID = input.ReferenceID
+		}
 
 		if err := uc.VASRepo.SaveOrder(txCtx, vasOrder); err != nil {
 			return err
@@ -176,6 +180,11 @@ func (uc *CreateVASOrderUseCase) Execute(ctx context.Context, input CreateVASOrd
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, vasOrder.ID, "VASOrder", "VASRequested", map[string]any{
 			"vas_order_id": vasOrder.ID,
 			"vas_no":       vasOrder.VASNo,
+		})
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, vasOrder.ID, "VASOrder", "VASRequired", map[string]any{
+			"vas_order_id":       vasOrder.ID.String(),
+			"outbound_header_id": vasOrder.OutboundHeaderID,
+			"required_tasks":     len(input.Tasks),
 		})
 
 		return nil
@@ -364,22 +373,297 @@ func (uc *CompleteVASTaskUseCase) Execute(ctx context.Context, input CompleteVAS
 			return err
 		}
 
-		// 3. Emit Event based on Activity
-		eventName := "VASCompleted"
-		if vasTask.ActivityType == domain.VASActivityRepack {
-			eventName = "RepackCompleted"
-		} else if vasTask.ActivityType == domain.VASActivityRelabel {
-			eventName = "RelabelCompleted"
-		}
-
-		_ = uc.emitOutboxEvent(txCtx, input.TenantID, vasTask.ID, "VASTask", eventName, map[string]any{
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, vasTask.ID, "VASTask", "VASCompleted", map[string]any{
 			"vas_task_id": vasTask.ID,
 			"activity":    vasTask.ActivityType,
 			"product_id":  vasTask.ProductID,
 		})
+		if vasTask.ActivityType == domain.VASActivityRepack || vasTask.ActivityType == domain.VASActivityRelabel {
+			eventName := "RepackCompleted"
+			if vasTask.ActivityType == domain.VASActivityRelabel {
+				eventName = "RelabelCompleted"
+			}
+			_ = uc.emitOutboxEvent(txCtx, input.TenantID, vasTask.ID, "VASTask", eventName, map[string]any{
+				"vas_task_id": vasTask.ID,
+				"activity":    vasTask.ActivityType,
+				"product_id":  vasTask.ProductID,
+			})
+		}
+
+		order, err := uc.VASRepo.FindOrder(txCtx, vasTask.VASOrderID)
+		if err == nil {
+			allCompleted := len(order.Tasks) > 0
+			for _, task := range order.Tasks {
+				if task.ID == vasTask.ID {
+					task.Status = domain.VASStatusCompleted
+				}
+				if task.Status != domain.VASStatusCompleted {
+					allCompleted = false
+				}
+			}
+			if allCompleted {
+				order.Status = domain.VASStatusCompleted
+				order.CompletedAt = &now
+				order.UpdatedAt = now
+				_ = uc.VASRepo.UpdateOrder(txCtx, order)
+			}
+		}
 
 		return nil
 	})
+}
+
+// ---- Outbound VAS Readiness / Waiver -------------------------------------
+
+type VASReadinessTask struct {
+	TaskID       uuid.UUID `json:"task_id"`
+	VASTaskID    uuid.UUID `json:"vas_task_id"`
+	ActivityType string    `json:"activity_type"`
+	Status       string    `json:"status"`
+	Required     bool      `json:"required"`
+}
+
+type VASStatusOutput struct {
+	OutboundHeaderID uuid.UUID          `json:"outbound_header_id"`
+	Required         bool               `json:"required"`
+	Ready            bool               `json:"ready"`
+	RequiredTasks    []string           `json:"required_tasks"`
+	CompletedTasks   []string           `json:"completed_tasks"`
+	WaivedTasks      []string           `json:"waived_tasks"`
+	BlockingTasks    []string           `json:"blocking_tasks"`
+	Tasks            []VASReadinessTask `json:"tasks"`
+	Message          string             `json:"message"`
+}
+
+type vasOutboundMetadata struct {
+	VASRequired      bool              `json:"vas_required"`
+	RequiresVAS      bool              `json:"requires_vas"`
+	RequiredVAS      []string          `json:"required_vas"`
+	VASWaivers       []string          `json:"vas_waivers"`
+	VASWaiverReasons map[string]string `json:"vas_waiver_reasons"`
+}
+
+func normalizeVASActivity(activity string) string {
+	switch activity {
+	case "relabel", "Relabel":
+		return domain.VASActivityRelabel
+	case "repack", "Repack":
+		return domain.VASActivityRepack
+	case "kitting", "Kitting":
+		return domain.VASActivityKitting
+	case "barcode replacement", "BARCODE_REPLACEMENT", "barcode_replacement":
+		return "BARCODE_REPLACEMENT"
+	case "shrink wrapping", "SHRINK_WRAPPING", "shrink_wrapping":
+		return "SHRINK_WRAPPING"
+	default:
+		return activity
+	}
+}
+
+func decodeVASOutboundMetadata(raw []byte) vasOutboundMetadata {
+	var metadata vasOutboundMetadata
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &metadata)
+	}
+	for i := range metadata.RequiredVAS {
+		metadata.RequiredVAS[i] = normalizeVASActivity(metadata.RequiredVAS[i])
+	}
+	for i := range metadata.VASWaivers {
+		metadata.VASWaivers[i] = normalizeVASActivity(metadata.VASWaivers[i])
+	}
+	return metadata
+}
+
+func encodeVASOutboundMetadata(metadata vasOutboundMetadata) []byte {
+	raw, _ := json.Marshal(metadata)
+	return raw
+}
+
+func waivedVASSet(metadata vasOutboundMetadata) map[string]bool {
+	out := make(map[string]bool, len(metadata.VASWaivers))
+	for _, activity := range metadata.VASWaivers {
+		out[normalizeVASActivity(activity)] = true
+	}
+	return out
+}
+
+func evaluateVASReadiness(ctx context.Context, vasRepo repository.VASRepository, header *domain.OutboundHeader) (*VASStatusOutput, error) {
+	if vasRepo == nil {
+		return &VASStatusOutput{
+			OutboundHeaderID: header.ID,
+			Required:         false,
+			Ready:            true,
+			RequiredTasks:    []string{},
+			CompletedTasks:   []string{},
+			WaivedTasks:      []string{},
+			BlockingTasks:    []string{},
+			Tasks:            []VASReadinessTask{},
+			Message:          "VAS ready for shipment.",
+		}, nil
+	}
+	metadata := decodeVASOutboundMetadata(header.ExtensionData)
+	orders, err := vasRepo.FindOrdersByOutboundID(ctx, header.TenantID, header.WarehouseID, header.ID)
+	if err != nil {
+		return nil, err
+	}
+	requiredSet := make(map[string]bool)
+	for _, activity := range metadata.RequiredVAS {
+		requiredSet[normalizeVASActivity(activity)] = true
+	}
+	for _, order := range orders {
+		for _, task := range order.Tasks {
+			if len(metadata.RequiredVAS) == 0 {
+				requiredSet[normalizeVASActivity(task.ActivityType)] = true
+			}
+		}
+	}
+	required := metadata.VASRequired || metadata.RequiresVAS || len(requiredSet) > 0
+	waived := waivedVASSet(metadata)
+	completed := make(map[string]bool)
+	output := &VASStatusOutput{
+		OutboundHeaderID: header.ID,
+		Required:         required,
+		Ready:            !required,
+		RequiredTasks:    make([]string, 0),
+		CompletedTasks:   make([]string, 0),
+		WaivedTasks:      metadata.VASWaivers,
+		BlockingTasks:    make([]string, 0),
+		Tasks:            make([]VASReadinessTask, 0),
+	}
+	for activity := range requiredSet {
+		output.RequiredTasks = append(output.RequiredTasks, activity)
+	}
+	for _, order := range orders {
+		for _, task := range order.Tasks {
+			activity := normalizeVASActivity(task.ActivityType)
+			if task.Status == domain.VASStatusCompleted {
+				completed[activity] = true
+			}
+			output.Tasks = append(output.Tasks, VASReadinessTask{
+				TaskID:       task.TaskID,
+				VASTaskID:    task.ID,
+				ActivityType: activity,
+				Status:       task.Status.String(),
+				Required:     requiredSet[activity],
+			})
+		}
+	}
+	for activity := range requiredSet {
+		if completed[activity] {
+			output.CompletedTasks = append(output.CompletedTasks, activity)
+			continue
+		}
+		if waived[activity] {
+			output.WaivedTasks = append(output.WaivedTasks, activity)
+			continue
+		}
+		output.BlockingTasks = append(output.BlockingTasks, activity)
+	}
+	output.Ready = !required || len(output.BlockingTasks) == 0
+	if output.Ready {
+		output.Message = "VAS ready for shipment."
+	} else {
+		output.Message = fmt.Sprintf("Shipment blocked: required VAS task %s is not completed.", output.BlockingTasks[0])
+	}
+	return output, nil
+}
+
+type GetOutboundVASStatusInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	OutboundID  uuid.UUID
+}
+
+type GetOutboundVASStatusUseCase struct {
+	BaseVASUseCase
+}
+
+func NewGetOutboundVASStatusUseCase(base BaseVASUseCase) *GetOutboundVASStatusUseCase {
+	return &GetOutboundVASStatusUseCase{BaseVASUseCase: base}
+}
+
+func (uc *BaseVASUseCase) evaluateOutboundVAS(ctx context.Context, tenantID, warehouseID, outboundID uuid.UUID) (*VASStatusOutput, error) {
+	header, err := uc.OutboundRepo.FindHeaderByID(ctx, outboundID)
+	if err != nil {
+		return nil, apperr.ErrNotFound("outbound header not found")
+	}
+	if header.TenantID != tenantID {
+		return nil, apperr.ErrForbidden("tenant mismatch")
+	}
+	if header.WarehouseID != warehouseID {
+		return nil, apperr.ErrForbidden("warehouse mismatch")
+	}
+	return evaluateVASReadiness(ctx, uc.VASRepo, header)
+}
+
+func (uc *GetOutboundVASStatusUseCase) Execute(ctx context.Context, input GetOutboundVASStatusInput) (*VASStatusOutput, error) {
+	return uc.evaluateOutboundVAS(ctx, input.TenantID, input.WarehouseID, input.OutboundID)
+}
+
+type WaiveOutboundVASInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	OutboundID  uuid.UUID
+	Activity    string
+	Reason      string
+	UserID      uuid.UUID
+}
+
+type WaiveOutboundVASUseCase struct {
+	BaseVASUseCase
+}
+
+func NewWaiveOutboundVASUseCase(base BaseVASUseCase) *WaiveOutboundVASUseCase {
+	return &WaiveOutboundVASUseCase{BaseVASUseCase: base}
+}
+
+func (uc *WaiveOutboundVASUseCase) Execute(ctx context.Context, input WaiveOutboundVASInput) (*VASStatusOutput, error) {
+	var output *VASStatusOutput
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		if input.Reason == "" {
+			return apperr.ErrBadRequest("waiver reason is required")
+		}
+		header, err := uc.OutboundRepo.FindHeaderByID(txCtx, input.OutboundID)
+		if err != nil {
+			return apperr.ErrNotFound("outbound header not found")
+		}
+		if header.TenantID != input.TenantID {
+			return apperr.ErrForbidden("tenant mismatch")
+		}
+		if header.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("warehouse mismatch")
+		}
+		activity := normalizeVASActivity(input.Activity)
+		metadata := decodeVASOutboundMetadata(header.ExtensionData)
+		metadata.VASRequired = true
+		if metadata.VASWaiverReasons == nil {
+			metadata.VASWaiverReasons = make(map[string]string)
+		}
+		found := false
+		for _, existing := range metadata.VASWaivers {
+			if existing == activity {
+				found = true
+				break
+			}
+		}
+		if !found {
+			metadata.VASWaivers = append(metadata.VASWaivers, activity)
+		}
+		metadata.VASWaiverReasons[activity] = input.Reason
+		header.ExtensionData = encodeVASOutboundMetadata(metadata)
+		if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
+			return err
+		}
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, header.ID, "OutboundHeader", "VASWaived", map[string]any{
+			"outbound_header_id": header.ID.String(),
+			"activity":           activity,
+			"reason":             input.Reason,
+			"waived_by":          input.UserID.String(),
+		})
+		output, err = uc.evaluateOutboundVAS(txCtx, input.TenantID, input.WarehouseID, input.OutboundID)
+		return err
+	})
+	return output, err
 }
 
 // ==============================================================================

@@ -346,9 +346,12 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	recalculatePutawayUC := wmsUC.NewRecalculatePutawayUseCase(basePutawayException)
 	getAlternativeBinsUC := wmsUC.NewGetAlternativeBinsUseCase(basePutawayException)
 
+	outboundRepo := wmsRepo.NewOutboundRepository(dbManager.Core())
+
 	// Batch 11 usecases (VAS)
 	baseVAS := wmsUC.BaseVASUseCase{
 		VASRepo:      vasRepo,
+		OutboundRepo: outboundRepo,
 		TaskRepo:     taskRepo,
 		StockRepo:    stockRepo,
 		MovementRepo: movementRepo,
@@ -361,6 +364,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	startVASTaskUC := wmsUC.NewStartVASTaskUseCase(baseVAS)
 	completeVASTaskUC := wmsUC.NewCompleteVASTaskUseCase(baseVAS)
 	executeKittingUC := wmsUC.NewExecuteKittingUseCase(baseVAS)
+	getOutboundVASStatusUC := wmsUC.NewGetOutboundVASStatusUseCase(baseVAS)
+	waiveOutboundVASUC := wmsUC.NewWaiveOutboundVASUseCase(baseVAS)
 
 	// Phase 12.1 usecases (Dynamic Slotting & Congestion)
 	baseSlotting := wmsUC.BaseSlottingUseCase{
@@ -404,7 +409,6 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	splitPalletUC := wmsUC.NewSplitPalletUseCase(baseQCPallet)
 
 	// Outbound — Repositories
-	outboundRepo := wmsRepo.NewOutboundRepository(dbManager.Core())
 	waveRepo := wmsRepo.NewWaveRepository(dbManager.Core())
 	loadPlanRepo := wmsRepo.NewLoadPlanRepository(dbManager.Core())
 	allocationPrefRepo := wmsUC.NewAllocationPreferenceRepository(dbManager.Core())
@@ -457,6 +461,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	// Outbound — Picking usecases
 	basePicking := wmsUC.BasePickingUseCase{
 		OutboundRepo:    outboundRepo,
+		ExceptionRepo:   wmsRepo.NewOutboundExceptionRepository(dbManager.Core()),
 		PickingRepo:     pickingRepo,
 		WaveRepo:        waveRepo,
 		TaskRepo:        taskRepo,
@@ -472,6 +477,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	startPickingUC := wmsUC.NewStartPickingUseCase(basePicking)
 	confirmPickLineUC := wmsUC.NewConfirmPickLineUseCase(basePicking)
 	shortPickUC := wmsUC.NewShortPickUseCase(basePicking)
+	shortPickAlternativesUC := wmsUC.NewGetShortPickAlternativesUseCase(basePicking)
+	generateShortPickReplenishmentUC := wmsUC.NewGenerateShortPickReplenishmentUseCase(basePicking)
 	cancelPickLineUC := wmsUC.NewCancelPickLineUseCase(basePicking)
 	completePickingUC := wmsUC.NewCompletePickingUseCase(basePicking)
 	listPickingsUC := wmsUC.NewListPickingsUseCase(basePicking)
@@ -510,6 +517,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		ShipmentRepo: wmsRepo.NewShipmentRepository(dbManager.Core()),
 		OutboundRepo: outboundRepo,
 		LoadPlanRepo: loadPlanRepo,
+		VASRepo:      vasRepo,
 		OutboxRepo:   outboxRepo,
 		Uow:          coreTxManager,
 		Log:          log,
@@ -577,6 +585,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		startVASTaskUC,
 		completeVASTaskUC,
 		executeKittingUC,
+		getOutboundVASStatusUC,
+		waiveOutboundVASUC,
 		updateCongestionUC,
 		getCongestionUC,
 		upsertProductSlottingUC,
@@ -613,6 +623,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		startPickingUC,
 		confirmPickLineUC,
 		shortPickUC,
+		shortPickAlternativesUC,
+		generateShortPickReplenishmentUC,
 		cancelPickLineUC,
 		completePickingUC,
 		listPickingsUC,

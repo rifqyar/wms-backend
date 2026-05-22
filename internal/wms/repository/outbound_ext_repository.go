@@ -149,6 +149,7 @@ func (r *outboundApprovalRepository) Update(ctx context.Context, approval *domai
 type OutboundExceptionRepository interface {
 	Save(ctx context.Context, exception *domain.OutboundException) error
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.OutboundException, error)
+	FindOpenBySource(ctx context.Context, tenantID uuid.UUID, sourceType domain.OutboundExceptionSourceType, sourceID uuid.UUID) (*domain.OutboundException, error)
 	List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.OutboundExceptionStatus) ([]*domain.OutboundException, int64, error)
 	Update(ctx context.Context, exception *domain.OutboundException) error
 }
@@ -172,6 +173,18 @@ func (r *outboundExceptionRepository) Save(ctx context.Context, exception *domai
 func (r *outboundExceptionRepository) FindByID(ctx context.Context, id uuid.UUID) (*domain.OutboundException, error) {
 	var exception domain.OutboundException
 	err := r.db(ctx).WithContext(ctx).Where("id = ?", id).First(&exception).Error
+	if err != nil {
+		return nil, err
+	}
+	return &exception, nil
+}
+
+func (r *outboundExceptionRepository) FindOpenBySource(ctx context.Context, tenantID uuid.UUID, sourceType domain.OutboundExceptionSourceType, sourceID uuid.UUID) (*domain.OutboundException, error) {
+	var exception domain.OutboundException
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND source_type = ? AND source_id = ? AND exception_status = ?", tenantID, sourceType, sourceID, domain.OutboundExceptionOpen).
+		Order("created_at DESC").
+		First(&exception).Error
 	if err != nil {
 		return nil, err
 	}

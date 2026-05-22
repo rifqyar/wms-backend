@@ -230,3 +230,68 @@ func (h *Handler) ExecuteKitting(c *gin.Context) {
 
 	response.OK(c, "Kitting executed", nil)
 }
+
+// GetOutboundVASStatus handles GET /api/v1/wms/outbound/:id/vas/status
+func (h *Handler) GetOutboundVASStatus(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	outboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	out, err := h.getOutboundVASStatusUC.Execute(ctx, usecase.GetOutboundVASStatusInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		OutboundID:  outboundID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "Outbound VAS status retrieved", out)
+}
+
+// WaiveOutboundVAS handles POST /api/v1/wms/outbound/:id/vas/waive
+func (h *Handler) WaiveOutboundVAS(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	outboundID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var req struct {
+		ActivityType string `json:"activity_type"`
+		Activity     string `json:"activity"`
+		Reason       string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	activity := req.ActivityType
+	if activity == "" {
+		activity = req.Activity
+	}
+
+	out, err := h.waiveOutboundVASUC.Execute(ctx, usecase.WaiveOutboundVASInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		OutboundID:  outboundID,
+		Activity:    activity,
+		Reason:      req.Reason,
+		UserID:      userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "Outbound VAS waived", out)
+}

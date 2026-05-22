@@ -10,6 +10,7 @@ import (
 	"github.com/rifqyar/wms-backend/internal/shared"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/usecase"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 	"github.com/rifqyar/wms-backend/pkg/pagination"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
@@ -242,6 +243,7 @@ func (h *Handler) ConfirmPickLine(c *gin.Context) {
 type ShortPickRequest struct {
 	ShortQty     float64 `json:"short_qty"      validate:"required,positive_qty"`
 	DenialReason string  `json:"denial_reason"   validate:"required"`
+	DetailID     string  `json:"detail_id,omitempty" validate:"omitempty,uuid"`
 }
 
 func (h *Handler) ShortPick(c *gin.Context) {
@@ -285,6 +287,131 @@ func (h *Handler) ShortPick(c *gin.Context) {
 		return
 	}
 	response.OK(c, "short pick recorded", out)
+}
+
+func (h *Handler) ShortPickTask(c *gin.Context) {
+	pickingID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var req ShortPickRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	picking, err := h.getPickingByIDUC.Execute(ctx, usecase.GetPickingByIDInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		ID:          pickingID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var detailID uuid.UUID
+	if req.DetailID != "" {
+		detailID, _ = uuid.Parse(req.DetailID)
+	} else {
+		for _, detail := range picking.Picking.Details {
+			if detail.LineStatus == domain.PickingLinePending {
+				detailID = detail.ID
+				break
+			}
+		}
+		if detailID == uuid.Nil {
+			response.Error(c, apperr.ErrBadRequest("detail_id is required when no pending pick line exists"))
+			return
+		}
+	}
+	out, err := h.shortPickUC.Execute(ctx, usecase.ShortPickInput{
+		TenantID:     tenantID,
+		WarehouseID:  warehouseID,
+		PickingID:    pickingID,
+		DetailID:     detailID,
+		ShortQty:     req.ShortQty,
+		DenialReason: req.DenialReason,
+		UserID:       userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "short pick recorded", out)
+}
+
+func (h *Handler) GetShortPickAlternatives(c *gin.Context) {
+	pickingID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var detailID *uuid.UUID
+	if raw := c.Query("detail_id"); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			response.Error(c, err)
+			return
+		}
+		detailID = &parsed
+	}
+	ctx := shared.ContextFromGin(c)
+	out, err := h.shortPickAlternativesUC.Execute(ctx, usecase.GetShortPickAlternativesInput{
+		TenantID:    uuid.UUID(shared.MustTenantID(ctx)),
+		WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)),
+		PickingID:   pickingID,
+		DetailID:    detailID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "short-pick alternatives retrieved", out)
+}
+
+type GenerateShortPickReplenishmentRequest struct {
+	DetailID string `json:"detail_id,omitempty" validate:"omitempty,uuid"`
+}
+
+func (h *Handler) GenerateShortPickReplenishment(c *gin.Context) {
+	pickingID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var req GenerateShortPickReplenishmentRequest
+	_ = c.ShouldBindJSON(&req)
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	var detailID *uuid.UUID
+	if req.DetailID != "" {
+		parsed, _ := uuid.Parse(req.DetailID)
+		detailID = &parsed
+	}
+	ctx := shared.ContextFromGin(c)
+	out, err := h.generateShortPickReplenishmentUC.Execute(ctx, usecase.GenerateShortPickReplenishmentInput{
+		TenantID:    uuid.UUID(shared.MustTenantID(ctx)),
+		WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)),
+		PickingID:   pickingID,
+		DetailID:    detailID,
+		UserID:      uuid.UUID(shared.UserIDFrom(ctx)),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "short-pick replenishment workflow generated", out)
 }
 
 // ---- Cancel Pick Line ---------------------------------------------------

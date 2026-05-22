@@ -20,6 +20,7 @@ type BaseShipmentUseCase struct {
 	ShipmentRepo repository.ShipmentRepository
 	OutboundRepo repository.OutboundRepository
 	LoadPlanRepo repository.LoadPlanRepository
+	VASRepo      repository.VASRepository
 	OutboxRepo   OutboxSaver
 	Uow          transaction.UnitOfWork
 	Log          *zap.Logger
@@ -37,6 +38,22 @@ func (uc *BaseShipmentUseCase) emitOutboxEvent(ctx context.Context, tenantID, ag
 		PublishStatus: int_domain.PublishStatusPending,
 	}
 	return uc.OutboxRepo.Save(ctx, outbox)
+}
+
+func (uc *BaseShipmentUseCase) validateOutboundVASReady(ctx context.Context, header *domain.OutboundHeader) error {
+	vasStatus, err := evaluateVASReadiness(ctx, uc.VASRepo, header)
+	if err != nil {
+		return err
+	}
+	if vasStatus.Ready {
+		return nil
+	}
+	_ = uc.emitOutboxEvent(ctx, header.TenantID, header.ID, "OutboundHeader", "VASShipmentBlocked", map[string]any{
+		"outbound_header_id": header.ID.String(),
+		"blocking_tasks":     vasStatus.BlockingTasks,
+		"message":            vasStatus.Message,
+	})
+	return apperr.ErrConflict(vasStatus.Message)
 }
 
 // ---- Create Shipment -----------------------------------------------------
@@ -83,6 +100,9 @@ func (uc *CreateShipmentUseCase) Execute(ctx context.Context, input CreateShipme
 		}
 		if header.OutboundStatus != domain.OutboundStatusPacked {
 			return apperr.ErrConflict("outbound must be in PACKED status to create shipment")
+		}
+		if err := uc.validateOutboundVASReady(txCtx, header); err != nil {
+			return err
 		}
 		if input.LoadPlanID != nil {
 			loadPlan, err := uc.LoadPlanRepo.FindByID(txCtx, *input.LoadPlanID)
@@ -221,6 +241,19 @@ func (uc *DispatchShipmentUseCase) Execute(ctx context.Context, input DispatchSh
 		if shipment.ShipmentStatus != domain.WmsShipmentStatusPending && shipment.ShipmentStatus != domain.WmsShipmentStatusLoading {
 			return apperr.ErrConflict("shipment must be in PENDING or LOADING status to dispatch")
 		}
+		header, err := uc.OutboundRepo.FindHeaderByID(txCtx, shipment.OutboundHeaderID)
+		if err != nil {
+			return apperr.ErrNotFound("outbound header not found")
+		}
+		if header.TenantID != input.TenantID {
+			return apperr.ErrForbidden("outbound tenant mismatch")
+		}
+		if header.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("outbound warehouse mismatch")
+		}
+		if err := uc.validateOutboundVASReady(txCtx, header); err != nil {
+			return err
+		}
 
 		now := time.Now().UTC()
 		shipment.ShipmentStatus = domain.WmsShipmentStatusDeparted
@@ -231,16 +264,13 @@ func (uc *DispatchShipmentUseCase) Execute(ctx context.Context, input DispatchSh
 			return fmt.Errorf("update shipment: %w", err)
 		}
 
-		header, err := uc.OutboundRepo.FindHeaderByID(txCtx, shipment.OutboundHeaderID)
-		if err == nil && header.TenantID == input.TenantID && header.WarehouseID == input.WarehouseID {
-			header.OutboundStatus = domain.OutboundStatusShipped
-			if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
-				uc.Log.Warn("failed to update outbound status on dispatch", zap.Error(err))
-			}
-			if header.SalesOrderID != nil {
-				if err := uc.OutboundRepo.MarkSalesOrderShippedInvoicePending(txCtx, input.TenantID, *header.SalesOrderID); err != nil {
-					return fmt.Errorf("mark sales order shipped and invoice pending: %w", err)
-				}
+		header.OutboundStatus = domain.OutboundStatusShipped
+		if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
+			uc.Log.Warn("failed to update outbound status on dispatch", zap.Error(err))
+		}
+		if header.SalesOrderID != nil {
+			if err := uc.OutboundRepo.MarkSalesOrderShippedInvoicePending(txCtx, input.TenantID, *header.SalesOrderID); err != nil {
+				return fmt.Errorf("mark sales order shipped and invoice pending: %w", err)
 			}
 		}
 

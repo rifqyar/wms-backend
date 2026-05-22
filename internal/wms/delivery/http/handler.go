@@ -67,11 +67,13 @@ type Handler struct {
 	getAlternativeBinsUC *usecase.GetAlternativeBinsUseCase
 
 	// Batch 11 — VAS
-	createVASOrderUC  *usecase.CreateVASOrderUseCase
-	listVASOrdersUC   *usecase.ListVASOrdersUseCase
-	startVASTaskUC    *usecase.StartVASTaskUseCase
-	completeVASTaskUC *usecase.CompleteVASTaskUseCase
-	executeKittingUC  *usecase.ExecuteKittingUseCase
+	createVASOrderUC       *usecase.CreateVASOrderUseCase
+	listVASOrdersUC        *usecase.ListVASOrdersUseCase
+	startVASTaskUC         *usecase.StartVASTaskUseCase
+	completeVASTaskUC      *usecase.CompleteVASTaskUseCase
+	executeKittingUC       *usecase.ExecuteKittingUseCase
+	getOutboundVASStatusUC *usecase.GetOutboundVASStatusUseCase
+	waiveOutboundVASUC     *usecase.WaiveOutboundVASUseCase
 
 	// Phase 12.1 — Dynamic Slotting & Congestion
 	updateCongestionUC      *usecase.UpdateCongestionUseCase
@@ -118,14 +120,16 @@ type Handler struct {
 	listLoadPlansUC   *usecase.ListLoadPlansUseCase
 
 	// Outbound — Picking
-	generatePickingUC *usecase.GeneratePickingUseCase
-	startPickingUC    *usecase.StartPickingUseCase
-	confirmPickLineUC *usecase.ConfirmPickLineUseCase
-	shortPickUC       *usecase.ShortPickUseCase
-	cancelPickLineUC  *usecase.CancelPickLineUseCase
-	completePickingUC *usecase.CompletePickingUseCase
-	listPickingsUC    *usecase.ListPickingsUseCase
-	getPickingByIDUC  *usecase.GetPickingByIDUseCase
+	generatePickingUC                *usecase.GeneratePickingUseCase
+	startPickingUC                   *usecase.StartPickingUseCase
+	confirmPickLineUC                *usecase.ConfirmPickLineUseCase
+	shortPickUC                      *usecase.ShortPickUseCase
+	shortPickAlternativesUC          *usecase.GetShortPickAlternativesUseCase
+	generateShortPickReplenishmentUC *usecase.GenerateShortPickReplenishmentUseCase
+	cancelPickLineUC                 *usecase.CancelPickLineUseCase
+	completePickingUC                *usecase.CompletePickingUseCase
+	listPickingsUC                   *usecase.ListPickingsUseCase
+	getPickingByIDUC                 *usecase.GetPickingByIDUseCase
 
 	// Outbound — Replenishment
 	generateReplenishmentUC *usecase.GenerateReplenishmentUseCase
@@ -196,6 +200,8 @@ func NewHandler(
 	startVASTaskUC *usecase.StartVASTaskUseCase,
 	completeVASTaskUC *usecase.CompleteVASTaskUseCase,
 	executeKittingUC *usecase.ExecuteKittingUseCase,
+	getOutboundVASStatusUC *usecase.GetOutboundVASStatusUseCase,
+	waiveOutboundVASUC *usecase.WaiveOutboundVASUseCase,
 	updateCongestionUC *usecase.UpdateCongestionUseCase,
 	getCongestionUC *usecase.GetCongestionUseCase,
 	upsertProductSlottingUC *usecase.UpsertProductSlottingUseCase,
@@ -232,6 +238,8 @@ func NewHandler(
 	startPickingUC *usecase.StartPickingUseCase,
 	confirmPickLineUC *usecase.ConfirmPickLineUseCase,
 	shortPickUC *usecase.ShortPickUseCase,
+	shortPickAlternativesUC *usecase.GetShortPickAlternativesUseCase,
+	generateShortPickReplenishmentUC *usecase.GenerateShortPickReplenishmentUseCase,
 	cancelPickLineUC *usecase.CancelPickLineUseCase,
 	completePickingUC *usecase.CompletePickingUseCase,
 	listPickingsUC *usecase.ListPickingsUseCase,
@@ -260,104 +268,108 @@ func NewHandler(
 	getShippingLabelsUC *usecase.GetShippingLabelsUseCase,
 ) *Handler {
 	return &Handler{
-		getInboundUC:            getUC,
-		getInboundByIDUC:        getByIDUC,
-		createInboundUC:         createUC,
-		updateInboundUC:         updateUC,
-		releaseInboundUC:        releaseUC,
-		arriveInboundUC:         arriveUC,
-		cancelInboundUC:         cancelUC,
-		startReceivingUC:        startReceivingUC,
-		scanReceivingUC:         scanReceivingUC,
-		confirmReceivingUC:      confirmReceivingUC,
-		listReceivingTasksUC:    listReceivingTasksUC,
-		startQCUC:               startQCUC,
-		passQCUC:                passQCUC,
-		failQCUC:                failQCUC,
-		rejectQCUC:              rejectQCUC,
-		generatePutawayUC:       generatePutawayUC,
-		startPutawayUC:          startPutawayUC,
-		confirmPutawayUC:        confirmPutawayUC,
-		listPutawayTasksUC:      listPutawayTasksUC,
-		createASNUC:             createASNUC,
-		listASNUC:               listASNUC,
-		createDockAptUC:         createDockAptUC,
-		listDockAptsUC:          listDockAptsUC,
-		listDocksUC:             listDocksUC,
-		truckCheckinUC:          truckCheckinUC,
-		truckArrivalUC:          truckArrivalUC,
-		evaluateCrossDockUC:     evaluateCrossDockUC,
-		executeCrossDockUC:      executeCrossDockUC,
-		reportBinDeniedUC:       reportBinDeniedUC,
-		recalculatePutawayUC:    recalculatePutawayUC,
-		getAlternativeBinsUC:    getAlternativeBinsUC,
-		createVASOrderUC:        createVASOrderUC,
-		listVASOrdersUC:         listVASOrdersUC,
-		startVASTaskUC:          startVASTaskUC,
-		completeVASTaskUC:       completeVASTaskUC,
-		executeKittingUC:        executeKittingUC,
-		updateCongestionUC:      updateCongestionUC,
-		getCongestionUC:         getCongestionUC,
-		upsertProductSlottingUC: upsertProductSlottingUC,
-		assignTrailerUC:         assignTrailerUC,
-		moveTrailerToDockUC:     moveTrailerToDockUC,
-		departTrailerUC:         departTrailerUC,
-		listTrailersUC:          listTrailersUC,
-		createTransportUC:       createTransportUC,
-		updateTransportETAUC:    updateTransportETAUC,
-		createQCRuleUC:          createQCRuleUC,
-		generateQCSampleUC:      generateQCSampleUC,
-		recordQCSampleResultUC:  recordQCSampleResultUC,
-		createHandlingUnitUC:    createHandlingUnitUC,
-		consolidatePalletsUC:    consolidatePalletsUC,
-		splitPalletUC:           splitPalletUC,
-		evaluateAllocationUC:    evaluateAllocationUC,
-		allocateUC:              allocateUC,
-		releaseAllocationUC:     releaseAllocationUC,
-		getAllocationByOrderUC:  getAllocationByOrderUC,
-		listOutboundsUC:         listOutboundsUC,
-		getOutboundByIDUC:       getOutboundByIDUC,
-		upsertAllocationPrefUC:  upsertAllocationPrefUC,
-		listAllocationPrefsUC:   listAllocationPrefsUC,
-		generateWaveUC:          generateWaveUC,
-		listWavesUC:             listWavesUC,
-		getWaveByIDUC:           getWaveByIDUC,
-		planWaveUC:              planWaveUC,
-		releaseWaveUC:           releaseWaveUC,
-		cancelWaveUC:            cancelWaveUC,
-		createLoadPlanUC:        createLoadPlanUC,
-		getLoadPlanByIDUC:       getLoadPlanByIDUC,
-		listLoadPlansUC:         listLoadPlansUC,
-		generatePickingUC:       generatePickingUC,
-		startPickingUC:          startPickingUC,
-		confirmPickLineUC:       confirmPickLineUC,
-		shortPickUC:             shortPickUC,
-		cancelPickLineUC:        cancelPickLineUC,
-		completePickingUC:       completePickingUC,
-		listPickingsUC:          listPickingsUC,
-		getPickingByIDUC:        getPickingByIDUC,
-		generateReplenishmentUC: generateReplenishmentUC,
-		startReplenishmentUC:    startReplenishmentUC,
-		completeReplenishmentUC: completeReplenishmentUC,
-		listReplenishmentsUC:    listReplenishmentsUC,
-		startPackingUC:          startPackingUC,
-		confirmPackingDetailUC:  confirmPackingDetailUC,
-		completePackingUC:       completePackingUC,
-		listPackingsUC:          listPackingsUC,
-		getPackingByIDUC:        getPackingByIDUC,
-		createShipmentUC:        createShipmentUC,
-		dispatchShipmentUC:      dispatchShipmentUC,
-		listShipmentsUC:         listShipmentsUC,
-		getShipmentByIDUC:       getShipmentByIDUC,
-		requestApprovalUC:       requestApprovalUC,
-		approveOutboundUC:       approveOutboundUC,
-		rejectOutboundUC:        rejectOutboundUC,
-		listApprovalsUC:         listApprovalsUC,
-		recordExceptionUC:       recordExceptionUC,
-		resolveExceptionUC:      resolveExceptionUC,
-		listExceptionsUC:        listExceptionsUC,
-		generateShippingLabelUC: generateShippingLabelUC,
-		getShippingLabelsUC:     getShippingLabelsUC,
+		getInboundUC:                     getUC,
+		getInboundByIDUC:                 getByIDUC,
+		createInboundUC:                  createUC,
+		updateInboundUC:                  updateUC,
+		releaseInboundUC:                 releaseUC,
+		arriveInboundUC:                  arriveUC,
+		cancelInboundUC:                  cancelUC,
+		startReceivingUC:                 startReceivingUC,
+		scanReceivingUC:                  scanReceivingUC,
+		confirmReceivingUC:               confirmReceivingUC,
+		listReceivingTasksUC:             listReceivingTasksUC,
+		startQCUC:                        startQCUC,
+		passQCUC:                         passQCUC,
+		failQCUC:                         failQCUC,
+		rejectQCUC:                       rejectQCUC,
+		generatePutawayUC:                generatePutawayUC,
+		startPutawayUC:                   startPutawayUC,
+		confirmPutawayUC:                 confirmPutawayUC,
+		listPutawayTasksUC:               listPutawayTasksUC,
+		createASNUC:                      createASNUC,
+		listASNUC:                        listASNUC,
+		createDockAptUC:                  createDockAptUC,
+		listDockAptsUC:                   listDockAptsUC,
+		listDocksUC:                      listDocksUC,
+		truckCheckinUC:                   truckCheckinUC,
+		truckArrivalUC:                   truckArrivalUC,
+		evaluateCrossDockUC:              evaluateCrossDockUC,
+		executeCrossDockUC:               executeCrossDockUC,
+		reportBinDeniedUC:                reportBinDeniedUC,
+		recalculatePutawayUC:             recalculatePutawayUC,
+		getAlternativeBinsUC:             getAlternativeBinsUC,
+		createVASOrderUC:                 createVASOrderUC,
+		listVASOrdersUC:                  listVASOrdersUC,
+		startVASTaskUC:                   startVASTaskUC,
+		completeVASTaskUC:                completeVASTaskUC,
+		executeKittingUC:                 executeKittingUC,
+		getOutboundVASStatusUC:           getOutboundVASStatusUC,
+		waiveOutboundVASUC:               waiveOutboundVASUC,
+		updateCongestionUC:               updateCongestionUC,
+		getCongestionUC:                  getCongestionUC,
+		upsertProductSlottingUC:          upsertProductSlottingUC,
+		assignTrailerUC:                  assignTrailerUC,
+		moveTrailerToDockUC:              moveTrailerToDockUC,
+		departTrailerUC:                  departTrailerUC,
+		listTrailersUC:                   listTrailersUC,
+		createTransportUC:                createTransportUC,
+		updateTransportETAUC:             updateTransportETAUC,
+		createQCRuleUC:                   createQCRuleUC,
+		generateQCSampleUC:               generateQCSampleUC,
+		recordQCSampleResultUC:           recordQCSampleResultUC,
+		createHandlingUnitUC:             createHandlingUnitUC,
+		consolidatePalletsUC:             consolidatePalletsUC,
+		splitPalletUC:                    splitPalletUC,
+		evaluateAllocationUC:             evaluateAllocationUC,
+		allocateUC:                       allocateUC,
+		releaseAllocationUC:              releaseAllocationUC,
+		getAllocationByOrderUC:           getAllocationByOrderUC,
+		listOutboundsUC:                  listOutboundsUC,
+		getOutboundByIDUC:                getOutboundByIDUC,
+		upsertAllocationPrefUC:           upsertAllocationPrefUC,
+		listAllocationPrefsUC:            listAllocationPrefsUC,
+		generateWaveUC:                   generateWaveUC,
+		listWavesUC:                      listWavesUC,
+		getWaveByIDUC:                    getWaveByIDUC,
+		planWaveUC:                       planWaveUC,
+		releaseWaveUC:                    releaseWaveUC,
+		cancelWaveUC:                     cancelWaveUC,
+		createLoadPlanUC:                 createLoadPlanUC,
+		getLoadPlanByIDUC:                getLoadPlanByIDUC,
+		listLoadPlansUC:                  listLoadPlansUC,
+		generatePickingUC:                generatePickingUC,
+		startPickingUC:                   startPickingUC,
+		confirmPickLineUC:                confirmPickLineUC,
+		shortPickUC:                      shortPickUC,
+		shortPickAlternativesUC:          shortPickAlternativesUC,
+		generateShortPickReplenishmentUC: generateShortPickReplenishmentUC,
+		cancelPickLineUC:                 cancelPickLineUC,
+		completePickingUC:                completePickingUC,
+		listPickingsUC:                   listPickingsUC,
+		getPickingByIDUC:                 getPickingByIDUC,
+		generateReplenishmentUC:          generateReplenishmentUC,
+		startReplenishmentUC:             startReplenishmentUC,
+		completeReplenishmentUC:          completeReplenishmentUC,
+		listReplenishmentsUC:             listReplenishmentsUC,
+		startPackingUC:                   startPackingUC,
+		confirmPackingDetailUC:           confirmPackingDetailUC,
+		completePackingUC:                completePackingUC,
+		listPackingsUC:                   listPackingsUC,
+		getPackingByIDUC:                 getPackingByIDUC,
+		createShipmentUC:                 createShipmentUC,
+		dispatchShipmentUC:               dispatchShipmentUC,
+		listShipmentsUC:                  listShipmentsUC,
+		getShipmentByIDUC:                getShipmentByIDUC,
+		requestApprovalUC:                requestApprovalUC,
+		approveOutboundUC:                approveOutboundUC,
+		rejectOutboundUC:                 rejectOutboundUC,
+		listApprovalsUC:                  listApprovalsUC,
+		recordExceptionUC:                recordExceptionUC,
+		resolveExceptionUC:               resolveExceptionUC,
+		listExceptionsUC:                 listExceptionsUC,
+		generateShippingLabelUC:          generateShippingLabelUC,
+		getShippingLabelsUC:              getShippingLabelsUC,
 	}
 }
 
@@ -1196,6 +1208,14 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				middleware.RequirePermission(rbac.PermissionOutboundView),
 				h.GetOutboundByID,
 			)
+			outbounds.GET("/:id/vas/status",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetOutboundVASStatus,
+			)
+			outbounds.POST("/:id/vas/waive",
+				middleware.RequirePermission(rbac.PermissionOutboundVASWaive),
+				h.WaiveOutboundVAS,
+			)
 			outbounds.POST("/evaluate",
 				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
 				h.EvaluateAllocation,
@@ -1226,7 +1246,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		waves := wms.Group("/waves")
 		{
 			waves.POST("",
-				middleware.RequirePermission(rbac.PermissionOutboundWaveGenerate),
+				middleware.RequirePermission(rbac.PermissionOutboundWaveOptimize),
 				h.GenerateWave,
 			)
 			waves.GET("",
@@ -1292,7 +1312,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				h.ConfirmPickLine,
 			)
 			picking.POST("/:id/details/:detailId/short",
-				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				middleware.RequirePermission(rbac.PermissionOutboundShortPick),
 				h.ShortPick,
 			)
 			picking.POST("/:id/details/:detailId/cancel",
@@ -1313,7 +1333,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		replenishment := wms.Group("/replenishment")
 		{
 			replenishment.POST("",
-				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				middleware.RequirePermission(rbac.PermissionOutboundReplenishmentGenerate),
 				h.GenerateReplenishment,
 			)
 			replenishment.POST("/:id/start",
@@ -1356,7 +1376,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			outboundWaves := outbound.Group("/waves")
 			{
 				outboundWaves.POST("/generate",
-					middleware.RequirePermission(rbac.PermissionOutboundWaveGenerate),
+					middleware.RequirePermission(rbac.PermissionOutboundWaveOptimize),
 					h.GenerateWave,
 				)
 				outboundWaves.GET("",
@@ -1424,8 +1444,20 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 					h.ConfirmPickLine,
 				)
 				pickingTasks.POST("/:id/details/:detailId/deny",
-					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					middleware.RequirePermission(rbac.PermissionOutboundShortPick),
 					h.ShortPick,
+				)
+				pickingTasks.POST("/:id/short-pick",
+					middleware.RequirePermission(rbac.PermissionOutboundShortPick),
+					h.ShortPickTask,
+				)
+				pickingTasks.POST("/:id/replenishment/generate",
+					middleware.RequirePermission(rbac.PermissionOutboundReplenishmentGenerate),
+					h.GenerateShortPickReplenishment,
+				)
+				pickingTasks.GET("/:id/alternatives",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.GetShortPickAlternatives,
 				)
 				pickingTasks.POST("/:id/details/:detailId/cancel",
 					middleware.RequirePermission(rbac.PermissionOutboundPick),
@@ -1444,7 +1476,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 					h.ListReplenishments,
 				)
 				replenishmentTasks.POST("",
-					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					middleware.RequirePermission(rbac.PermissionOutboundReplenishmentGenerate),
 					h.GenerateReplenishment,
 				)
 				replenishmentTasks.POST("/:id/start",
@@ -1496,6 +1528,15 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 					h.CompleteVASTask,
 				)
 			}
+
+			outbound.GET("/:id/vas/status",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.GetOutboundVASStatus,
+			)
+			outbound.POST("/:id/vas/waive",
+				middleware.RequirePermission(rbac.PermissionOutboundVASWaive),
+				h.WaiveOutboundVAS,
+			)
 
 			outboundShipments := outbound.Group("/shipments")
 			{

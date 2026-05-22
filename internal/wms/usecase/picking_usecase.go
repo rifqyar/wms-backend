@@ -13,6 +13,7 @@ import (
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
+	inv_domain "github.com/rifqyar/wms-backend/internal/inventory/domain"
 	inv_repo "github.com/rifqyar/wms-backend/internal/inventory/repository"
 	task_domain "github.com/rifqyar/wms-backend/internal/task/domain"
 	task_repo "github.com/rifqyar/wms-backend/internal/task/repository"
@@ -23,6 +24,7 @@ import (
 
 type BasePickingUseCase struct {
 	OutboundRepo    repository.OutboundRepository
+	ExceptionRepo   repository.OutboundExceptionRepository
 	PickingRepo     repository.PickingRepository
 	WaveRepo        repository.WaveRepository
 	TaskRepo        task_repo.TaskRepository
@@ -188,6 +190,284 @@ func outboundStatusForPicking(pickingStatus domain.PickingStatus) domain.Outboun
 		return domain.OutboundStatusPicked
 	}
 	return domain.OutboundStatusPicking
+}
+
+type ShortPickAlternative struct {
+	BinID        uuid.UUID `json:"bin_id"`
+	BinCode      string    `json:"bin_code,omitempty"`
+	ZoneCode     string    `json:"zone_code,omitempty"`
+	BatchNo      string    `json:"batch_no,omitempty"`
+	SerialNo     string    `json:"serial_no,omitempty"`
+	AvailableQty float64   `json:"available_qty"`
+	Recommended  bool      `json:"recommended"`
+	Reason       string    `json:"reason"`
+}
+
+type ShortPickWorkflowResult struct {
+	Action              string                 `json:"action"`
+	Alternatives        []ShortPickAlternative `json:"alternatives,omitempty"`
+	ReplenishmentTaskID *uuid.UUID             `json:"replenishment_task_id,omitempty"`
+	ExceptionID         *uuid.UUID             `json:"exception_id,omitempty"`
+	ExceptionNo         string                 `json:"exception_no,omitempty"`
+	Message             string                 `json:"message"`
+}
+
+func inventoryStrategyForPickDetail(detail *domain.PickingDetail) inv_domain.InventoryStrategy {
+	if detail != nil && detail.PickingID != uuid.Nil {
+		// Allocation strategy is held on outbound detail, not picking detail. Callers should override
+		// after loading the outbound detail when available.
+	}
+	return inv_domain.StrategyFIFO
+}
+
+func sortBalancesByStrategy(balances []*inv_domain.InventoryBalance, strategy inv_domain.InventoryStrategy) {
+	inv_domain.SortByStrategy(balances, strategy)
+}
+
+func (uc *BasePickingUseCase) findPickingDetail(picking *domain.Picking, detailID uuid.UUID) (*domain.PickingDetail, error) {
+	for i := range picking.Details {
+		if picking.Details[i].ID == detailID {
+			return &picking.Details[i], nil
+		}
+	}
+	return nil, apperr.ErrNotFound("picking detail not found")
+}
+
+func (uc *BasePickingUseCase) firstShortPickCandidate(picking *domain.Picking) (*domain.PickingDetail, error) {
+	for i := range picking.Details {
+		d := &picking.Details[i]
+		if d.LineStatus == domain.PickingLineShortPick || (d.ShortQty > 0 && d.LineStatus != domain.PickingLineCancelled) {
+			return d, nil
+		}
+	}
+	for i := range picking.Details {
+		d := &picking.Details[i]
+		if !isResolvedPickLine(d.LineStatus) {
+			return d, nil
+		}
+	}
+	return nil, apperr.ErrConflict("no pick line is available for short-pick workflow")
+}
+
+func (uc *BasePickingUseCase) shortPickAlternatives(ctx context.Context, picking *domain.Picking, detail *domain.PickingDetail, strategy inv_domain.InventoryStrategy) ([]ShortPickAlternative, []*inv_domain.InventoryBalance, error) {
+	balances, err := uc.StockRepo.FindAvailableByProduct(ctx, picking.TenantID, picking.WarehouseID, detail.ProductID, strategy)
+	if err != nil {
+		return nil, nil, fmt.Errorf("find alternative stock: %w", err)
+	}
+	sortBalancesByStrategy(balances, strategy)
+	binRows, _ := uc.StockRepo.ListProductBinBalances(ctx, picking.TenantID, picking.WarehouseID, detail.ProductID)
+	binLabels := make(map[uuid.UUID]inv_repo.ProductBinBalance, len(binRows))
+	for _, row := range binRows {
+		binLabels[row.BinLocationID] = row
+	}
+	alternatives := make([]ShortPickAlternative, 0)
+	filteredBalances := make([]*inv_domain.InventoryBalance, 0)
+	for _, balance := range balances {
+		if balance.BinLocationID == detail.SourceBinID || !balance.InventoryStatus.IsAvailable() || balance.QtyAvailable <= 0 || balance.IsExpired() {
+			continue
+		}
+		row := binLabels[balance.BinLocationID]
+		alt := ShortPickAlternative{
+			BinID:        balance.BinLocationID,
+			BinCode:      row.BinCode,
+			ZoneCode:     row.ZoneCode,
+			BatchNo:      balance.BatchNo,
+			SerialNo:     balance.SerialNo,
+			AvailableQty: balance.QtyAvailable,
+			Recommended:  len(alternatives) == 0,
+			Reason:       fmt.Sprintf("%s alternative stock in same warehouse", strategy.String()),
+		}
+		alternatives = append(alternatives, alt)
+		filteredBalances = append(filteredBalances, balance)
+	}
+	return alternatives, filteredBalances, nil
+}
+
+func (uc *BasePickingUseCase) existingShortPickReplenishment(ctx context.Context, tenantID, warehouseID, detailID uuid.UUID) (*task_domain.Task, error) {
+	if uc.TaskRepo == nil {
+		return nil, nil
+	}
+	taskType := task_domain.TaskTypeReplenishment
+	tasks, err := uc.TaskRepo.FindQueuedTasks(ctx, tenantID, warehouseID, &taskType)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tasks {
+		var payload struct {
+			ShortPickDetailID string `json:"short_pick_detail_id"`
+		}
+		if err := json.Unmarshal(tasks[i].ExtensionData, &payload); err == nil && payload.ShortPickDetailID == detailID.String() {
+			return &tasks[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (uc *BasePickingUseCase) runShortPickWorkflow(ctx context.Context, picking *domain.Picking, detail *domain.PickingDetail, shortQty float64, reason string, userID uuid.UUID) (*ShortPickWorkflowResult, error) {
+	if detail == nil {
+		return nil, apperr.ErrNotFound("picking detail not found")
+	}
+	if shortQty <= 0 {
+		shortQty = detail.ShortQty
+	}
+	if shortQty <= 0 {
+		shortQty = detail.PickedQty
+	}
+
+	strategy := inventoryStrategyForPickDetail(detail)
+	header, err := uc.OutboundRepo.FindHeaderByDetailID(ctx, picking.TenantID, detail.OutboundDetailID)
+	if err == nil {
+		for _, outboundDetail := range header.Details {
+			if outboundDetail.ID == detail.OutboundDetailID && outboundDetail.AllocationStrategy != nil {
+				strategy = inv_domain.InventoryStrategy(*outboundDetail.AllocationStrategy)
+				break
+			}
+		}
+	}
+
+	alternatives, balances, err := uc.shortPickAlternatives(ctx, picking, detail, strategy)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &ShortPickWorkflowResult{
+		Action:       "exception",
+		Alternatives: alternatives,
+		Message:      "No alternative stock is available; pick exception created.",
+	}
+
+	_ = uc.emitOutboxEvent(ctx, picking.TenantID, detail.ID, "PickingDetail", "ReplenishmentRequired", map[string]any{
+		"picking_id":    picking.ID.String(),
+		"detail_id":     detail.ID.String(),
+		"product_id":    detail.ProductID.String(),
+		"source_bin_id": detail.SourceBinID.String(),
+		"short_qty":     shortQty,
+	})
+
+	if len(alternatives) > 0 {
+		result.Action = "reallocation_suggested"
+		result.Message = "Alternative bin suggested for reallocation."
+		_ = uc.emitOutboxEvent(ctx, picking.TenantID, detail.ID, "PickingDetail", "ReallocationSuggested", map[string]any{
+			"picking_id":         picking.ID.String(),
+			"detail_id":          detail.ID.String(),
+			"product_id":         detail.ProductID.String(),
+			"source_bin_id":      detail.SourceBinID.String(),
+			"alternative_bin_id": alternatives[0].BinID.String(),
+			"available_qty":      alternatives[0].AvailableQty,
+		})
+
+		existingTask, err := uc.existingShortPickReplenishment(ctx, picking.TenantID, picking.WarehouseID, detail.ID)
+		if err != nil {
+			return nil, fmt.Errorf("check existing replenishment: %w", err)
+		}
+		if existingTask != nil {
+			result.Action = "replenishment_existing"
+			result.ReplenishmentTaskID = &existingTask.ID
+			result.Message = "Existing replenishment task is already open for this short pick."
+			return result, nil
+		}
+		if uc.TaskRepo != nil && len(balances) > 0 {
+			qty := shortQty
+			if qty > balances[0].QtyAvailable {
+				qty = balances[0].QtyAvailable
+			}
+			if qty > 0 {
+				docType := int16(3)
+				payload, _ := json.Marshal(map[string]any{
+					"product_id":           detail.ProductID.String(),
+					"qty":                  qty,
+					"batch_no":             balances[0].BatchNo,
+					"serial_no":            balances[0].SerialNo,
+					"replenishment":        true,
+					"auto_from_short_pick": true,
+					"short_pick_detail_id": detail.ID.String(),
+					"picking_id":           picking.ID.String(),
+					"outbound_header_id":   picking.OutboundHeaderID.String(),
+					"reason":               reason,
+				})
+				sourceBinID := balances[0].BinLocationID
+				targetBinID := detail.SourceBinID
+				task := &task_domain.Task{
+					ID:                 uuid.New(),
+					TenantID:           picking.TenantID,
+					WarehouseID:        picking.WarehouseID,
+					TaskType:           task_domain.TaskTypeReplenishment,
+					TaskStatus:         task_domain.TaskStatusPending,
+					PriorityLevel:      2,
+					SourceDocumentType: &docType,
+					SourceDocumentID:   &picking.OutboundHeaderID,
+					SourceBinID:        &sourceBinID,
+					TargetBinID:        &targetBinID,
+					ExtensionData:      payload,
+				}
+				if err := uc.TaskRepo.Save(ctx, task); err != nil {
+					return nil, fmt.Errorf("save short-pick replenishment task: %w", err)
+				}
+				result.Action = "replenishment_created"
+				result.ReplenishmentTaskID = &task.ID
+				result.Message = "Replenishment task created from alternative stock."
+				_ = uc.emitOutboxEvent(ctx, picking.TenantID, task.ID, "Task", "ReplenishmentTaskCreated", map[string]any{
+					"task_id":              task.ID.String(),
+					"product_id":           detail.ProductID.String(),
+					"source_bin_id":        sourceBinID.String(),
+					"target_bin_id":        targetBinID.String(),
+					"qty":                  qty,
+					"short_pick_detail_id": detail.ID.String(),
+				})
+				return result, nil
+			}
+		}
+		return result, nil
+	}
+
+	if uc.ExceptionRepo != nil {
+		existing, err := uc.ExceptionRepo.FindOpenBySource(ctx, picking.TenantID, domain.OutboundExceptionSourcePicking, detail.ID)
+		if err == nil && existing != nil {
+			result.Action = "exception_existing"
+			result.ExceptionID = &existing.ID
+			result.ExceptionNo = existing.ExceptionNo
+			result.Message = "Existing pick exception is already open for this short pick."
+			return result, nil
+		}
+		now := time.Now().UTC()
+		exceptionNo := fmt.Sprintf("EX-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
+		remarks := reason
+		expectedQty := detail.PickedQty
+		exception := &domain.OutboundException{
+			ID:               uuid.New(),
+			TenantID:         picking.TenantID,
+			WarehouseID:      picking.WarehouseID,
+			ExceptionNo:      exceptionNo,
+			ExceptionType:    domain.OutboundExceptionShortage,
+			SourceType:       domain.OutboundExceptionSourcePicking,
+			SourceID:         detail.ID,
+			OutboundHeaderID: &picking.OutboundHeaderID,
+			ProductID:        &detail.ProductID,
+			BinID:            &detail.SourceBinID,
+			ExpectedQty:      &expectedQty,
+			ActualQty:        detail.ConfirmedQty,
+			ExceptionStatus:  domain.OutboundExceptionOpen,
+			Remarks:          &remarks,
+			CreatedBy:        &userID,
+			CreatedAt:        now,
+		}
+		if err := uc.ExceptionRepo.Save(ctx, exception); err != nil {
+			return nil, fmt.Errorf("save pick exception: %w", err)
+		}
+		result.ExceptionID = &exception.ID
+		result.ExceptionNo = exception.ExceptionNo
+		_ = uc.emitOutboxEvent(ctx, picking.TenantID, exception.ID, "OutboundException", "PickExceptionCreated", map[string]any{
+			"exception_id":       exception.ID.String(),
+			"exception_no":       exception.ExceptionNo,
+			"picking_id":         picking.ID.String(),
+			"picking_detail_id":  detail.ID.String(),
+			"outbound_header_id": picking.OutboundHeaderID.String(),
+			"product_id":         detail.ProductID.String(),
+			"short_qty":          shortQty,
+		})
+	}
+
+	return result, nil
 }
 
 func pickableOutboundQty(detail domain.OutboundDetail) float64 {
@@ -818,6 +1098,11 @@ func (uc *ConfirmPickLineUseCase) Execute(ctx context.Context, input ConfirmPick
 				return fmt.Errorf("update wave completion status: %w", err)
 			}
 		}
+		if shortQty > 0 {
+			if _, err := uc.runShortPickWorkflow(txCtx, picking, detail, shortQty, "AUTO_SHORT_PICK_FROM_CONFIRM", input.UserID); err != nil {
+				return err
+			}
+		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PickingDetail", "PickLineConfirmed", map[string]any{
 			"picking_id":    picking.ID.String(),
@@ -873,10 +1158,11 @@ type ShortPickInput struct {
 }
 
 type ShortPickOutput struct {
-	PickingID uuid.UUID `json:"picking_id"`
-	DetailID  uuid.UUID `json:"detail_id"`
-	ShortQty  float64   `json:"short_qty"`
-	Status    string    `json:"status"`
+	PickingID uuid.UUID                `json:"picking_id"`
+	DetailID  uuid.UUID                `json:"detail_id"`
+	ShortQty  float64                  `json:"short_qty"`
+	Status    string                   `json:"status"`
+	Workflow  *ShortPickWorkflowResult `json:"workflow,omitempty"`
 }
 
 type ShortPickUseCase struct {
@@ -914,6 +1200,20 @@ func (uc *ShortPickUseCase) Execute(ctx context.Context, input ShortPickInput) (
 		}
 		if detail == nil {
 			return apperr.ErrNotFound("picking detail not found")
+		}
+		if detail.LineStatus == domain.PickingLineShortPick {
+			workflow, err := uc.runShortPickWorkflow(txCtx, picking, detail, detail.ShortQty, input.DenialReason, input.UserID)
+			if err != nil {
+				return err
+			}
+			output = ShortPickOutput{
+				PickingID: picking.ID,
+				DetailID:  detail.ID,
+				ShortQty:  detail.ShortQty,
+				Status:    "short_pick",
+				Workflow:  workflow,
+			}
+			return nil
 		}
 		if isResolvedPickLine(detail.LineStatus) {
 			return apperr.ErrConflict("pick line already resolved")
@@ -957,6 +1257,11 @@ func (uc *ShortPickUseCase) Execute(ctx context.Context, input ShortPickInput) (
 			}
 		}
 
+		workflow, err := uc.runShortPickWorkflow(txCtx, picking, detail, input.ShortQty, input.DenialReason, input.UserID)
+		if err != nil {
+			return err
+		}
+
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, detail.ID, "PickingDetail", "ShortPickRecorded", map[string]any{
 			"picking_id":    picking.ID.String(),
 			"detail_id":     detail.ID.String(),
@@ -983,12 +1288,133 @@ func (uc *ShortPickUseCase) Execute(ctx context.Context, input ShortPickInput) (
 			DetailID:  detail.ID,
 			ShortQty:  input.ShortQty,
 			Status:    "short_pick",
+			Workflow:  workflow,
 		}
 
 		return nil
 	})
 
 	return &output, err
+}
+
+// ---- Short Pick Alternatives / Manual Replenishment ----------------------
+
+type GetShortPickAlternativesInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	PickingID   uuid.UUID
+	DetailID    *uuid.UUID
+}
+
+type GetShortPickAlternativesOutput struct {
+	PickingID    uuid.UUID              `json:"picking_id"`
+	DetailID     uuid.UUID              `json:"detail_id"`
+	ProductID    uuid.UUID              `json:"product_id"`
+	SourceBinID  uuid.UUID              `json:"source_bin_id"`
+	ShortQty     float64                `json:"short_qty"`
+	Alternatives []ShortPickAlternative `json:"alternatives"`
+	Message      string                 `json:"message"`
+}
+
+type GetShortPickAlternativesUseCase struct {
+	BasePickingUseCase
+}
+
+func NewGetShortPickAlternativesUseCase(base BasePickingUseCase) *GetShortPickAlternativesUseCase {
+	return &GetShortPickAlternativesUseCase{BasePickingUseCase: base}
+}
+
+func (uc *GetShortPickAlternativesUseCase) Execute(ctx context.Context, input GetShortPickAlternativesInput) (*GetShortPickAlternativesOutput, error) {
+	picking, err := uc.PickingRepo.FindByID(ctx, input.PickingID)
+	if err != nil {
+		return nil, apperr.ErrNotFound("picking not found")
+	}
+	if picking.TenantID != input.TenantID {
+		return nil, apperr.ErrForbidden("tenant mismatch")
+	}
+	if picking.WarehouseID != input.WarehouseID {
+		return nil, apperr.ErrForbidden("warehouse mismatch")
+	}
+	var detail *domain.PickingDetail
+	if input.DetailID != nil {
+		detail, err = uc.findPickingDetail(picking, *input.DetailID)
+	} else {
+		detail, err = uc.firstShortPickCandidate(picking)
+	}
+	if err != nil {
+		return nil, err
+	}
+	strategy := inventoryStrategyForPickDetail(detail)
+	header, err := uc.OutboundRepo.FindHeaderByDetailID(ctx, input.TenantID, detail.OutboundDetailID)
+	if err == nil {
+		for _, outboundDetail := range header.Details {
+			if outboundDetail.ID == detail.OutboundDetailID && outboundDetail.AllocationStrategy != nil {
+				strategy = inv_domain.InventoryStrategy(*outboundDetail.AllocationStrategy)
+				break
+			}
+		}
+	}
+	alternatives, _, err := uc.shortPickAlternatives(ctx, picking, detail, strategy)
+	if err != nil {
+		return nil, err
+	}
+	message := "No alternative stock is available in this warehouse."
+	if len(alternatives) > 0 {
+		message = "Alternative stock is available for reallocation or replenishment."
+	}
+	return &GetShortPickAlternativesOutput{
+		PickingID:    picking.ID,
+		DetailID:     detail.ID,
+		ProductID:    detail.ProductID,
+		SourceBinID:  detail.SourceBinID,
+		ShortQty:     detail.ShortQty,
+		Alternatives: alternatives,
+		Message:      message,
+	}, nil
+}
+
+type GenerateShortPickReplenishmentInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	PickingID   uuid.UUID
+	DetailID    *uuid.UUID
+	UserID      uuid.UUID
+}
+
+type GenerateShortPickReplenishmentUseCase struct {
+	BasePickingUseCase
+}
+
+func NewGenerateShortPickReplenishmentUseCase(base BasePickingUseCase) *GenerateShortPickReplenishmentUseCase {
+	return &GenerateShortPickReplenishmentUseCase{BasePickingUseCase: base}
+}
+
+func (uc *GenerateShortPickReplenishmentUseCase) Execute(ctx context.Context, input GenerateShortPickReplenishmentInput) (*ShortPickWorkflowResult, error) {
+	var output *ShortPickWorkflowResult
+	err := uc.Uow.Do(ctx, func(txCtx context.Context) error {
+		picking, err := uc.PickingRepo.FindByID(txCtx, input.PickingID)
+		if err != nil {
+			return apperr.ErrNotFound("picking not found")
+		}
+		if picking.TenantID != input.TenantID {
+			return apperr.ErrForbidden("tenant mismatch")
+		}
+		if picking.WarehouseID != input.WarehouseID {
+			return apperr.ErrForbidden("warehouse mismatch")
+		}
+		var detail *domain.PickingDetail
+		if input.DetailID != nil {
+			detail, err = uc.findPickingDetail(picking, *input.DetailID)
+		} else {
+			detail, err = uc.firstShortPickCandidate(picking)
+		}
+		if err != nil {
+			return err
+		}
+		output, err = uc.runShortPickWorkflow(txCtx, picking, detail, detail.ShortQty, "MANUAL_REPLENISHMENT_GENERATE", input.UserID)
+		return err
+	})
+	return output, err
 }
 
 // ---- Complete Picking ----------------------------------------------------

@@ -16,14 +16,18 @@ VALUES
     ('outbound.create', 'Buat Outbound', 'outbound'),
     ('outbound.allocate', 'Alokasi Outbound', 'outbound'),
     ('outbound.wave.generate', 'Buat Wave', 'outbound'),
+    ('outbound.wave.optimize', 'Optimasi Wave', 'outbound'),
     ('outbound.wave.plan', 'Plan Wave', 'outbound'),
     ('outbound.wave.release', 'Release Wave', 'outbound'),
     ('outbound.wave.cancel', 'Cancel Wave', 'outbound'),
     ('outbound.wave.supervisor_cancel', 'Supervisor Cancel Wave', 'outbound'),
+    ('outbound.short_pick', 'Record Short Pick', 'outbound'),
+    ('outbound.replenishment.generate', 'Generate Replenishment', 'outbound'),
     ('outbound.pick', 'Proses Picking', 'outbound'),
     ('outbound.pack', 'Proses Packing', 'outbound'),
     ('outbound.dispatch', 'Proses Dispatch', 'outbound'),
     ('outbound.vas', 'Proses VAS', 'outbound'),
+    ('outbound.vas.waive', 'Waive VAS', 'outbound'),
     ('outbound.approve', 'Setujui Outbound', 'outbound')
 ON CONFLICT (permission_code) DO UPDATE
 SET permission_name = EXCLUDED.permission_name,

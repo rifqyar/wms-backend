@@ -13,7 +13,9 @@ import (
 type VASRepository interface {
 	SaveOrder(ctx context.Context, order *domain.VASOrder) error
 	FindOrder(ctx context.Context, id uuid.UUID) (*domain.VASOrder, error)
+	FindOrdersByOutboundID(ctx context.Context, tenantID, warehouseID, outboundID uuid.UUID) ([]*domain.VASOrder, error)
 	ListOrders(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.VASStatus) ([]*domain.VASOrder, int64, error)
+	UpdateOrder(ctx context.Context, order *domain.VASOrder) error
 	FindTask(ctx context.Context, id uuid.UUID) (*domain.VASTask, error)
 	FindTaskByTaskID(ctx context.Context, orchestrationTaskID uuid.UUID) (*domain.VASTask, error)
 	UpdateTask(ctx context.Context, task *domain.VASTask) error
@@ -49,6 +51,17 @@ func (r *vasRepository) FindOrder(ctx context.Context, id uuid.UUID) (*domain.VA
 	return &order, nil
 }
 
+func (r *vasRepository) FindOrdersByOutboundID(ctx context.Context, tenantID, warehouseID, outboundID uuid.UUID) ([]*domain.VASOrder, error) {
+	var rows []*domain.VASOrder
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Tasks").
+		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID).
+		Where("outbound_header_id = ? OR (reference_type = ? AND reference_id = ?)", outboundID, "OUTBOUND", outboundID).
+		Order("created_at DESC").
+		Find(&rows).Error
+	return rows, err
+}
+
 func (r *vasRepository) ListOrders(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.VASStatus) ([]*domain.VASOrder, int64, error) {
 	var (
 		rows  []*domain.VASOrder
@@ -66,6 +79,10 @@ func (r *vasRepository) ListOrders(ctx context.Context, tenantID, warehouseID uu
 		Offset(offset).
 		Find(&rows).Error
 	return rows, total, err
+}
+
+func (r *vasRepository) UpdateOrder(ctx context.Context, order *domain.VASOrder) error {
+	return r.db(ctx).WithContext(ctx).Save(order).Error
 }
 
 func (r *vasRepository) FindTask(ctx context.Context, id uuid.UUID) (*domain.VASTask, error) {
