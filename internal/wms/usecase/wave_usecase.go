@@ -217,11 +217,12 @@ func (uc *GenerateWaveUseCase) Execute(ctx context.Context, input GenerateWaveIn
 // ---- List Waves ----
 
 type ListWavesInput struct {
-	TenantID    uuid.UUID
-	WarehouseID uuid.UUID
-	Limit       int
-	Offset      int
-	Status      *domain.WaveStatus
+	TenantID        uuid.UUID
+	WarehouseID     uuid.UUID
+	Limit           int
+	Offset          int
+	Status          *domain.WaveStatus
+	ValidForPicking bool
 }
 
 type ListWavesOutput struct {
@@ -238,9 +239,23 @@ func NewListWavesUseCase(base BaseWaveUseCase) *ListWavesUseCase {
 }
 
 func (uc *ListWavesUseCase) Execute(ctx context.Context, input ListWavesInput) (*ListWavesOutput, error) {
+	if input.ValidForPicking {
+		status := domain.WaveStatusReleased
+		input.Status = &status
+	}
 	rows, total, err := uc.WaveRepo.List(ctx, input.TenantID, input.WarehouseID, input.Limit, input.Offset, input.Status)
 	if err != nil {
 		return nil, err
+	}
+	if input.ValidForPicking {
+		filtered := make([]*domain.Wave, 0, len(rows))
+		for _, wave := range rows {
+			if len(wave.Orders) > 0 && wave.TotalLines > 0 {
+				filtered = append(filtered, wave)
+			}
+		}
+		rows = filtered
+		total = int64(len(filtered))
 	}
 	return &ListWavesOutput{Waves: rows, Total: total}, nil
 }

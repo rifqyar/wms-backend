@@ -679,11 +679,12 @@ func (h *Handler) ListWaves(c *gin.Context) {
 	}
 
 	out, err := h.listWavesUC.Execute(ctx, usecase.ListWavesInput{
-		TenantID:    tenantID,
-		WarehouseID: warehouseID,
-		Limit:       page.Limit,
-		Offset:      page.Offset(),
-		Status:      statusPtr,
+		TenantID:        tenantID,
+		WarehouseID:     warehouseID,
+		Limit:           page.Limit,
+		Offset:          page.Offset(),
+		Status:          statusPtr,
+		ValidForPicking: c.Query("valid_for_picking") == "true",
 	})
 	if err != nil {
 		response.Error(c, err)

@@ -775,6 +775,8 @@ func NewAllocateSalesOrderUseCase(
 }
 
 func (uc *AllocateSalesOrderUseCase) Execute(ctx context.Context, input AllocateSalesOrderInput) (*AllocateSalesOrderOutput, error) {
+	return nil, apperr.ErrBadRequest("sales order allocation is handled by Outbound Fulfillment allocation")
+
 	strategy := domain.AllocationStrategyFIFO
 	if input.Strategy != nil {
 		strategy = *input.Strategy

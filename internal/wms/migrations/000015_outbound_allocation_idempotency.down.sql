@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS wms.idx_wms_outbound_headers_active_sales_order;

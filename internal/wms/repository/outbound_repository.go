@@ -74,6 +74,8 @@ func (r *outboundRepository) FindHeaderBySalesOrderID(ctx context.Context, tenan
 	err := r.db(ctx).WithContext(ctx).
 		Preload("Details").
 		Where("tenant_id = ? AND sales_order_id = ?", tenantID, salesOrderID).
+		Where("outbound_status <> ?", domain.OutboundStatusCancelled).
+		Order("created_at DESC").
 		First(&header).Error
 	if err != nil {
 		return nil, err
