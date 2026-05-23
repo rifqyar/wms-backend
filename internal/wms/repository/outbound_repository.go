@@ -146,7 +146,7 @@ func (r *outboundRepository) MarkSalesOrderShippedInvoicePending(ctx context.Con
 	return r.db(ctx).WithContext(ctx).
 		Table("oms.oms_sales_orders").
 		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
-		Updates(map[string]any{
+		UpdateColumns(map[string]any{
 			"order_status":   shippedSalesOrderStatus,
 			"invoice_status": invoiceStatusPending,
 			"payment_status": paymentStatusPending,
@@ -165,7 +165,7 @@ func (r *outboundRepository) MarkSalesOrderDelivered(ctx context.Context, tenant
 	return r.db(ctx).WithContext(ctx).
 		Table("oms.oms_sales_orders").
 		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
-		Updates(map[string]any{
+		UpdateColumns(map[string]any{
 			"order_status": statusToSet,
 		}).Error
 }
@@ -174,7 +174,7 @@ func (r *outboundRepository) MarkSalesOrderInvoicePaid(ctx context.Context, tena
 	return r.db(ctx).WithContext(ctx).
 		Table("oms.oms_sales_orders").
 		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
-		Updates(map[string]any{
+		UpdateColumns(map[string]any{
 			"invoice_status": invoiceStatusPaid,
 			"payment_status": paymentStatusPaid,
 		}).Error

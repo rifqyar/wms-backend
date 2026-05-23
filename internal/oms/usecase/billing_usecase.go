@@ -173,7 +173,7 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 				qty = source.ShippedQty
 				id := source.ShipmentDetailID
 				shipmentDetailID = &id
-			} else if qty <= 0 && order.OrderStatus == domain.OrderStatusCompleted {
+			} else if qty <= 0 && (order.OrderStatus == domain.OrderStatusCompleted || order.OrderStatus == domain.OrderStatusShipped || order.OrderStatus == domain.OrderStatusDelivered) {
 				qty = detail.OrderedQty
 			}
 			if qty <= 0 {

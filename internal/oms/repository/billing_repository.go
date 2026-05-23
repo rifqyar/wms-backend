@@ -225,7 +225,7 @@ func (r *billingRepository) UpdateSalesOrderBillingStatus(ctx context.Context, t
 	return r.db(ctx).WithContext(ctx).
 		Table("oms.oms_sales_orders").
 		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
-		Updates(updates).Error
+		UpdateColumns(updates).Error
 }
 
 func (r *billingRepository) FindPurchaseOrderForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.PurchaseOrder, error) {
