@@ -214,12 +214,56 @@ func (r *billingRepository) UpdateSalesOrderBillingStatus(ctx context.Context, t
 		"payment_status": paymentStatus,
 		"updated_at":     now,
 	}
-	// Enterprise rule: If already delivered (13) and now paid (2), mark as completed (9)
 	if paymentStatus == domain.PaymentStatusPaid {
-		var currentStatus int
-		r.db(ctx).Table("oms.oms_sales_orders").Select("order_status").Where("id = ?", salesOrderID).Scan(&currentStatus)
-		if currentStatus == 13 || currentStatus == 7 { // Delivered or Shipped
-			updates["order_status"] = 9 // Completed
+		var coverage struct {
+			Required  float64
+			Delivered float64
+			Backorder float64
+			Invoiced  float64
+			Paid      float64
+		}
+		if err := r.db(ctx).WithContext(ctx).Raw(`
+			SELECT COALESCE(lines.required, 0) AS required,
+			       COALESCE(lines.delivered, 0) AS delivered,
+			       COALESCE(lines.backorder, 0) AS backorder,
+			       COALESCE(invoices.invoiced, 0) AS invoiced,
+			       COALESCE(invoices.paid, 0) AS paid
+			FROM (
+				SELECT SUM(ordered_qty - cancelled_qty) AS required,
+				       SUM(delivered_qty) AS delivered,
+				       SUM(backorder_qty) AS backorder
+				FROM oms.oms_sales_order_details
+				WHERE tenant_id = ? AND sales_order_id = ? AND line_status <> ?
+			) lines
+			CROSS JOIN (
+				SELECT SUM(CASE WHEN ai.invoice_status <> 'CANCELLED' THEN ail.invoiced_qty ELSE 0 END) AS invoiced,
+				       SUM(CASE WHEN ai.invoice_status = 'PAID' THEN ail.invoiced_qty ELSE 0 END) AS paid
+				FROM oms.ar_invoice_lines ail
+				JOIN oms.ar_invoices ai ON ai.id = ail.ar_invoice_id AND ai.tenant_id = ail.tenant_id
+				WHERE ai.tenant_id = ? AND ai.sales_order_id = ?
+			) invoices
+		`, tenantID, salesOrderID, domain.LineStatusCancelled, tenantID, salesOrderID).Scan(&coverage).Error; err != nil {
+			return err
+		}
+		if coverage.Required > 0 && coverage.Paid >= coverage.Required &&
+			coverage.Invoiced >= coverage.Required {
+			updates["invoice_status"] = domain.InvoiceStatusPaid
+			updates["payment_status"] = domain.PaymentStatusPaid
+			if coverage.Delivered >= coverage.Required && coverage.Backorder <= 0 {
+				updates["order_status"] = domain.OrderStatusCompleted
+			}
+		} else if coverage.Paid > 0 {
+			updates["invoice_status"] = domain.InvoiceStatusIssued
+			updates["payment_status"] = domain.PaymentStatusPartiallyPaid
+		}
+	} else {
+		var current domain.PaymentStatus
+		if err := r.db(ctx).Table("oms.oms_sales_orders").Select("payment_status").
+			Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).Scan(&current).Error; err != nil {
+			return err
+		}
+		if current == domain.PaymentStatusPartiallyPaid {
+			updates["payment_status"] = current
 		}
 	}
 	return r.db(ctx).WithContext(ctx).
@@ -389,4 +433,3 @@ func (r *billingRepository) FindApplicableDiscountRules(ctx context.Context, ten
 		Find(&rows).Error
 	return rows, err
 }
-

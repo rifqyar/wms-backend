@@ -20,6 +20,8 @@ const (
 	OrderStatusOnHold             OrderStatus = 11
 	OrderStatusReturned           OrderStatus = 12
 	OrderStatusDelivered          OrderStatus = 13
+	OrderStatusPartiallyDelivered OrderStatus = 14
+	OrderStatusBackordered        OrderStatus = 15
 
 	// Backward-compatible aliases used by existing code paths.
 	OrderStatusConfirmed = OrderStatusApproved
@@ -71,6 +73,9 @@ const (
 	LineStatusClosed             LineStatus = 7
 	LineStatusCancelled          LineStatus = 8
 	LineStatusOnHold             LineStatus = 9
+	LineStatusPartiallyShipped   LineStatus = 10
+	LineStatusPartiallyDelivered LineStatus = 11
+	LineStatusDelivered          LineStatus = 12
 
 	// Backward-compatible aliases used by existing code paths.
 	LineStatusPending   = LineStatusOpen
@@ -148,10 +153,11 @@ const (
 type PaymentStatus int16
 
 const (
-	PaymentStatusNone     PaymentStatus = 0
-	PaymentStatusPending  PaymentStatus = 1
-	PaymentStatusPaid     PaymentStatus = 2
-	PaymentStatusRefunded PaymentStatus = 3
+	PaymentStatusNone          PaymentStatus = 0
+	PaymentStatusPending       PaymentStatus = 1
+	PaymentStatusPaid          PaymentStatus = 2
+	PaymentStatusRefunded      PaymentStatus = 3
+	PaymentStatusPartiallyPaid PaymentStatus = 4
 )
 
 // ---- Return Status -----------------------------------------------------

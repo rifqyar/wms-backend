@@ -122,7 +122,9 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 		if order.OrderStatus != domain.OrderStatusShipped &&
 			order.OrderStatus != domain.OrderStatusCompleted &&
 			order.OrderStatus != domain.OrderStatusDelivered &&
-			order.OrderStatus != domain.OrderStatusPartiallyShipped {
+			order.OrderStatus != domain.OrderStatusPartiallyShipped &&
+			order.OrderStatus != domain.OrderStatusPartiallyDelivered &&
+			order.OrderStatus != domain.OrderStatusBackordered {
 			return apperr.ErrBadRequest("sales order must be shipped or delivered before invoicing")
 		}
 
@@ -173,8 +175,6 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 				qty = source.ShippedQty
 				id := source.ShipmentDetailID
 				shipmentDetailID = &id
-			} else if qty <= 0 && (order.OrderStatus == domain.OrderStatusCompleted || order.OrderStatus == domain.OrderStatusShipped || order.OrderStatus == domain.OrderStatusDelivered) {
-				qty = detail.OrderedQty
 			}
 			if qty <= 0 {
 				continue
@@ -919,6 +919,7 @@ func firstNonBlank(values ...string) string {
 	}
 	return ""
 }
+
 type EditARInvoiceInput struct {
 	TenantID       uuid.UUID
 	Ref            string

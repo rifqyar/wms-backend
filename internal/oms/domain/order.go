@@ -84,6 +84,8 @@ type SalesOrderDetail struct {
 	OrderedQty      float64    `gorm:"type:numeric(18,4);not null"`
 	AllocatedQty    float64    `gorm:"type:numeric(18,4);default:0"`
 	ShippedQty      float64    `gorm:"type:numeric(18,4);default:0"`
+	DeliveredQty    float64    `gorm:"type:numeric(18,4);default:0"`
+	CancelledQty    float64    `gorm:"type:numeric(18,4);default:0"`
 	BackorderQty    float64    `gorm:"type:numeric(18,4);default:0"`
 	LineStatus      LineStatus `gorm:"type:smallint;default:0"`
 	ProductSnapshot []byte     `gorm:"type:jsonb"`
@@ -103,5 +105,13 @@ func (d *SalesOrderDetail) LineTotal() float64 {
 
 // IsFullyShipped returns true when shipped_qty >= ordered_qty.
 func (d *SalesOrderDetail) IsFullyShipped() bool {
-	return d.ShippedQty >= d.OrderedQty
+	return d.ShippedQty >= d.OrderedQty-d.CancelledQty
+}
+
+func (d *SalesOrderDetail) RemainingQty() float64 {
+	remaining := d.OrderedQty - d.DeliveredQty - d.CancelledQty
+	if remaining < 0 {
+		return 0
+	}
+	return remaining
 }

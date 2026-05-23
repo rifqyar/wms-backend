@@ -577,8 +577,10 @@ func (uc *ConfirmDeliveryUseCase) Execute(ctx context.Context, input ConfirmDeli
 		header, err := uc.OutboundRepo.FindHeaderByID(txCtx, shipment.OutboundHeaderID)
 		if err == nil && header.TenantID == input.TenantID && header.WarehouseID == input.WarehouseID {
 			if header.SalesOrderID != nil {
-				_ = uc.OutboundRepo.MarkSalesOrderDelivered(txCtx, input.TenantID, *header.SalesOrderID)
-				_ = uc.emitOutboxEvent(txCtx, input.TenantID, *header.SalesOrderID, "SalesOrder", "SalesOrderCompleted", map[string]any{"sales_order_id": header.SalesOrderID.String(), "trigger": "delivery_confirmed"})
+				if err := uc.OutboundRepo.MarkSalesOrderDelivered(txCtx, input.TenantID, *header.SalesOrderID); err != nil {
+					return fmt.Errorf("refresh sales order delivery fulfillment: %w", err)
+				}
+				_ = uc.emitOutboxEvent(txCtx, input.TenantID, *header.SalesOrderID, "SalesOrder", "SalesOrderDeliveryUpdated", map[string]any{"sales_order_id": header.SalesOrderID.String(), "shipment_id": shipment.ID.String()})
 			}
 		}
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, shipment.ID, "Shipment", "ShipmentDelivered", map[string]any{

@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
+	omsDomain "github.com/rifqyar/wms-backend/internal/oms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 )
 
@@ -29,10 +30,7 @@ type outboundRepository struct {
 }
 
 const cancelledSalesOrderStatus = 10
-const shippedSalesOrderStatus = 7
-const deliveredSalesOrderStatus = 13
 const invoiceStatusPending = 1
-const invoiceStatusIssued = 2
 const invoiceStatusPaid = 3
 const paymentStatusPending = 1
 const paymentStatusPaid = 2
@@ -143,31 +141,29 @@ func (r *outboundRepository) UpdateDetail(ctx context.Context, detail *domain.Ou
 }
 
 func (r *outboundRepository) MarkSalesOrderShippedInvoicePending(ctx context.Context, tenantID, salesOrderID uuid.UUID) error {
-	return r.db(ctx).WithContext(ctx).
-		Table("oms.oms_sales_orders").
+	if err := r.refreshSalesOrderFulfillmentQuantities(ctx, tenantID, salesOrderID); err != nil {
+		return err
+	}
+	status, err := r.fulfillmentStatus(ctx, tenantID, salesOrderID)
+	if err != nil {
+		return err
+	}
+	return r.db(ctx).WithContext(ctx).Table("oms.oms_sales_orders").
 		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
-		UpdateColumns(map[string]any{
-			"order_status":   shippedSalesOrderStatus,
-			"invoice_status": invoiceStatusPending,
-			"payment_status": paymentStatusPending,
-		}).Error
+		UpdateColumns(map[string]any{"order_status": status, "invoice_status": invoiceStatusPending, "payment_status": paymentStatusPending}).Error
 }
 
 func (r *outboundRepository) MarkSalesOrderDelivered(ctx context.Context, tenantID, salesOrderID uuid.UUID) error {
-	var paymentStatus int
-	r.db(ctx).Table("oms.oms_sales_orders").Select("payment_status").Where("id = ?", salesOrderID).Scan(&paymentStatus)
-	
-	statusToSet := deliveredSalesOrderStatus
-	if paymentStatus == 2 { // Paid
-		statusToSet = 9 // Completed
+	if err := r.refreshSalesOrderFulfillmentQuantities(ctx, tenantID, salesOrderID); err != nil {
+		return err
 	}
-	
-	return r.db(ctx).WithContext(ctx).
-		Table("oms.oms_sales_orders").
+	status, err := r.fulfillmentStatus(ctx, tenantID, salesOrderID)
+	if err != nil {
+		return err
+	}
+	return r.db(ctx).WithContext(ctx).Table("oms.oms_sales_orders").
 		Where("tenant_id = ? AND id = ?", tenantID, salesOrderID).
-		UpdateColumns(map[string]any{
-			"order_status": statusToSet,
-		}).Error
+		UpdateColumn("order_status", status).Error
 }
 
 func (r *outboundRepository) MarkSalesOrderInvoicePaid(ctx context.Context, tenantID, salesOrderID uuid.UUID) error {
@@ -180,3 +176,87 @@ func (r *outboundRepository) MarkSalesOrderInvoicePaid(ctx context.Context, tena
 		}).Error
 }
 
+// Shipment execution owns the physical fulfillment facts; aggregate those facts onto OMS lines.
+func (r *outboundRepository) refreshSalesOrderFulfillmentQuantities(ctx context.Context, tenantID, salesOrderID uuid.UUID) error {
+	db := r.db(ctx).WithContext(ctx)
+	if err := db.Exec(`
+		UPDATE oms.oms_sales_order_details sod
+		SET shipped_qty = COALESCE(q.shipped_qty, 0),
+		    delivered_qty = COALESCE(q.delivered_qty, 0)
+		FROM (
+			SELECT od.sales_order_detail_id,
+			       SUM(CASE WHEN sh.shipment_status IN (4,5,6,7) THEN sd.shipped_qty ELSE 0 END) AS shipped_qty,
+			       SUM(CASE WHEN sh.shipment_status IN (6,7) THEN sd.shipped_qty ELSE 0 END) AS delivered_qty
+			FROM wms.wms_outbound_headers oh
+			JOIN wms.wms_outbound_details od ON od.outbound_header_id = oh.id AND od.tenant_id = oh.tenant_id
+			JOIN wms.wms_shipment_details sd ON sd.outbound_detail_id = od.id AND sd.tenant_id = od.tenant_id
+			JOIN wms.wms_shipments sh ON sh.id = sd.shipment_id AND sh.tenant_id = sd.tenant_id
+			WHERE oh.tenant_id = ? AND oh.sales_order_id = ? AND od.sales_order_detail_id IS NOT NULL
+			GROUP BY od.sales_order_detail_id
+		) q
+		WHERE sod.tenant_id = ? AND sod.sales_order_id = ? AND sod.id = q.sales_order_detail_id
+	`, tenantID, salesOrderID, tenantID, salesOrderID).Error; err != nil {
+		return err
+	}
+	return db.Exec(`
+		UPDATE oms.oms_sales_order_details
+		SET line_status = CASE
+			WHEN line_status = ? THEN ?
+			WHEN backorder_qty > 0 THEN ?
+			WHEN delivered_qty >= ordered_qty - cancelled_qty THEN ?
+			WHEN delivered_qty > 0 THEN ?
+			WHEN shipped_qty >= ordered_qty - cancelled_qty THEN ?
+			WHEN shipped_qty > 0 THEN ?
+			WHEN allocated_qty >= ordered_qty - cancelled_qty THEN ?
+			WHEN allocated_qty > 0 THEN ?
+			ELSE ?
+		END
+		WHERE tenant_id = ? AND sales_order_id = ?
+	`, omsDomain.LineStatusCancelled, omsDomain.LineStatusCancelled,
+		omsDomain.LineStatusBackordered, omsDomain.LineStatusDelivered, omsDomain.LineStatusPartiallyDelivered,
+		omsDomain.LineStatusShipped, omsDomain.LineStatusPartiallyShipped, omsDomain.LineStatusAllocated,
+		omsDomain.LineStatusPartiallyAllocated, omsDomain.LineStatusOpen, tenantID, salesOrderID).Error
+}
+
+func (r *outboundRepository) fulfillmentStatus(ctx context.Context, tenantID, salesOrderID uuid.UUID) (omsDomain.OrderStatus, error) {
+	var totals struct {
+		Required  float64
+		Shipped   float64
+		Delivered float64
+		Backorder float64
+		Payment   omsDomain.PaymentStatus
+	}
+	err := r.db(ctx).WithContext(ctx).Raw(`
+		SELECT COALESCE(SUM(d.ordered_qty - d.cancelled_qty), 0) AS required,
+		       COALESCE(SUM(d.shipped_qty), 0) AS shipped,
+		       COALESCE(SUM(d.delivered_qty), 0) AS delivered,
+		       COALESCE(SUM(d.backorder_qty), 0) AS backorder,
+		       so.payment_status AS payment
+		FROM oms.oms_sales_orders so
+		JOIN oms.oms_sales_order_details d ON d.sales_order_id = so.id AND d.tenant_id = so.tenant_id
+		WHERE so.tenant_id = ? AND so.id = ? AND d.line_status <> ?
+		GROUP BY so.payment_status
+	`, tenantID, salesOrderID, omsDomain.LineStatusCancelled).Scan(&totals).Error
+	if err != nil {
+		return 0, err
+	}
+	if totals.Backorder > 0 {
+		return omsDomain.OrderStatusBackordered, nil
+	}
+	if totals.Required > 0 && totals.Delivered >= totals.Required {
+		if totals.Payment == omsDomain.PaymentStatusPaid {
+			return omsDomain.OrderStatusCompleted, nil
+		}
+		return omsDomain.OrderStatusDelivered, nil
+	}
+	if totals.Delivered > 0 {
+		return omsDomain.OrderStatusPartiallyDelivered, nil
+	}
+	if totals.Required > 0 && totals.Shipped >= totals.Required {
+		return omsDomain.OrderStatusShipped, nil
+	}
+	if totals.Shipped > 0 {
+		return omsDomain.OrderStatusPartiallyShipped, nil
+	}
+	return omsDomain.OrderStatusAllocated, nil
+}

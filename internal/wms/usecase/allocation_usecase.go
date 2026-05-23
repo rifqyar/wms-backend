@@ -497,7 +497,7 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 
 	if input.OutboundHeaderID == nil {
 		existing, err := uc.OutboundRepo.FindHeaderBySalesOrderID(ctx, input.TenantID, input.SalesOrderID)
-		if err == nil && existing != nil {
+		if err == nil && existing != nil && existing.OutboundStatus != domain.OutboundStatusShipped {
 			if existing.WarehouseID != input.WarehouseID {
 				return nil, apperr.ErrConflict("sales order already has an outbound request in another warehouse")
 			}
@@ -519,8 +519,12 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 		}
 	}
 
-	if order.OrderStatus != oms_domain.OrderStatusApproved {
-		return nil, apperr.ErrConflict("sales order must be approved before outbound allocation")
+	if order.OrderStatus != oms_domain.OrderStatusApproved &&
+		order.OrderStatus != oms_domain.OrderStatusPartiallyAllocated &&
+		order.OrderStatus != oms_domain.OrderStatusPartiallyShipped &&
+		order.OrderStatus != oms_domain.OrderStatusPartiallyDelivered &&
+		order.OrderStatus != oms_domain.OrderStatusBackordered {
+		return nil, apperr.ErrConflict("sales order is not eligible for outbound or backorder allocation")
 	}
 
 	if err := uc.preflightBlockedShortages(ctx, input); err != nil {
@@ -529,6 +533,14 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 
 	err = uc.Uow.Do(ctx, func(txCtx context.Context) error {
 		now := time.Now().UTC()
+		if order.OrderStatus == oms_domain.OrderStatusBackordered ||
+			order.OrderStatus == oms_domain.OrderStatusPartiallyDelivered ||
+			order.OrderStatus == oms_domain.OrderStatusPartiallyShipped {
+			_ = uc.emitOutboxEvent(txCtx, input.TenantID, input.SalesOrderID, "SalesOrder", "BackorderReallocationRequested", map[string]any{
+				"sales_order_id": input.SalesOrderID.String(),
+				"warehouse_id":   input.WarehouseID.String(),
+			})
+		}
 		outboundHeader := &domain.OutboundHeader{}
 		if input.OutboundHeaderID != nil {
 			header, err := uc.OutboundRepo.FindHeaderByID(txCtx, *input.OutboundHeaderID)
@@ -584,6 +596,14 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 
 		for i, line := range input.Lines {
 			orderDetail := findOrderDetailForAllocation(order, line)
+			if orderDetail != nil && order.OrderStatus != oms_domain.OrderStatusApproved {
+				if orderDetail.BackorderQty <= 0 {
+					return apperr.ErrConflict("sales order line has no open backorder quantity")
+				}
+				if line.OrderedQty > orderDetail.BackorderQty {
+					return apperr.ErrConflict("reallocation quantity exceeds open backorder quantity")
+				}
+			}
 			var categoryID uuid.UUID
 			if line.CategoryID != nil {
 				categoryID = *line.CategoryID
@@ -689,6 +709,11 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 				if output.ShortageBehavior == "" {
 					output.ShortageBehavior = shortageBehaviorName(strategyRes.ShortageBehavior)
 				}
+				_ = uc.emitOutboxEvent(txCtx, input.TenantID, input.SalesOrderID, "SalesOrder", "BackorderCreated", map[string]any{
+					"sales_order_id": input.SalesOrderID.String(),
+					"product_id":     line.ProductID.String(),
+					"backorder_qty":  backorderQty,
+				})
 			}
 
 			lineNo := i + 1
@@ -752,9 +777,23 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 				orderDetail.AllocatedQty += totalAllocated
 				orderDetail.BackorderQty = backorderQty
 				orderDetail.LineStatus = omsAllocationLineStatus(orderDetail.AllocatedQty, orderDetail.OrderedQty)
+				if orderDetail.BackorderQty > 0 {
+					orderDetail.LineStatus = oms_domain.LineStatusBackordered
+				} else if orderDetail.DeliveredQty > 0 && orderDetail.DeliveredQty < orderDetail.OrderedQty-orderDetail.CancelledQty {
+					orderDetail.LineStatus = oms_domain.LineStatusPartiallyDelivered
+				}
 				if err := uc.OrderRepo.UpdateSalesOrderDetailAllocation(txCtx, orderDetail); err != nil {
 					return fmt.Errorf("update sales order detail allocation: %w", err)
 				}
+			}
+			if totalAllocated > 0 && orderDetail != nil && orderDetail.BackorderQty == 0 && order.OrderStatus != oms_domain.OrderStatusApproved {
+				_ = uc.emitOutboxEvent(txCtx, input.TenantID, input.SalesOrderID, "SalesOrder", "BackorderAllocated", map[string]any{
+					"sales_order_id":        input.SalesOrderID.String(),
+					"sales_order_detail_id": orderDetail.ID.String(),
+					"product_id":            line.ProductID.String(),
+					"allocated_qty":         totalAllocated,
+					"outbound_header_id":    outboundHeader.ID.String(),
+				})
 			}
 
 			if strategyRes.ShortageBehavior == domain.AllocShortageSplitLine && backorderQty > 0 {
@@ -808,7 +847,17 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 		output.PartialAllocation = partialAllocation
 		newOrderStatus := oms_domain.OrderStatusAllocated
 		if partialAllocation {
-			newOrderStatus = oms_domain.OrderStatusPartiallyAllocated
+			newOrderStatus = oms_domain.OrderStatusBackordered
+		} else {
+			for _, detail := range order.Details {
+				if detail.DeliveredQty > 0 && detail.DeliveredQty < detail.OrderedQty-detail.CancelledQty {
+					newOrderStatus = oms_domain.OrderStatusPartiallyDelivered
+					break
+				}
+				if detail.ShippedQty > 0 && detail.ShippedQty < detail.OrderedQty-detail.CancelledQty {
+					newOrderStatus = oms_domain.OrderStatusPartiallyShipped
+				}
+			}
 		}
 		if err := uc.OrderRepo.UpdateSalesOrderStatus(txCtx, input.TenantID, input.SalesOrderID, newOrderStatus); err != nil {
 			return fmt.Errorf("update sales order allocation status: %w", err)

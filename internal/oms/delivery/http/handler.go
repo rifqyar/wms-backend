@@ -49,6 +49,9 @@ type SalesOrderDetailResponse struct {
 	OrderedQty     float64   `json:"ordered_qty"`
 	AllocatedQty   float64   `json:"allocated_qty"`
 	ShippedQty     float64   `json:"shipped_qty"`
+	DeliveredQty   float64   `json:"delivered_qty"`
+	CancelledQty   float64   `json:"cancelled_qty"`
+	RemainingQty   float64   `json:"remaining_qty"`
 	BackorderQty   float64   `json:"backorder_qty"`
 	LineStatus     int16     `json:"line_status"`
 	UnitPrice      float64   `json:"unit_price"`
@@ -227,6 +230,9 @@ func toSalesOrderResponse(order *domain.SalesOrder) SalesOrderResponse {
 			OrderedQty:     line.OrderedQty,
 			AllocatedQty:   line.AllocatedQty,
 			ShippedQty:     line.ShippedQty,
+			DeliveredQty:   line.DeliveredQty,
+			CancelledQty:   line.CancelledQty,
+			RemainingQty:   line.RemainingQty(),
 			BackorderQty:   line.BackorderQty,
 			LineStatus:     int16(line.LineStatus),
 			UnitPrice:      line.UnitPrice,

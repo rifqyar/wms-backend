@@ -1288,12 +1288,17 @@ func (uc *SalesOrderWorkflowUseCase) EvaluateSalesOrderCompletion(ctx context.Co
 		if order.OrderStatus == domain.OrderStatusCompleted || order.OrderStatus == domain.OrderStatusCancelled {
 			return nil
 		}
-		// Enterprise Rule: Sales Order is considered completed if it is delivered AND fully paid
-		// In a multi-tenant system, this would be driven by a TenantConfig (e.g. require_payment_before_completion)
-		isDelivered := order.OrderStatus == domain.OrderStatusDelivered
-		isPaid := order.PaymentStatus == domain.PaymentStatusPaid
-		
-		if isDelivered && isPaid {
+		fullyDelivered := len(order.Details) > 0
+		for _, line := range order.Details {
+			if line.LineStatus == domain.LineStatusCancelled {
+				continue
+			}
+			if line.BackorderQty > 0 || line.RemainingQty() > 0 {
+				fullyDelivered = false
+				break
+			}
+		}
+		if fullyDelivered && order.PaymentStatus == domain.PaymentStatusPaid {
 			if err := uc.orderRepo.UpdateSalesOrderStatus(txCtx, tenantID, order.ID, domain.OrderStatusCompleted); err != nil {
 				return err
 			}
@@ -1313,5 +1318,3 @@ func (uc *SalesOrderWorkflowUseCase) EvaluateSalesOrderCompletion(ctx context.Co
 		return nil
 	})
 }
-
-
