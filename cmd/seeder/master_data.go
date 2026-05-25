@@ -1459,6 +1459,9 @@ func seedOMSDemoData(data *seededData) error {
 	if err := seedDemoStock(db, indofood.ID, indoWH.ID, indoChicken.ID, "IND-A1-R1", "IND-CHKN-B2405", 250, ptrDate(time.Now().UTC().AddDate(0, 5, 0))); err != nil {
 		return err
 	}
+	if err := seedDemoLPN(db, frozen.ID, frozenWH.ID, chicken.ID, beef.ID); err != nil {
+		return err
+	}
 
 	allocOrder, err := seedDemoSalesOrder(db, demoSalesOrderSeed{
 		tenantID:      frozen.ID,
@@ -1950,6 +1953,86 @@ func seedDemoStock(db *gorm.DB, tenantID, warehouseID, productID uuid.UUID, binC
 		DoUpdates: clause.AssignmentColumns([]string{"qty_on_hand", "qty_available", "qty_allocated", "updated_at"}),
 	}).Create(&summary).Error
 }
+
+func seedDemoLPN(db *gorm.DB, tenantID, warehouseID, productID, mixedProductID uuid.UUID) error {
+	now := time.Now().UTC()
+	palletType, cartonType, innerPackType := wms_domain.HUTypePallet, wms_domain.HUTypeCarton, wms_domain.HUTypeInnerPack
+	pallet := wms_domain.HandlingUnit{
+		ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID,
+		HUNo: "LPN-PAL-DEMO-001", LPNCode: "LPN-PAL-DEMO-001", HUType: &palletType,
+		Status: wms_domain.HUStatusAvailable, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Where("tenant_id = ? AND lpn_code = ?", tenantID, pallet.LPNCode).
+		Assign(wms_domain.HandlingUnit{HUNo: pallet.HUNo, HUType: &palletType, Status: wms_domain.HUStatusAvailable, UpdatedAt: now}).
+		FirstOrCreate(&pallet).Error; err != nil {
+		return err
+	}
+
+	carton := wms_domain.HandlingUnit{
+		ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID,
+		HUNo: "LPN-CTN-DEMO-001", LPNCode: "LPN-CTN-DEMO-001", HUType: &cartonType,
+		Status: wms_domain.HUStatusAvailable, ParentHUID: &pallet.ID, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Where("tenant_id = ? AND lpn_code = ?", tenantID, carton.LPNCode).
+		Assign(wms_domain.HandlingUnit{HUNo: carton.HUNo, HUType: &cartonType, Status: wms_domain.HUStatusAvailable, ParentHUID: &pallet.ID, UpdatedAt: now}).
+		FirstOrCreate(&carton).Error; err != nil {
+		return err
+	}
+
+	innerPack := wms_domain.HandlingUnit{
+		ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID,
+		HUNo: "LPN-IPK-DEMO-001", LPNCode: "LPN-IPK-DEMO-001", HUType: &innerPackType,
+		Status: wms_domain.HUStatusAvailable, ParentHUID: &carton.ID, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Where("tenant_id = ? AND lpn_code = ?", tenantID, innerPack.LPNCode).
+		Assign(wms_domain.HandlingUnit{HUNo: innerPack.HUNo, HUType: &innerPackType, Status: wms_domain.HUStatusAvailable, ParentHUID: &carton.ID, UpdatedAt: now}).
+		FirstOrCreate(&innerPack).Error; err != nil {
+		return err
+	}
+
+	content := wms_domain.HUContent{
+		ID: uuid.New(), TenantID: tenantID, HUID: carton.ID, ProductID: productID,
+		Qty: 2, CreatedAt: now,
+	}
+	if err := db.Where("tenant_id = ? AND hu_id = ? AND product_id = ?", tenantID, carton.ID, productID).
+		Assign(wms_domain.HUContent{Qty: content.Qty}).
+		FirstOrCreate(&content).Error; err != nil {
+		return err
+	}
+
+	for _, item := range []struct {
+		productID uuid.UUID
+		qty       float64
+	}{
+		{productID, 8},
+		{mixedProductID, 4},
+	} {
+		innerContent := wms_domain.HUContent{
+			ID: uuid.New(), TenantID: tenantID, HUID: innerPack.ID, ProductID: item.productID,
+			Qty: item.qty, CreatedAt: now,
+		}
+		if err := db.Where("tenant_id = ? AND hu_id = ? AND product_id = ?", tenantID, innerPack.ID, item.productID).
+			Assign(wms_domain.HUContent{Qty: item.qty}).
+			FirstOrCreate(&innerContent).Error; err != nil {
+			return err
+		}
+	}
+
+	for _, hu := range []wms_domain.HandlingUnit{pallet, carton, innerPack} {
+		event := wms_domain.HUEvent{
+			ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID, HUID: hu.ID,
+			EventType: "SEEDED_AVAILABLE", NewStatus: statusPointer(wms_domain.HUStatusAvailable),
+			Payload: []byte(`{"source":"master_data_seeder"}`), CreatedAt: now,
+		}
+		if err := db.Where("tenant_id = ? AND hu_id = ? AND event_type = ?", tenantID, hu.ID, event.EventType).
+			FirstOrCreate(&event).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func statusPointer(value wms_domain.HUStatus) *wms_domain.HUStatus { return &value }
 
 func seedActiveHold(db *gorm.DB, tenantID, orderID uuid.UUID, holdType oms_domain.HoldType, previousStatus oms_domain.OrderStatus, reason string) error {
 	prev := int16(previousStatus)

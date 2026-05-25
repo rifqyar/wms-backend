@@ -407,6 +407,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	createHandlingUnitUC := wmsUC.NewCreateHandlingUnitUseCase(baseQCPallet)
 	consolidatePalletsUC := wmsUC.NewConsolidatePalletsUseCase(baseQCPallet)
 	splitPalletUC := wmsUC.NewSplitPalletUseCase(baseQCPallet)
+	lpnService := wmsUC.NewLPNService(baseQCPallet)
 
 	// Outbound — Repositories
 	waveRepo := wmsRepo.NewWaveRepository(dbManager.Core())
@@ -609,6 +610,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		createHandlingUnitUC,
 		consolidatePalletsUC,
 		splitPalletUC,
+		lpnService,
 		evaluateAllocationUC,
 		allocateUC,
 		releaseAllocationUC,

@@ -95,6 +95,7 @@ type Handler struct {
 	createHandlingUnitUC   *usecase.CreateHandlingUnitUseCase
 	consolidatePalletsUC   *usecase.ConsolidatePalletsUseCase
 	splitPalletUC          *usecase.SplitPalletUseCase
+	lpnService             *usecase.LPNService
 
 	// Outbound — Allocation
 	evaluateAllocationUC   *usecase.EvaluateAllocationUseCase
@@ -221,6 +222,7 @@ func NewHandler(
 	createHandlingUnitUC *usecase.CreateHandlingUnitUseCase,
 	consolidatePalletsUC *usecase.ConsolidatePalletsUseCase,
 	splitPalletUC *usecase.SplitPalletUseCase,
+	lpnService *usecase.LPNService,
 	evaluateAllocationUC *usecase.EvaluateAllocationUseCase,
 	allocateUC *usecase.AllocateUseCase,
 	releaseAllocationUC *usecase.ReleaseAllocationUseCase,
@@ -329,6 +331,7 @@ func NewHandler(
 		createHandlingUnitUC:             createHandlingUnitUC,
 		consolidatePalletsUC:             consolidatePalletsUC,
 		splitPalletUC:                    splitPalletUC,
+		lpnService:                       lpnService,
 		evaluateAllocationUC:             evaluateAllocationUC,
 		allocateUC:                       allocateUC,
 		releaseAllocationUC:              releaseAllocationUC,
@@ -1707,5 +1710,59 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			)
 		}
 
+	}
+
+	// Inventory-facing LPN API facade backed by the WMS handling-unit aggregate.
+	lpns := rg.Group("/inventory/lpns")
+	lpns.Use(jwtMw, middleware.TenantScope(), middleware.WarehouseScope(""))
+	{
+		lpns.GET("",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.ListLPNs,
+		)
+		lpns.GET("/lookup",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.LookupLPN,
+		)
+		lpns.POST("",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionCreate)),
+			h.CreateLPN,
+		)
+		lpns.GET("/:id",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.GetLPN,
+		)
+		lpns.GET("/:id/tree",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.GetLPNTree,
+		)
+		lpns.POST("/:id/split",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionExecute)),
+			h.SplitLPN,
+		)
+		lpns.POST("/:id/merge",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionExecute)),
+			h.MergeLPN,
+		)
+		lpns.POST("/:id/relabel",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
+			h.RelabelLPN,
+		)
+		lpns.POST("/:id/reprint",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.ReprintLPN,
+		)
+		lpns.POST("/:id/status",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
+			h.TransitionLPN,
+		)
+		lpns.POST("/:id/add-child",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
+			h.AddLPNChild,
+		)
+		lpns.POST("/:id/remove-child",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
+			h.RemoveLPNChild,
+		)
 	}
 }

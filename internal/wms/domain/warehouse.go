@@ -77,22 +77,44 @@ func NewASNNo(seq int64) string {
 	return fmt.Sprintf("ASN-%s-%05d", time.Now().UTC().Format("20060102"), seq)
 }
 
-// HandlingUnit represents a pallet, carton, or tote (LPN tracked).
+// HandlingUnit represents a pallet, carton, tote, or inner pack (LPN tracked).
 // Table: wms.wms_handling_units
 type HandlingUnit struct {
-	ID           uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID     uuid.UUID  `gorm:"type:uuid;not null"`
-	WarehouseID  uuid.UUID  `gorm:"type:uuid;not null"`
-	HUNo         string     `gorm:"type:varchar(50);not null"`
-	LPNCode      string     `gorm:"type:varchar(50);not null"`
-	HUType       *HUType    `gorm:"type:smallint"`
-	Status       HUStatus   `gorm:"type:smallint;not null;default:0"`
-	ParentHUID   *uuid.UUID `gorm:"type:uuid"`
-	CurrentBinID *uuid.UUID `gorm:"type:uuid"`
-	CreatedAt    time.Time  `gorm:"type:timestamptz;default:now()"`
-	UpdatedAt    time.Time  `gorm:"type:timestamptz;default:now()"`
+	ID           uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	TenantID     uuid.UUID  `gorm:"type:uuid;not null" json:"tenant_id"`
+	WarehouseID  uuid.UUID  `gorm:"type:uuid;not null" json:"warehouse_id"`
+	HUNo         string     `gorm:"type:varchar(50);not null" json:"hu_no"`
+	LPNCode      string     `gorm:"type:varchar(50);not null" json:"lpn_code"`
+	HUType       *HUType    `gorm:"type:smallint" json:"hu_type"`
+	Status       HUStatus   `gorm:"type:smallint;not null;default:0" json:"status"`
+	ParentHUID   *uuid.UUID `gorm:"type:uuid" json:"parent_hu_id,omitempty"`
+	CurrentBinID *uuid.UUID `gorm:"type:uuid" json:"current_bin_id,omitempty"`
+	ClosedAt     *time.Time `gorm:"type:timestamptz" json:"closed_at,omitempty"`
+	CreatedBy    *uuid.UUID `gorm:"type:uuid" json:"created_by,omitempty"`
+	UpdatedBy    *uuid.UUID `gorm:"type:uuid" json:"updated_by,omitempty"`
+	CreatedAt    time.Time  `gorm:"type:timestamptz;default:now()" json:"created_at"`
+	UpdatedAt    time.Time  `gorm:"type:timestamptz;default:now()" json:"updated_at"`
 
-	Contents []HUContent `gorm:"foreignKey:HUID"`
+	Contents []HUContent `gorm:"foreignKey:HUID" json:"contents,omitempty"`
 }
 
 func (HandlingUnit) TableName() string { return "wms.wms_handling_units" }
+
+// HUEvent is an immutable operational timeline entry for an LPN.
+type HUEvent struct {
+	ID              uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID        uuid.UUID  `gorm:"type:uuid;not null"`
+	WarehouseID     uuid.UUID  `gorm:"type:uuid;not null"`
+	HUID            uuid.UUID  `gorm:"column:hu_id;type:uuid;not null"`
+	EventType       string     `gorm:"type:varchar(40);not null"`
+	PreviousStatus  *HUStatus  `gorm:"type:smallint"`
+	NewStatus       *HUStatus  `gorm:"type:smallint"`
+	RelatedHUID     *uuid.UUID `gorm:"column:related_hu_id;type:uuid"`
+	PreviousLPNCode *string    `gorm:"type:varchar(50)"`
+	NewLPNCode      *string    `gorm:"type:varchar(50)"`
+	Payload         []byte     `gorm:"type:jsonb;not null"`
+	PerformedBy     *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt       time.Time  `gorm:"type:timestamptz;default:now()"`
+}
+
+func (HUEvent) TableName() string { return "wms.wms_hu_events" }

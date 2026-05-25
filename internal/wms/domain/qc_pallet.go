@@ -59,14 +59,14 @@ func (QCSample) TableName() string { return "wms.wms_qc_samples" }
 // HUContent represents a single SKU line on a handling unit / pallet.
 // Table: wms.wms_hu_contents
 type HUContent struct {
-	ID         uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID   uuid.UUID  `gorm:"type:uuid;not null"`
-	HUID       uuid.UUID  `gorm:"type:uuid;not null"`
-	ProductID  uuid.UUID  `gorm:"type:uuid;not null"`
-	Qty        float64    `gorm:"type:float;not null"`
-	LotNo      *string    `gorm:"type:varchar(50)"`
-	ExpiryDate *time.Time `gorm:"type:date"`
-	CreatedAt  time.Time  `gorm:"type:timestamptz;default:now()"`
+	ID         uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	TenantID   uuid.UUID  `gorm:"type:uuid;not null" json:"tenant_id"`
+	HUID       uuid.UUID  `gorm:"type:uuid;not null" json:"hu_id"`
+	ProductID  uuid.UUID  `gorm:"type:uuid;not null" json:"product_id"`
+	Qty        float64    `gorm:"type:float;not null" json:"qty"`
+	LotNo      *string    `gorm:"type:varchar(50)" json:"lot_no,omitempty"`
+	ExpiryDate *time.Time `gorm:"type:date" json:"expiry_date,omitempty"`
+	CreatedAt  time.Time  `gorm:"type:timestamptz;default:now()" json:"created_at"`
 }
 
 func (HUContent) TableName() string { return "wms.wms_hu_contents" }

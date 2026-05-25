@@ -369,21 +369,99 @@ const (
 type HUType int16
 
 const (
-	HUTypePallet HUType = 1
-	HUTypeCarton HUType = 2
-	HUTypeTote   HUType = 3
+	HUTypePallet    HUType = 1
+	HUTypeCarton    HUType = 2
+	HUTypeTote      HUType = 3
+	HUTypeInnerPack HUType = 4
 )
+
+func (t HUType) String() string {
+	switch t {
+	case HUTypePallet:
+		return "PALLET"
+	case HUTypeCarton:
+		return "CARTON"
+	case HUTypeTote:
+		return "TOTE"
+	case HUTypeInnerPack:
+		return "INNER_PACK"
+	default:
+		return "UNKNOWN"
+	}
+}
 
 // ---- HU Status ---------------------------------------------------------
 
 type HUStatus int16
 
 const (
-	HUStatusActive       HUStatus = 0
-	HUStatusConsolidated HUStatus = 1
-	HUStatusSplit        HUStatus = 2
-	HUStatusArchived     HUStatus = 3
+	HUStatusCreated   HUStatus = 0
+	HUStatusReceived  HUStatus = 1
+	HUStatusQCHold    HUStatus = 2
+	HUStatusPutaway   HUStatus = 3
+	HUStatusAvailable HUStatus = 4
+	HUStatusAllocated HUStatus = 5
+	HUStatusPicked    HUStatus = 6
+	HUStatusPacked    HUStatus = 7
+	HUStatusShipped   HUStatus = 8
+	HUStatusClosed    HUStatus = 9
+
+	// Backward-compatible names used by legacy pallet routes.
+	HUStatusActive       = HUStatusCreated
+	HUStatusConsolidated = HUStatusClosed
+	HUStatusSplit        = HUStatusClosed
+	HUStatusArchived     = HUStatusClosed
 )
+
+func (s HUStatus) String() string {
+	switch s {
+	case HUStatusCreated:
+		return "CREATED"
+	case HUStatusReceived:
+		return "RECEIVED"
+	case HUStatusQCHold:
+		return "QC_HOLD"
+	case HUStatusPutaway:
+		return "PUTAWAY"
+	case HUStatusAvailable:
+		return "AVAILABLE"
+	case HUStatusAllocated:
+		return "ALLOCATED"
+	case HUStatusPicked:
+		return "PICKED"
+	case HUStatusPacked:
+		return "PACKED"
+	case HUStatusShipped:
+		return "SHIPPED"
+	case HUStatusClosed:
+		return "CLOSED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func (s HUStatus) CanTransitionTo(target HUStatus) bool {
+	if s == target {
+		return true
+	}
+	allowed := map[HUStatus][]HUStatus{
+		HUStatusCreated:   {HUStatusReceived, HUStatusQCHold, HUStatusClosed},
+		HUStatusReceived:  {HUStatusQCHold, HUStatusPutaway, HUStatusAvailable, HUStatusClosed},
+		HUStatusQCHold:    {HUStatusPutaway, HUStatusAvailable, HUStatusClosed},
+		HUStatusPutaway:   {HUStatusAvailable, HUStatusClosed},
+		HUStatusAvailable: {HUStatusQCHold, HUStatusAllocated, HUStatusClosed},
+		HUStatusAllocated: {HUStatusPicked, HUStatusAvailable, HUStatusClosed},
+		HUStatusPicked:    {HUStatusPacked, HUStatusClosed},
+		HUStatusPacked:    {HUStatusShipped, HUStatusClosed},
+		HUStatusShipped:   {HUStatusClosed},
+	}
+	for _, next := range allowed[s] {
+		if next == target {
+			return true
+		}
+	}
+	return false
+}
 
 // ---- Hold Status -------------------------------------------------------
 
