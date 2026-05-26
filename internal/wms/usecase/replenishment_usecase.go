@@ -15,6 +15,8 @@ import (
 	inv_repo "github.com/rifqyar/wms-backend/internal/inventory/repository"
 	task_domain "github.com/rifqyar/wms-backend/internal/task/domain"
 	task_repo "github.com/rifqyar/wms-backend/internal/task/repository"
+	"github.com/rifqyar/wms-backend/internal/wms/domain"
+	wms_repo "github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 )
 
@@ -22,6 +24,7 @@ type BaseReplenishmentUseCase struct {
 	StockRepo    inv_repo.StockRepository
 	MovementRepo inv_repo.MovementRepository
 	TaskRepo     task_repo.TaskRepository
+	ReplenRepo   wms_repo.ReplenishmentRepository
 	OutboxRepo   OutboxSaver
 	Uow          transaction.UnitOfWork
 	Log          *zap.Logger
@@ -44,18 +47,24 @@ func (uc *BaseReplenishmentUseCase) emitOutboxEvent(ctx context.Context, tenantI
 // ---- Generate Replenishment Task -----------------------------------------
 
 type GenerateReplenishmentInput struct {
-	TenantID    uuid.UUID
-	WarehouseID uuid.UUID
-	ProductID   uuid.UUID
-	SourceBinID uuid.UUID
-	TargetBinID uuid.UUID
-	Qty         float64
-	Priority    int16
-	UserID      uuid.UUID
+	TenantID           uuid.UUID
+	WarehouseID        uuid.UUID
+	ProductID          uuid.UUID
+	SourceBinID        uuid.UUID
+	TargetBinID        uuid.UUID
+	Qty                float64
+	Priority           int16
+	UserID             uuid.UUID
+	PolicyID           *uuid.UUID
+	TriggerType        string
+	RequestedQty       float64
+	AvailableSourceQty float64
+	Notes              string
 }
 
 type GenerateReplenishmentOutput struct {
-	TaskID uuid.UUID `json:"task_id"`
+	ReplenishmentID uuid.UUID `json:"replenishment_id"`
+	TaskID          uuid.UUID `json:"task_id"`
 }
 
 type GenerateReplenishmentUseCase struct {
@@ -86,6 +95,40 @@ func (uc *GenerateReplenishmentUseCase) Execute(ctx context.Context, input Gener
 		}
 
 		docType := int16(3) // replenishment source doc type
+		now := time.Now().UTC()
+		triggerType := input.TriggerType
+		if triggerType == "" {
+			triggerType = "MANUAL"
+		}
+		requestedQty := input.RequestedQty
+		if requestedQty <= 0 {
+			requestedQty = input.Qty
+		}
+		availableSourceQty := input.AvailableSourceQty
+		if availableSourceQty <= 0 {
+			availableSourceQty = sourceBalance.QtyAvailable
+		}
+		replenishment := &domain.Replenishment{
+			ID:                  uuid.New(),
+			TenantID:            input.TenantID,
+			WarehouseID:         input.WarehouseID,
+			ReplenishmentNo:     fmt.Sprintf("RPL-%s-%06d", now.Format("20060102"), now.UnixNano()%1000000),
+			ReplenishmentStatus: domain.ReplenishmentStatusPending,
+			SourceBinID:         input.SourceBinID,
+			TargetBinID:         input.TargetBinID,
+			ProductID:           input.ProductID,
+			Qty:                 input.Qty,
+			PolicyID:            input.PolicyID,
+			TriggerType:         triggerType,
+			Priority:            input.Priority,
+			RequestedQty:        &requestedQty,
+			AvailableSourceQty:  &availableSourceQty,
+			ShortageQty:         requestedQty - input.Qty,
+			Notes:               input.Notes,
+			CreatedBy:           &input.UserID,
+			CreatedAt:           now,
+			UpdatedAt:           now,
+		}
 		task := &task_domain.Task{
 			ID:                 uuid.New(),
 			TenantID:           input.TenantID,
@@ -94,26 +137,37 @@ func (uc *GenerateReplenishmentUseCase) Execute(ctx context.Context, input Gener
 			TaskStatus:         task_domain.TaskStatusPending,
 			PriorityLevel:      input.Priority,
 			SourceDocumentType: &docType,
+			SourceDocumentID:   &replenishment.ID,
 			SourceBinID:        &input.SourceBinID,
 			TargetBinID:        &input.TargetBinID,
-			ExtensionData: []byte(fmt.Sprintf(
-				`{"product_id":"%s","qty":%f,"batch_no":"%s","serial_no":"%s","replenishment":true}`,
-				input.ProductID, input.Qty, sourceBalance.BatchNo, sourceBalance.SerialNo,
-			)),
+			CreatedAt:          now,
 		}
+		task.ExtensionData, _ = json.Marshal(map[string]any{
+			"product_id": input.ProductID, "qty": input.Qty, "batch_no": sourceBalance.BatchNo,
+			"serial_no": sourceBalance.SerialNo, "replenishment": true, "trigger_type": triggerType,
+			"replenishment_id": replenishment.ID, "policy_id": input.PolicyID,
+			"source_bin_id": input.SourceBinID, "target_bin_id": input.TargetBinID,
+		})
+		replenishment.TaskID = &task.ID
 
 		if err := uc.TaskRepo.Save(txCtx, task); err != nil {
 			return fmt.Errorf("save replenishment task: %w", err)
 		}
+		if err := uc.ReplenRepo.Save(txCtx, replenishment); err != nil {
+			return fmt.Errorf("save replenishment document: %w", err)
+		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, task.ID, "Task", "ReplenishmentTaskCreated", map[string]any{
-			"task_id":       task.ID.String(),
-			"product_id":    input.ProductID.String(),
-			"source_bin_id": input.SourceBinID.String(),
-			"target_bin_id": input.TargetBinID.String(),
-			"qty":           input.Qty,
+			"task_id":          task.ID.String(),
+			"product_id":       input.ProductID.String(),
+			"source_bin_id":    input.SourceBinID.String(),
+			"target_bin_id":    input.TargetBinID.String(),
+			"qty":              input.Qty,
+			"trigger_type":     triggerType,
+			"replenishment_id": replenishment.ID.String(),
 		})
 
+		output.ReplenishmentID = replenishment.ID
 		output.TaskID = task.ID
 		return nil
 	})
@@ -171,6 +225,13 @@ func (uc *StartReplenishmentUseCase) Execute(ctx context.Context, input StartRep
 
 		if err := uc.TaskRepo.Update(txCtx, task); err != nil {
 			return fmt.Errorf("update replenishment task: %w", err)
+		}
+		if replenishment, err := uc.ReplenRepo.FindByTaskID(txCtx, input.TenantID, input.WarehouseID, task.ID); err == nil {
+			replenishment.ReplenishmentStatus = domain.ReplenishmentStatusInProgress
+			replenishment.UpdatedAt = now
+			if err := uc.ReplenRepo.Update(txCtx, replenishment); err != nil {
+				return fmt.Errorf("update replenishment document: %w", err)
+			}
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, task.ID, "Task", "ReplenishmentStarted", map[string]any{
@@ -286,6 +347,13 @@ func (uc *CompleteReplenishmentUseCase) Execute(ctx context.Context, input Compl
 
 		if err := uc.TaskRepo.Update(txCtx, task); err != nil {
 			return fmt.Errorf("complete replenishment task: %w", err)
+		}
+		if replenishment, err := uc.ReplenRepo.FindByTaskID(txCtx, input.TenantID, input.WarehouseID, task.ID); err == nil {
+			replenishment.ReplenishmentStatus = domain.ReplenishmentStatusCompleted
+			replenishment.UpdatedAt = now
+			if err := uc.ReplenRepo.Update(txCtx, replenishment); err != nil {
+				return fmt.Errorf("update completed replenishment document: %w", err)
+			}
 		}
 
 		movement := inv_domain.NewInventoryMovement(

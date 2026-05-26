@@ -133,10 +133,12 @@ type Handler struct {
 	getPickingByIDUC                 *usecase.GetPickingByIDUseCase
 
 	// Outbound — Replenishment
-	generateReplenishmentUC *usecase.GenerateReplenishmentUseCase
-	startReplenishmentUC    *usecase.StartReplenishmentUseCase
-	completeReplenishmentUC *usecase.CompleteReplenishmentUseCase
-	listReplenishmentsUC    *usecase.ListReplenishmentsUseCase
+	generateReplenishmentUC       *usecase.GenerateReplenishmentUseCase
+	evaluateReplenishmentUC       *usecase.EvaluateReplenishmentUseCase
+	generateEngineReplenishmentUC *usecase.GenerateEngineReplenishmentUseCase
+	startReplenishmentUC          *usecase.StartReplenishmentUseCase
+	completeReplenishmentUC       *usecase.CompleteReplenishmentUseCase
+	listReplenishmentsUC          *usecase.ListReplenishmentsUseCase
 
 	// Outbound — Packing
 	startPackingUC         *usecase.StartPackingUseCase
@@ -251,6 +253,8 @@ func NewHandler(
 	listPickingsUC *usecase.ListPickingsUseCase,
 	getPickingByIDUC *usecase.GetPickingByIDUseCase,
 	generateReplenishmentUC *usecase.GenerateReplenishmentUseCase,
+	evaluateReplenishmentUC *usecase.EvaluateReplenishmentUseCase,
+	generateEngineReplenishmentUC *usecase.GenerateEngineReplenishmentUseCase,
 	startReplenishmentUC *usecase.StartReplenishmentUseCase,
 	completeReplenishmentUC *usecase.CompleteReplenishmentUseCase,
 	listReplenishmentsUC *usecase.ListReplenishmentsUseCase,
@@ -360,6 +364,8 @@ func NewHandler(
 		listPickingsUC:                   listPickingsUC,
 		getPickingByIDUC:                 getPickingByIDUC,
 		generateReplenishmentUC:          generateReplenishmentUC,
+		evaluateReplenishmentUC:          evaluateReplenishmentUC,
+		generateEngineReplenishmentUC:    generateEngineReplenishmentUC,
 		startReplenishmentUC:             startReplenishmentUC,
 		completeReplenishmentUC:          completeReplenishmentUC,
 		listReplenishmentsUC:             listReplenishmentsUC,
@@ -1347,6 +1353,18 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		// ---- Outbound — Replenishment ----
 		replenishment := wms.Group("/replenishment")
 		{
+			replenishment.POST("/evaluate",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.EvaluateReplenishment,
+			)
+			replenishment.POST("/generate",
+				middleware.RequirePermission(rbac.PermissionOutboundReplenishmentGenerate),
+				h.GenerateEngineReplenishment,
+			)
+			replenishment.GET("/tasks",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.ListReplenishments,
+			)
 			replenishment.POST("",
 				middleware.RequirePermission(rbac.PermissionOutboundReplenishmentGenerate),
 				h.GenerateReplenishment,

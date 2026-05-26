@@ -19,10 +19,40 @@ type Replenishment struct {
 	TargetBinID         uuid.UUID           `gorm:"type:uuid;not null"`
 	ProductID           uuid.UUID           `gorm:"type:uuid;not null"`
 	Qty                 float64             `gorm:"type:numeric(18,4);not null"`
+	TaskID              *uuid.UUID          `gorm:"type:uuid"`
+	PolicyID            *uuid.UUID          `gorm:"type:uuid"`
+	TriggerType         string              `gorm:"type:varchar(30);not null;default:'MANUAL'"`
+	Priority            int16               `gorm:"type:smallint;not null;default:3"`
+	RequestedQty        *float64            `gorm:"type:numeric(18,4)"`
+	AvailableSourceQty  *float64            `gorm:"type:numeric(18,4)"`
+	ShortageQty         float64             `gorm:"type:numeric(18,4);default:0"`
+	ExceptionCode       *string             `gorm:"type:varchar(50)"`
+	Notes               string              `gorm:"type:text"`
+	CreatedBy           *uuid.UUID          `gorm:"type:uuid"`
 	CreatedAt           time.Time           `gorm:"type:timestamptz;default:now()"`
+	UpdatedAt           time.Time           `gorm:"type:timestamptz;default:now()"`
 }
 
 func (Replenishment) TableName() string { return "wms.wms_replenishments" }
+
+// ReplenishmentPolicy defines min/max and source/forward-pick replenishment rules.
+type ReplenishmentPolicy struct {
+	ID           uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	TenantID     uuid.UUID `gorm:"type:uuid;not null" json:"tenant_id"`
+	WarehouseID  uuid.UUID `gorm:"type:uuid;not null" json:"warehouse_id"`
+	ProductID    uuid.UUID `gorm:"type:uuid;not null" json:"product_id"`
+	SourceBinID  uuid.UUID `gorm:"type:uuid;not null" json:"source_bin_id"`
+	TargetBinID  uuid.UUID `gorm:"type:uuid;not null" json:"target_bin_id"`
+	MinQty       float64   `gorm:"type:numeric(18,4);not null" json:"min_qty"`
+	MaxQty       float64   `gorm:"type:numeric(18,4);not null" json:"max_qty"`
+	BasePriority int16     `gorm:"type:smallint;not null;default:3" json:"base_priority"`
+	AllowPartial bool      `gorm:"not null;default:false" json:"allow_partial"`
+	IsActive     bool      `gorm:"not null;default:true" json:"is_active"`
+	CreatedAt    time.Time `gorm:"type:timestamptz;default:now()" json:"created_at"`
+	UpdatedAt    time.Time `gorm:"type:timestamptz;default:now()" json:"updated_at"`
+}
+
+func (ReplenishmentPolicy) TableName() string { return "wms.wms_replenishment_policies" }
 
 // InventoryHold represents a hold on specific inventory.
 // Table: wms.wms_inventory_holds

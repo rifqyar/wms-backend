@@ -406,7 +406,7 @@ func seedWarehouseMaster(data *seededData) error {
 		bins   []string
 	}
 	warehouses := []warehouseSeed{
-		{"FROZEN", "WH-FROZEN-JKT", "Gudang Beku Cakung", []string{"RCV-01", "QC-01", "A1-R1-L1", "A1-R1-L2", "STG-01", "SHP-01"}},
+		{"FROZEN", "WH-FROZEN-JKT", "Gudang Beku Cakung", []string{"RCV-01", "QC-01", "A1-R1-L1", "A1-R1-L2", "RSV-A1-01", "PCK-A1-01", "STG-01", "SHP-01"}},
 		{"FROZEN", "WH-FROZEN-SBY", "Gudang Beku Rungkut", []string{"RCV-01", "A1-R1-L1", "STG-01", "SHP-01"}},
 		{"STEEL", "WH-STEEL-CKR", "Lapangan Baja Cikarang", []string{"YARD-RCV", "YARD-A1", "YARD-B1", "YARD-SHP"}},
 		{"INDOFOOD", "WH-INDO-CBT", "Gudang Distribusi Cibitung", []string{"RCV-01", "QC-01", "IND-A1-R1", "IND-A1-R2", "STG-01", "SHP-01"}},
@@ -447,6 +447,9 @@ func seedWarehouseMaster(data *seededData) error {
 			}
 			if binCode[:3] == "STG" {
 				binType = 3
+			}
+			if binCode[:3] == "RSV" {
+				binType = 6
 			}
 			if binCode[:3] == "SHP" || binCode == "YARD-SHP" {
 				binType = 5
@@ -1456,6 +1459,15 @@ func seedOMSDemoData(data *seededData) error {
 	if err := seedDemoStock(db, frozen.ID, frozenWH.ID, beef.ID, "A1-R1-L2", "FRZ-BEEF-B2405", 15, ptrDate(time.Now().UTC().AddDate(0, 3, 0))); err != nil {
 		return err
 	}
+	if err := seedDemoStock(db, frozen.ID, frozenWH.ID, chicken.ID, "RSV-A1-01", "FRZ-CHKN-RSV", 180, ptrDate(time.Now().UTC().AddDate(0, 4, 0))); err != nil {
+		return err
+	}
+	if err := seedDemoStock(db, frozen.ID, frozenWH.ID, chicken.ID, "PCK-A1-01", "FRZ-CHKN-PCK", 4, ptrDate(time.Now().UTC().AddDate(0, 4, 0))); err != nil {
+		return err
+	}
+	if err := seedDemoReplenishmentPolicy(db, frozen.ID, frozenWH.ID, chicken.ID, "RSV-A1-01", "PCK-A1-01"); err != nil {
+		return err
+	}
 	if err := seedDemoStock(db, indofood.ID, indoWH.ID, indoChicken.ID, "IND-A1-R1", "IND-CHKN-B2405", 250, ptrDate(time.Now().UTC().AddDate(0, 5, 0))); err != nil {
 		return err
 	}
@@ -1952,6 +1964,24 @@ func seedDemoStock(db *gorm.DB, tenantID, warehouseID, productID uuid.UUID, binC
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "warehouse_id"}, {Name: "product_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"qty_on_hand", "qty_available", "qty_allocated", "updated_at"}),
 	}).Create(&summary).Error
+}
+
+func seedDemoReplenishmentPolicy(db *gorm.DB, tenantID, warehouseID, productID uuid.UUID, sourceBinCode, targetBinCode string) error {
+	var sourceBin, targetBin shared_domain.BinLocation
+	if err := db.Where("tenant_id = ? AND warehouse_id = ? AND bin_code = ?", tenantID, warehouseID, sourceBinCode).First(&sourceBin).Error; err != nil {
+		return err
+	}
+	if err := db.Where("tenant_id = ? AND warehouse_id = ? AND bin_code = ?", tenantID, warehouseID, targetBinCode).First(&targetBin).Error; err != nil {
+		return err
+	}
+	policy := wms_domain.ReplenishmentPolicy{
+		TenantID: tenantID, WarehouseID: warehouseID, ProductID: productID,
+		SourceBinID: sourceBin.ID, TargetBinID: targetBin.ID,
+		MinQty: 12, MaxQty: 48, BasePriority: 10, AllowPartial: true, IsActive: true,
+	}
+	return db.Omit("ID").Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND target_bin_id = ?", tenantID, warehouseID, productID, targetBin.ID).
+		Assign(wms_domain.ReplenishmentPolicy{SourceBinID: sourceBin.ID, MinQty: 12, MaxQty: 48, BasePriority: 10, AllowPartial: true, IsActive: true, UpdatedAt: time.Now().UTC()}).
+		FirstOrCreate(&policy).Error
 }
 
 func seedDemoLPN(db *gorm.DB, tenantID, warehouseID, productID, mixedProductID uuid.UUID) error {

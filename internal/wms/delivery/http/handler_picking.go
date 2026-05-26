@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -551,6 +552,96 @@ func (h *Handler) GetPickingByID(c *gin.Context) {
 }
 
 // ---- Generate Replenishment -----------------------------------------------
+
+type EvaluateReplenishmentRequest struct {
+	TriggerType string                       `json:"trigger_type"`
+	Demands     []ReplenishmentDemandRequest `json:"demands,omitempty"`
+}
+
+type ReplenishmentDemandRequest struct {
+	ProductID   string  `json:"product_id" validate:"required,uuid"`
+	TargetBinID string  `json:"target_bin_id" validate:"required,uuid"`
+	Qty         float64 `json:"qty" validate:"required,positive_qty"`
+	WaveID      string  `json:"wave_id,omitempty"`
+}
+
+func (h *Handler) EvaluateReplenishment(c *gin.Context) {
+	var req EvaluateReplenishmentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	demands, err := parseReplenishmentDemands(req.Demands)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	out, err := h.evaluateReplenishmentUC.Execute(ctx, usecase.EvaluateReplenishmentInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)),
+		TriggerType: req.TriggerType, Demands: demands,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "replenishment evaluated", out)
+}
+
+func (h *Handler) GenerateEngineReplenishment(c *gin.Context) {
+	var req EvaluateReplenishmentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	demands, err := parseReplenishmentDemands(req.Demands)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	out, err := h.generateEngineReplenishmentUC.Execute(ctx, usecase.GenerateEngineReplenishmentInput{
+		EvaluateReplenishmentInput: usecase.EvaluateReplenishmentInput{
+			TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)),
+			TriggerType: req.TriggerType, Demands: demands,
+		},
+		UserID: uuid.UUID(shared.UserIDFrom(ctx)),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "replenishment tasks generated", out)
+}
+
+func parseReplenishmentDemands(input []ReplenishmentDemandRequest) ([]usecase.ReplenishmentDemand, error) {
+	demands := make([]usecase.ReplenishmentDemand, 0, len(input))
+	for _, item := range input {
+		if errs := validator.ValidateStruct(item); errs != nil {
+			return nil, fmt.Errorf("invalid replenishment demand: %v", errs)
+		}
+		productID, err := uuid.Parse(item.ProductID)
+		if err != nil {
+			return nil, err
+		}
+		targetBinID, err := uuid.Parse(item.TargetBinID)
+		if err != nil {
+			return nil, err
+		}
+		var waveID *uuid.UUID
+		if item.WaveID != "" {
+			parsed, err := uuid.Parse(item.WaveID)
+			if err != nil {
+				return nil, err
+			}
+			waveID = &parsed
+		}
+		demands = append(demands, usecase.ReplenishmentDemand{
+			ProductID: productID, TargetBinID: targetBinID, Qty: item.Qty, WaveID: waveID,
+		})
+	}
+	return demands, nil
+}
 
 type GenerateReplenishmentRequest struct {
 	ProductID   string  `json:"product_id"    validate:"required,uuid"`

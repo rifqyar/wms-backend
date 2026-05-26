@@ -490,11 +490,14 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		StockRepo:    stockRepo,
 		MovementRepo: movementRepo,
 		TaskRepo:     taskRepo,
+		ReplenRepo:   wmsRepo.NewReplenishmentRepository(dbManager.Core()),
 		OutboxRepo:   outboxRepo,
 		Uow:          coreTxManager,
 		Log:          log,
 	}
 	generateReplenishmentUC := wmsUC.NewGenerateReplenishmentUseCase(baseReplenishment)
+	evaluateReplenishmentUC := wmsUC.NewEvaluateReplenishmentUseCase(baseReplenishment)
+	generateEngineReplenishmentUC := wmsUC.NewGenerateEngineReplenishmentUseCase(baseReplenishment, evaluateReplenishmentUC, generateReplenishmentUC)
 	startReplenishmentUC := wmsUC.NewStartReplenishmentUseCase(baseReplenishment)
 	completeReplenishmentUC := wmsUC.NewCompleteReplenishmentUseCase(baseReplenishment)
 	listReplenishmentsUC := wmsUC.NewListReplenishmentsUseCase(baseReplenishment)
@@ -639,6 +642,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		listPickingsUC,
 		getPickingByIDUC,
 		generateReplenishmentUC,
+		evaluateReplenishmentUC,
+		generateEngineReplenishmentUC,
 		startReplenishmentUC,
 		completeReplenishmentUC,
 		listReplenishmentsUC,

@@ -23,6 +23,30 @@ func TestRegisterRoutesDoesNotPanic(t *testing.T) {
 	RegisterRoutes(v1, handler, authMw)
 }
 
+func TestRegisterRoutesIncludesReplenishmentEngineEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	engine := gin.New()
+	RegisterRoutes(engine.Group("/api/v1"), &Handler{}, func(c *gin.Context) {})
+
+	expected := map[string]bool{
+		"POST /api/v1/wms/replenishment/evaluate": false,
+		"POST /api/v1/wms/replenishment/generate": false,
+		"GET /api/v1/wms/replenishment/tasks":     false,
+	}
+	for _, route := range engine.Routes() {
+		key := route.Method + " " + route.Path
+		if _, ok := expected[key]; ok {
+			expected[key] = true
+		}
+	}
+	for endpoint, registered := range expected {
+		if !registered {
+			t.Errorf("replenishment endpoint is not registered: %s", endpoint)
+		}
+	}
+}
+
 func TestRegisterRoutesIncludesLPNLifecycleEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

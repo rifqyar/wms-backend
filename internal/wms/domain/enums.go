@@ -309,6 +309,8 @@ const (
 	ReplenishmentStatusPending    ReplenishmentStatus = 0
 	ReplenishmentStatusInProgress ReplenishmentStatus = 1
 	ReplenishmentStatusCompleted  ReplenishmentStatus = 2
+	ReplenishmentStatusException  ReplenishmentStatus = 3
+	ReplenishmentStatusCancelled  ReplenishmentStatus = 9
 )
 
 // ---- Picking Line Status -----------------------------------------------

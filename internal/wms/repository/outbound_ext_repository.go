@@ -10,11 +10,6 @@ import (
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 )
 
-type ReplenishmentRepository interface {
-	Save(ctx context.Context, replenishment *domain.OutboundHeader) error
-	FindReplenishmentByID(ctx context.Context, id uuid.UUID) (*domain.OutboundHeader, error)
-}
-
 type LoadPlanRepository interface {
 	Save(ctx context.Context, plan *domain.LoadPlan) error
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.LoadPlan, error)
