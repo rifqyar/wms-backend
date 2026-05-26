@@ -25,6 +25,7 @@ type Handler struct {
 	availabilityQueryUC *usecase.AvailabilityQueryUseCase
 	compensateUC        *usecase.CompensateMovementUseCase
 	listMovementsUC     *usecase.ListMovementsUseCase
+	cycleCountService   *usecase.CycleCountService
 }
 
 // NewHandler creates a new Inventory Handler.
@@ -34,6 +35,7 @@ func NewHandler(
 	availabilityQueryUC *usecase.AvailabilityQueryUseCase,
 	compensateUC *usecase.CompensateMovementUseCase,
 	listMovementsUC *usecase.ListMovementsUseCase,
+	cycleCountService *usecase.CycleCountService,
 ) *Handler {
 	return &Handler{
 		getBalanceUC:        getUC,
@@ -41,6 +43,7 @@ func NewHandler(
 		availabilityQueryUC: availabilityQueryUC,
 		compensateUC:        compensateUC,
 		listMovementsUC:     listMovementsUC,
+		cycleCountService:   cycleCountService,
 	}
 }
 
@@ -105,6 +108,42 @@ type MovementResponse struct {
 	MovementDate    time.Time  `json:"movement_date"`
 	CreatedBy       *uuid.UUID `json:"created_by"`
 	CreatedAt       time.Time  `json:"created_at"`
+}
+
+type CycleCountDetailResponse struct {
+	ID              uuid.UUID  `json:"id"`
+	ProductID       uuid.UUID  `json:"product_id"`
+	BinLocationID   uuid.UUID  `json:"bin_location_id"`
+	BatchNo         string     `json:"batch_no"`
+	SerialNo        string     `json:"serial_no"`
+	InventoryStatus int16      `json:"inventory_status"`
+	ExpectedQty     *float64   `json:"expected_qty,omitempty"`
+	CountedQty      *float64   `json:"counted_qty,omitempty"`
+	VarianceQty     *float64   `json:"variance_qty,omitempty"`
+	CountSequence   int        `json:"count_sequence"`
+	FirstCountQty   *float64   `json:"first_count_qty,omitempty"`
+	VarianceReason  string     `json:"variance_reason,omitempty"`
+	CountedAt       *time.Time `json:"counted_at,omitempty"`
+}
+
+type CycleCountResponse struct {
+	ID                uuid.UUID                  `json:"id"`
+	CycleCountNo      string                     `json:"cycle_count_no"`
+	CountStatus       int16                      `json:"count_status"`
+	CountType         string                     `json:"count_type"`
+	ABCClass          string                     `json:"abc_class,omitempty"`
+	FrequencyDays     int                        `json:"frequency_days,omitempty"`
+	NextCountDue      *time.Time                 `json:"next_count_due,omitempty"`
+	BlindCount        bool                       `json:"blind_count"`
+	VarianceTolerance float64                    `json:"variance_tolerance"`
+	ScheduledDate     *time.Time                 `json:"scheduled_date,omitempty"`
+	CountedBy         *uuid.UUID                 `json:"counted_by,omitempty"`
+	ApprovedBy        *uuid.UUID                 `json:"approved_by,omitempty"`
+	ReleasedAt        *time.Time                 `json:"released_at,omitempty"`
+	ApprovedAt        *time.Time                 `json:"approved_at,omitempty"`
+	PostedAt          *time.Time                 `json:"posted_at,omitempty"`
+	CreatedAt         time.Time                  `json:"created_at"`
+	Details           []CycleCountDetailResponse `json:"details"`
 }
 
 // GetBalance handles GET /api/v1/inventory/balance/:product_id
@@ -455,6 +494,184 @@ func (h *Handler) ListMovements(c *gin.Context) {
 	response.Paginated(c, "inventory movements retrieved", dtos, meta)
 }
 
+type CreateCycleCountRequest struct {
+	ScheduledDate     *time.Time                    `json:"scheduled_date,omitempty"`
+	ABCClass          string                        `json:"abc_class,omitempty"`
+	BlindCount        *bool                         `json:"blind_count,omitempty"`
+	VarianceTolerance float64                       `json:"variance_tolerance,omitempty"`
+	Lines             []CreateCycleCountLineRequest `json:"lines" validate:"required"`
+}
+
+type CreateCycleCountLineRequest struct {
+	ProductID     string `json:"product_id" validate:"required,uuid"`
+	BinLocationID string `json:"bin_location_id" validate:"required,uuid"`
+	BatchNo       string `json:"batch_no,omitempty"`
+	SerialNo      string `json:"serial_no,omitempty"`
+}
+
+func (h *Handler) CreateCycleCount(c *gin.Context) {
+	var req CreateCycleCountRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if len(req.Lines) == 0 {
+		response.ValidationError(c, map[string]string{"lines": "at least one line is required"})
+		return
+	}
+	lines := make([]usecase.CycleCountLineInput, 0, len(req.Lines))
+	for _, line := range req.Lines {
+		if errs := validator.ValidateStruct(line); errs != nil {
+			response.ValidationError(c, errs)
+			return
+		}
+		productID, _ := uuid.Parse(line.ProductID)
+		binID, _ := uuid.Parse(line.BinLocationID)
+		lines = append(lines, usecase.CycleCountLineInput{ProductID: productID, BinLocationID: binID, BatchNo: line.BatchNo, SerialNo: line.SerialNo})
+	}
+	ctx := shared.ContextFromGin(c)
+	blind := true
+	if req.BlindCount != nil {
+		blind = *req.BlindCount
+	}
+	count, err := h.cycleCountService.Create(ctx, usecase.CreateCycleCountInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)), UserID: uuid.UUID(shared.UserIDFrom(ctx)),
+		ScheduledDate: req.ScheduledDate, ABCClass: req.ABCClass, BlindCount: blind, VarianceTolerance: req.VarianceTolerance, Lines: lines,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "cycle count planned", toCycleCountResponse(count))
+}
+
+func (h *Handler) ListCycleCounts(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	rows, err := h.cycleCountService.List(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	out := make([]CycleCountResponse, 0, len(rows))
+	for i := range rows {
+		out = append(out, toCycleCountResponse(&rows[i]))
+	}
+	response.OK(c, "cycle counts retrieved", out)
+}
+
+func (h *Handler) GetCycleCount(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	count, err := h.cycleCountService.Get(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "cycle count retrieved", toCycleCountResponse(count))
+}
+
+func (h *Handler) ReleaseCycleCount(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	count, err := h.cycleCountService.Release(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)), uuid.UUID(shared.UserIDFrom(ctx)), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "cycle count released", toCycleCountResponse(count))
+}
+
+type SubmitCycleCountRequest struct {
+	Lines []SubmitCycleCountLineRequest `json:"lines" validate:"required"`
+}
+
+type SubmitCycleCountLineRequest struct {
+	DetailID       string  `json:"detail_id" validate:"required,uuid"`
+	CountedQty     float64 `json:"counted_qty"`
+	VarianceReason string  `json:"variance_reason,omitempty"`
+}
+
+func (h *Handler) CountCycleCount(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var req SubmitCycleCountRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	lines := make([]usecase.CountLineInput, 0, len(req.Lines))
+	for _, line := range req.Lines {
+		detailID, err := uuid.Parse(line.DetailID)
+		if err != nil {
+			response.ValidationError(c, map[string]string{"detail_id": "invalid uuid"})
+			return
+		}
+		lines = append(lines, usecase.CountLineInput{DetailID: detailID, CountedQty: line.CountedQty, VarianceReason: line.VarianceReason})
+	}
+	ctx := shared.ContextFromGin(c)
+	count, err := h.cycleCountService.Count(ctx, usecase.SubmitCycleCountInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)), UserID: uuid.UUID(shared.UserIDFrom(ctx)), ID: id, Lines: lines,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "cycle count submitted", toCycleCountResponse(count))
+}
+
+func (h *Handler) ApproveCycleCount(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	count, err := h.cycleCountService.Approve(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)), uuid.UUID(shared.UserIDFrom(ctx)), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "cycle count approved and posted", toCycleCountResponse(count))
+}
+
+func toCycleCountResponse(count *inv_domain.CycleCount) CycleCountResponse {
+	hideExpected := count.BlindCount && count.CountStatus < inv_domain.CycleCountStatusApproved
+	out := CycleCountResponse{
+		ID: count.ID, CycleCountNo: count.CycleCountNo, CountStatus: int16(count.CountStatus), CountType: count.CountType, ABCClass: count.ABCClass,
+		FrequencyDays: count.FrequencyDays, NextCountDue: count.NextCountDue, BlindCount: count.BlindCount, VarianceTolerance: count.VarianceTolerance, ScheduledDate: count.ScheduledDate, CountedBy: count.CountedBy,
+		ApprovedBy: count.ApprovedBy, ReleasedAt: count.ReleasedAt, ApprovedAt: count.ApprovedAt, PostedAt: count.PostedAt, CreatedAt: count.CreatedAt,
+		Details: make([]CycleCountDetailResponse, 0, len(count.Details)),
+	}
+	for _, line := range count.Details {
+		row := CycleCountDetailResponse{
+			ID: line.ID, ProductID: line.ProductID, BinLocationID: line.BinLocationID, BatchNo: line.BatchNo, SerialNo: line.SerialNo,
+			InventoryStatus: int16(line.InventoryStatus), CountSequence: line.CountSequence, VarianceReason: line.VarianceReason, CountedAt: line.CountedAt,
+		}
+		if line.CountedAt != nil {
+			counted := line.CountedQty
+			row.CountedQty = &counted
+		}
+		if !hideExpected {
+			expected, variance := line.ExpectedQty, line.VarianceQty
+			row.ExpectedQty, row.VarianceQty = &expected, &variance
+			row.FirstCountQty = line.FirstCountQty
+		}
+		out.Details = append(out.Details, row)
+	}
+	return out
+}
+
 // RegisterRoutes attaches Inventory routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	inv := rg.Group("/inventory")
@@ -479,6 +696,30 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		inv.GET("/movements",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
 			h.ListMovements,
+		)
+		inv.GET("/cycle-counts",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.ListCycleCounts,
+		)
+		inv.GET("/cycle-counts/:id",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.GetCycleCount,
+		)
+		inv.POST("/cycle-counts",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionCreate)),
+			h.CreateCycleCount,
+		)
+		inv.POST("/cycle-counts/:id/release",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionExecute)),
+			h.ReleaseCycleCount,
+		)
+		inv.POST("/cycle-counts/:id/count",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionExecute)),
+			h.CountCycleCount,
+		)
+		inv.POST("/cycle-counts/:id/approve",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionApprove)),
+			h.ApproveCycleCount,
 		)
 	}
 

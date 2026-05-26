@@ -172,11 +172,13 @@ const (
 type CycleCountStatus int16
 
 const (
-	CycleCountStatusPending   CycleCountStatus = 0
-	CycleCountStatusCounting  CycleCountStatus = 1
-	CycleCountStatusCompleted CycleCountStatus = 2
-	CycleCountStatusApproved  CycleCountStatus = 3
-	CycleCountStatusRejected  CycleCountStatus = 4
+	CycleCountStatusPlanned   CycleCountStatus = 0
+	CycleCountStatusReleased  CycleCountStatus = 1
+	CycleCountStatusCounting  CycleCountStatus = 2
+	CycleCountStatusRecount   CycleCountStatus = 3
+	CycleCountStatusApproved  CycleCountStatus = 4
+	CycleCountStatusPosted    CycleCountStatus = 5
+	CycleCountStatusCancelled CycleCountStatus = 9
 )
 
 // ---- Source Document Type (reservations) --------------------------------

@@ -168,7 +168,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	availabilityQueryUC := invUC.NewAvailabilityQueryUseCase(dbManager.Core())
 	compensateUC := invUC.NewCompensateMovementUseCase(coreTxManager, stockRepo, movementRepo, log)
 	listMovementsUC := invUC.NewListMovementsUseCase(movementRepo)
-	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC, compensateUC, listMovementsUC)
+	cycleCountService := invUC.NewCycleCountService(coreTxManager, stockRepo, movementRepo, invRepo.NewCycleCountRepository(dbManager.Core()), outboxRepo, log)
+	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC, compensateUC, listMovementsUC, cycleCountService)
 
 	// Inventory workers.
 	projUpdater := invProjection.NewStockSummaryUpdater(dbManager.Core(), log)

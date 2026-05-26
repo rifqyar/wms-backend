@@ -1468,6 +1468,9 @@ func seedOMSDemoData(data *seededData) error {
 	if err := seedDemoReplenishmentPolicy(db, frozen.ID, frozenWH.ID, chicken.ID, "RSV-A1-01", "PCK-A1-01"); err != nil {
 		return err
 	}
+	if err := seedDemoCycleCount(db, frozen.ID, frozenWH.ID, chicken.ID, "PCK-A1-01"); err != nil {
+		return err
+	}
 	if err := seedDemoStock(db, indofood.ID, indoWH.ID, indoChicken.ID, "IND-A1-R1", "IND-CHKN-B2405", 250, ptrDate(time.Now().UTC().AddDate(0, 5, 0))); err != nil {
 		return err
 	}
@@ -1982,6 +1985,33 @@ func seedDemoReplenishmentPolicy(db *gorm.DB, tenantID, warehouseID, productID u
 	return db.Omit("ID").Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND target_bin_id = ?", tenantID, warehouseID, productID, targetBin.ID).
 		Assign(wms_domain.ReplenishmentPolicy{SourceBinID: sourceBin.ID, MinQty: 12, MaxQty: 48, BasePriority: 10, AllowPartial: true, IsActive: true, UpdatedAt: time.Now().UTC()}).
 		FirstOrCreate(&policy).Error
+}
+
+func seedDemoCycleCount(db *gorm.DB, tenantID, warehouseID, productID uuid.UUID, binCode string) error {
+	var bin shared_domain.BinLocation
+	if err := db.Where("tenant_id = ? AND warehouse_id = ? AND bin_code = ?", tenantID, warehouseID, binCode).First(&bin).Error; err != nil {
+		return err
+	}
+	scheduled := time.Now().UTC().Truncate(24 * time.Hour)
+	nextDue := scheduled.AddDate(0, 0, 30)
+	count := inventory_domain.CycleCount{
+		TenantID: tenantID, WarehouseID: warehouseID, CycleCountNo: "CC-DEMO-BLIND-001",
+		CountStatus: inventory_domain.CycleCountStatusPlanned, CountType: "CYCLE", ABCClass: "A", FrequencyDays: 30,
+		NextCountDue: &nextDue, BlindCount: true, VarianceTolerance: 0, ScheduledDate: &scheduled,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := db.Omit("ID").Where("tenant_id = ? AND cycle_count_no = ?", tenantID, count.CycleCountNo).
+		Assign(inventory_domain.CycleCount{WarehouseID: warehouseID, CountStatus: inventory_domain.CycleCountStatusPlanned, ABCClass: "A", FrequencyDays: 30, NextCountDue: &nextDue, BlindCount: true, ScheduledDate: &scheduled, UpdatedAt: time.Now().UTC()}).
+		FirstOrCreate(&count).Error; err != nil {
+		return err
+	}
+	detail := inventory_domain.CycleCountDetail{
+		TenantID: tenantID, CycleCountID: count.ID, ProductID: productID, BinLocationID: bin.ID,
+		BatchNo: "FRZ-CHKN-PCK", SerialNo: "", InventoryStatus: inventory_domain.InventoryStatusAvailable,
+		ExpectedQty: 4, CountSequence: 1,
+	}
+	return db.Omit("ID").Where("tenant_id = ? AND cycle_count_id = ? AND product_id = ? AND bin_location_id = ? AND batch_no = ?", tenantID, count.ID, productID, bin.ID, detail.BatchNo).
+		Assign(detail).FirstOrCreate(&detail).Error
 }
 
 func seedDemoLPN(db *gorm.DB, tenantID, warehouseID, productID, mixedProductID uuid.UUID) error {
