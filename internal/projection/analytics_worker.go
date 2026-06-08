@@ -14,8 +14,12 @@ import (
 
 // TaskCompletedEvent represents the payload when a task is finished.
 type TaskCompletedEvent struct {
-	TaskID uuid.UUID `json:"task_id"`
-	UserID uuid.UUID `json:"user_id"`
+	TaskID               uuid.UUID `json:"task_id"`
+	UserID               uuid.UUID `json:"user_id"`
+	ExpectedDurationSecs float64   `json:"expected_duration_secs"`
+	ActualDurationSecs   float64   `json:"actual_duration_secs"`
+	TravelTimeSecs       float64   `json:"travel_time_secs"`
+	ProductivityPct      float64   `json:"productivity_pct"`
 }
 
 // WorkerProductivityProjection handles real-time increments to the daily productivity KPI.
@@ -50,6 +54,17 @@ func (p *WorkerProductivityProjection) Handle(ctx context.Context, record *int_d
 	if task.StartedAt != nil && task.CompletedAt != nil {
 		durationSecs = task.CompletedAt.Sub(*task.StartedAt).Seconds()
 	}
+	if event.ActualDurationSecs > 0 {
+		durationSecs = event.ActualDurationSecs
+	}
+	expectedSecs := event.ExpectedDurationSecs
+	if expectedSecs == 0 {
+		expectedSecs = task.ExpectedDurationSecs
+	}
+	travelSecs := event.TravelTimeSecs
+	if travelSecs == 0 {
+		travelSecs = task.TravelTimeSecs
+	}
 
 	// CQRS Upsert into worker_daily_productivity
 	// We increment tasks_completed. We also accumulate avg_task_duration_secs using an iterative moving average approximation
@@ -60,15 +75,31 @@ func (p *WorkerProductivityProjection) Handle(ctx context.Context, record *int_d
 	query := `
 		INSERT INTO projection.worker_daily_productivity (
 			tenant_id, warehouse_id, user_id, record_date,
-			tasks_completed, total_active_hours, updated_at
+			tasks_completed, avg_task_duration_secs, total_active_hours,
+			expected_duration_secs, actual_duration_secs, travel_time_secs,
+			productivity_pct, utilization_pct, updated_at
 		) VALUES (
 			?, ?, ?, CURRENT_DATE,
-			1, ?, NOW()
+			1, ?, ?, ?, ?, ?, CASE WHEN ? > 0 THEN (? / ?) * 100 ELSE 0 END,
+			CASE WHEN 8 * 3600 > 0 THEN (? / (8 * 3600)) * 100 ELSE 0 END, NOW()
 		)
 		ON CONFLICT (tenant_id, warehouse_id, user_id, record_date)
 		DO UPDATE SET
 			tasks_completed = projection.worker_daily_productivity.tasks_completed + 1,
+			actual_duration_secs = projection.worker_daily_productivity.actual_duration_secs + EXCLUDED.actual_duration_secs,
+			expected_duration_secs = projection.worker_daily_productivity.expected_duration_secs + EXCLUDED.expected_duration_secs,
+			travel_time_secs = projection.worker_daily_productivity.travel_time_secs + EXCLUDED.travel_time_secs,
 			total_active_hours = projection.worker_daily_productivity.total_active_hours + EXCLUDED.total_active_hours,
+			avg_task_duration_secs = (
+				projection.worker_daily_productivity.actual_duration_secs + EXCLUDED.actual_duration_secs
+			) / NULLIF(projection.worker_daily_productivity.tasks_completed + 1, 0),
+			productivity_pct = CASE
+				WHEN projection.worker_daily_productivity.actual_duration_secs + EXCLUDED.actual_duration_secs > 0
+				THEN ((projection.worker_daily_productivity.expected_duration_secs + EXCLUDED.expected_duration_secs) /
+					(projection.worker_daily_productivity.actual_duration_secs + EXCLUDED.actual_duration_secs)) * 100
+				ELSE 0
+			END,
+			utilization_pct = LEAST(((projection.worker_daily_productivity.actual_duration_secs + EXCLUDED.actual_duration_secs) / (8 * 3600)) * 100, 100),
 			updated_at = NOW();
 	`
 
@@ -76,7 +107,15 @@ func (p *WorkerProductivityProjection) Handle(ctx context.Context, record *int_d
 		task.TenantID,
 		task.WarehouseID,
 		event.UserID,
+		durationSecs,
 		activeHoursIncrement,
+		expectedSecs,
+		durationSecs,
+		travelSecs,
+		durationSecs,
+		expectedSecs,
+		durationSecs,
+		durationSecs,
 	).Error
 
 	if err != nil {

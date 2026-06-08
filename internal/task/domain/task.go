@@ -40,27 +40,31 @@ const (
 // Task is the warehouse task aggregate root.
 // Table: task.task_tasks
 type Task struct {
-	ID                 uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID           uuid.UUID  `gorm:"type:uuid;not null"`
-	WarehouseID        uuid.UUID  `gorm:"type:uuid;not null"`
-	TaskType           TaskType   `gorm:"type:smallint;not null"`
-	TaskStatus         TaskStatus `gorm:"type:smallint;not null;default:0"`
-	PriorityLevel      int16      `gorm:"type:smallint;default:1"`
-	DynamicPriority    float64    `gorm:"type:numeric(10,2);default:0"` // Batch 15 AI Priority
-	ResourceQueueID    *uuid.UUID `gorm:"type:uuid"`                    // Batch 15 Queue
-	SourceDocumentType *int16     `gorm:"type:smallint"`
-	SourceDocumentID   *uuid.UUID `gorm:"type:uuid"`
-	SourceBinID        *uuid.UUID `gorm:"type:uuid"`
-	TargetBinID        *uuid.UUID `gorm:"type:uuid"`
-	SourceZoneID       *uuid.UUID `gorm:"type:uuid"`                    // Batch 15 Proximity
-	TargetZoneID       *uuid.UUID `gorm:"type:uuid"`                    // Batch 15 Proximity
-	AssignedUserID     *uuid.UUID `gorm:"type:uuid"`
-	AssignedDeviceID   *uuid.UUID `gorm:"type:uuid"`
-	StartedAt          *time.Time `gorm:"type:timestamptz"`
-	CompletedAt        *time.Time `gorm:"type:timestamptz"`
-	RetryCount         int        `gorm:"default:0"`
-	ExtensionData      []byte     `gorm:"type:jsonb"`
-	CreatedAt          time.Time  `gorm:"type:timestamptz;default:now()"`
+	ID                   uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID             uuid.UUID  `gorm:"type:uuid;not null"`
+	WarehouseID          uuid.UUID  `gorm:"type:uuid;not null"`
+	TaskType             TaskType   `gorm:"type:smallint;not null"`
+	TaskStatus           TaskStatus `gorm:"type:smallint;not null;default:0"`
+	PriorityLevel        int16      `gorm:"type:smallint;default:1"`
+	DynamicPriority      float64    `gorm:"type:numeric(10,2);default:0"` // Batch 15 AI Priority
+	ResourceQueueID      *uuid.UUID `gorm:"type:uuid"`                    // Batch 15 Queue
+	SourceDocumentType   *int16     `gorm:"type:smallint"`
+	SourceDocumentID     *uuid.UUID `gorm:"type:uuid"`
+	SourceBinID          *uuid.UUID `gorm:"type:uuid"`
+	TargetBinID          *uuid.UUID `gorm:"type:uuid"`
+	SourceZoneID         *uuid.UUID `gorm:"type:uuid"` // Batch 15 Proximity
+	TargetZoneID         *uuid.UUID `gorm:"type:uuid"` // Batch 15 Proximity
+	AssignedUserID       *uuid.UUID `gorm:"type:uuid"`
+	AssignedDeviceID     *uuid.UUID `gorm:"type:uuid"`
+	StartedAt            *time.Time `gorm:"type:timestamptz"`
+	CompletedAt          *time.Time `gorm:"type:timestamptz"`
+	ExpectedDurationSecs float64    `gorm:"type:numeric(10,2);default:0"`
+	ActualDurationSecs   float64    `gorm:"type:numeric(10,2);default:0"`
+	TravelTimeSecs       float64    `gorm:"type:numeric(10,2);default:0"`
+	ProductivityPct      float64    `gorm:"type:numeric(7,2);default:0"`
+	RetryCount           int        `gorm:"default:0"`
+	ExtensionData        []byte     `gorm:"type:jsonb"`
+	CreatedAt            time.Time  `gorm:"type:timestamptz;default:now()"`
 
 	Assignments []TaskAssignment `gorm:"foreignKey:TaskID"`
 	Histories   []TaskHistory    `gorm:"foreignKey:TaskID"`

@@ -27,6 +27,24 @@ type WorkerProfile struct {
 
 func (WorkerProfile) TableName() string { return "task.task_worker_profiles" }
 
+// LaborStandard defines engineered standard time by task type.
+// Table: task.task_labor_standards
+type LaborStandard struct {
+	ID              uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	TenantID        uuid.UUID  `gorm:"type:uuid;not null" json:"tenant_id"`
+	WarehouseID     uuid.UUID  `gorm:"type:uuid;not null" json:"warehouse_id"`
+	TaskType        TaskType   `gorm:"type:smallint;not null" json:"task_type"`
+	StandardSeconds float64    `gorm:"type:numeric(10,2);not null" json:"standard_seconds"`
+	TravelSeconds   float64    `gorm:"type:numeric(10,2);not null;default:0" json:"travel_seconds"`
+	EffectiveFrom   time.Time  `gorm:"type:date;not null" json:"effective_from"`
+	IsActive        bool       `gorm:"not null;default:true" json:"is_active"`
+	CreatedBy       *uuid.UUID `gorm:"type:uuid" json:"created_by,omitempty"`
+	CreatedAt       time.Time  `gorm:"type:timestamptz;default:now()" json:"created_at"`
+	UpdatedAt       time.Time  `gorm:"type:timestamptz;default:now()" json:"updated_at"`
+}
+
+func (LaborStandard) TableName() string { return "task.task_labor_standards" }
+
 // ResourceQueue represents a queue of tasks for a specific equipment or area type.
 // Table: task.task_resource_queues
 type ResourceQueue struct {
@@ -56,15 +74,15 @@ func (w *WorkerProfile) CanAcceptTask() bool {
 // WorkloadForecast represents anticipated task volume for a specific zone and date.
 // Table: task.task_workload_forecasts
 type WorkloadForecast struct {
-	ID            uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID      uuid.UUID  `gorm:"type:uuid;not null"`
-	WarehouseID   uuid.UUID  `gorm:"type:uuid;not null"`
-	ZoneID        uuid.UUID  `gorm:"type:uuid;not null"`
-	ForecastDate  time.Time  `gorm:"type:date;not null"`
-	ExpectedTasks int        `gorm:"type:int;not null;default:0"`
-	PeakHour      *int16     `gorm:"type:smallint"`
-	CreatedAt     time.Time  `gorm:"type:timestamptz;default:now()"`
-	UpdatedAt     time.Time  `gorm:"type:timestamptz;default:now()"`
+	ID            uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID      uuid.UUID `gorm:"type:uuid;not null"`
+	WarehouseID   uuid.UUID `gorm:"type:uuid;not null"`
+	ZoneID        uuid.UUID `gorm:"type:uuid;not null"`
+	ForecastDate  time.Time `gorm:"type:date;not null"`
+	ExpectedTasks int       `gorm:"type:int;not null;default:0"`
+	PeakHour      *int16    `gorm:"type:smallint"`
+	CreatedAt     time.Time `gorm:"type:timestamptz;default:now()"`
+	UpdatedAt     time.Time `gorm:"type:timestamptz;default:now()"`
 }
 
 func (WorkloadForecast) TableName() string { return "task.task_workload_forecasts" }

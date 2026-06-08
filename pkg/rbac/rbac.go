@@ -113,6 +113,11 @@ const (
 	PermissionBillingAPBillMarkPaid     Permission = "billing.ap_bill.mark_paid"
 	PermissionBillingTaxRuleManage      Permission = "billing.tax_rule.manage"
 	PermissionBillingDiscountRuleManage Permission = "billing.discount_rule.manage"
+
+	PermissionInventoryAdjustCreate  Permission = "inventory.adjust.create"
+	PermissionInventoryAdjustApprove Permission = "inventory.adjust.approve"
+	PermissionInventoryHoldCreate    Permission = "inventory.hold.create"
+	PermissionInventoryHoldRelease   Permission = "inventory.hold.release"
 )
 
 // Of constructs a Permission string from module and action.

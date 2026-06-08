@@ -1,10 +1,13 @@
 package http
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/rifqyar/wms-backend/internal/shared"
+	"github.com/rifqyar/wms-backend/internal/task/domain"
 	"github.com/rifqyar/wms-backend/internal/task/usecase"
 	"github.com/rifqyar/wms-backend/pkg/response"
 )
@@ -37,6 +40,43 @@ func (h *Handler) UpsertWorkerProfile(c *gin.Context) {
 	}
 
 	response.OK(c, "Worker profile updated", nil)
+}
+
+type UpsertLaborStandardRequest struct {
+	TaskType        int16      `json:"task_type"`
+	StandardSeconds float64    `json:"standard_seconds"`
+	TravelSeconds   float64    `json:"travel_seconds"`
+	EffectiveFrom   *time.Time `json:"effective_from,omitempty"`
+	IsActive        *bool      `json:"is_active,omitempty"`
+}
+
+func (h *Handler) ListLaborStandards(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	rows, err := h.laborStandardsUC.List(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "labor standards retrieved", rows)
+}
+
+func (h *Handler) UpsertLaborStandard(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	var req UpsertLaborStandardRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	standard, err := h.laborStandardsUC.Upsert(ctx, usecase.UpsertLaborStandardInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)), UserID: uuid.UUID(shared.UserIDFrom(ctx)),
+		TaskType: domain.TaskType(req.TaskType), StandardSeconds: req.StandardSeconds, TravelSeconds: req.TravelSeconds,
+		EffectiveFrom: req.EffectiveFrom, IsActive: req.IsActive,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "labor standard saved", standard)
 }
 
 // TriggerOptimization godoc

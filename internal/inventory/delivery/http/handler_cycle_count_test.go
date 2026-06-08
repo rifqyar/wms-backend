@@ -35,6 +35,53 @@ func TestRegisterRoutesIncludesCycleCountEndpoints(t *testing.T) {
 	}
 }
 
+func TestRegisterRoutesIncludesStockAdjustmentEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	RegisterRoutes(engine.Group("/api/v1"), &Handler{}, func(c *gin.Context) {})
+	expected := map[string]bool{
+		"GET /api/v1/inventory/adjustments":              false,
+		"GET /api/v1/inventory/adjustments/:id":          false,
+		"POST /api/v1/inventory/adjustments":             false,
+		"POST /api/v1/inventory/adjustments/:id/submit":  false,
+		"POST /api/v1/inventory/adjustments/:id/approve": false,
+	}
+	for _, route := range engine.Routes() {
+		key := route.Method + " " + route.Path
+		if _, ok := expected[key]; ok {
+			expected[key] = true
+		}
+	}
+	for endpoint, found := range expected {
+		if !found {
+			t.Errorf("stock adjustment endpoint is not registered: %s", endpoint)
+		}
+	}
+}
+
+func TestRegisterRoutesIncludesInventoryHoldEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	RegisterRoutes(engine.Group("/api/v1"), &Handler{}, func(c *gin.Context) {})
+	expected := map[string]bool{
+		"GET /api/v1/inventory/holds":              false,
+		"GET /api/v1/inventory/holds/:id":          false,
+		"POST /api/v1/inventory/holds":             false,
+		"POST /api/v1/inventory/holds/:id/release": false,
+	}
+	for _, route := range engine.Routes() {
+		key := route.Method + " " + route.Path
+		if _, ok := expected[key]; ok {
+			expected[key] = true
+		}
+	}
+	for endpoint, found := range expected {
+		if !found {
+			t.Errorf("inventory hold endpoint is not registered: %s", endpoint)
+		}
+	}
+}
+
 func TestBlindCycleCountResponseHidesExpectedVarianceUntilPosted(t *testing.T) {
 	now := time.Now()
 	counted := 4.0

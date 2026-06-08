@@ -26,6 +26,8 @@ type Handler struct {
 	compensateUC        *usecase.CompensateMovementUseCase
 	listMovementsUC     *usecase.ListMovementsUseCase
 	cycleCountService   *usecase.CycleCountService
+	adjustmentService   *usecase.StockAdjustmentService
+	holdService         *usecase.InventoryHoldService
 }
 
 // NewHandler creates a new Inventory Handler.
@@ -36,6 +38,8 @@ func NewHandler(
 	compensateUC *usecase.CompensateMovementUseCase,
 	listMovementsUC *usecase.ListMovementsUseCase,
 	cycleCountService *usecase.CycleCountService,
+	adjustmentService *usecase.StockAdjustmentService,
+	holdService *usecase.InventoryHoldService,
 ) *Handler {
 	return &Handler{
 		getBalanceUC:        getUC,
@@ -44,6 +48,8 @@ func NewHandler(
 		compensateUC:        compensateUC,
 		listMovementsUC:     listMovementsUC,
 		cycleCountService:   cycleCountService,
+		adjustmentService:   adjustmentService,
+		holdService:         holdService,
 	}
 }
 
@@ -144,6 +150,56 @@ type CycleCountResponse struct {
 	PostedAt          *time.Time                 `json:"posted_at,omitempty"`
 	CreatedAt         time.Time                  `json:"created_at"`
 	Details           []CycleCountDetailResponse `json:"details"`
+}
+
+type AdjustmentDetailResponse struct {
+	ID            uuid.UUID `json:"id"`
+	ProductID     uuid.UUID `json:"product_id"`
+	BinLocationID uuid.UUID `json:"bin_location_id"`
+	BatchNo       string    `json:"batch_no"`
+	SerialNo      string    `json:"serial_no"`
+	QtyBefore     float64   `json:"qty_before"`
+	QtyAfter      float64   `json:"qty_after"`
+	QtyAdjustment float64   `json:"qty_adjustment"`
+	Remarks       string    `json:"remarks"`
+}
+
+type AdjustmentResponse struct {
+	ID               uuid.UUID                  `json:"id"`
+	AdjustmentNo     string                     `json:"adjustment_no"`
+	AdjustmentType   int16                      `json:"adjustment_type"`
+	AdjustmentReason string                     `json:"adjustment_reason"`
+	AdjustmentStatus int16                      `json:"adjustment_status"`
+	CreatedBy        *uuid.UUID                 `json:"created_by,omitempty"`
+	SubmittedBy      *uuid.UUID                 `json:"submitted_by,omitempty"`
+	SubmittedAt      *time.Time                 `json:"submitted_at,omitempty"`
+	ApprovedBy       *uuid.UUID                 `json:"approved_by,omitempty"`
+	ApprovedAt       *time.Time                 `json:"approved_at,omitempty"`
+	PostedBy         *uuid.UUID                 `json:"posted_by,omitempty"`
+	PostedAt         *time.Time                 `json:"posted_at,omitempty"`
+	CreatedAt        time.Time                  `json:"created_at"`
+	UpdatedAt        time.Time                  `json:"updated_at"`
+	Details          []AdjustmentDetailResponse `json:"details"`
+}
+
+type InventoryHoldResponse struct {
+	ID            uuid.UUID  `json:"id"`
+	ProductID     uuid.UUID  `json:"product_id"`
+	BinLocationID uuid.UUID  `json:"bin_location_id"`
+	BatchNo       string     `json:"batch_no"`
+	SerialNo      string     `json:"serial_no"`
+	HoldType      string     `json:"hold_type"`
+	HoldReason    string     `json:"hold_reason"`
+	HoldStatus    int16      `json:"hold_status"`
+	SourceStatus  int16      `json:"source_status"`
+	TargetStatus  int16      `json:"target_status"`
+	Qty           float64    `json:"qty"`
+	CreatedBy     *uuid.UUID `json:"created_by,omitempty"`
+	ReleasedBy    *uuid.UUID `json:"released_by,omitempty"`
+	ReleasedAt    *time.Time `json:"released_at,omitempty"`
+	ReleaseReason string     `json:"release_reason,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 // GetBalance handles GET /api/v1/inventory/balance/:product_id
@@ -672,6 +728,236 @@ func toCycleCountResponse(count *inv_domain.CycleCount) CycleCountResponse {
 	return out
 }
 
+type CreateAdjustmentRequest struct {
+	AdjustmentReason string                        `json:"adjustment_reason" validate:"required"`
+	Lines            []CreateAdjustmentLineRequest `json:"lines" validate:"required"`
+}
+
+type CreateAdjustmentLineRequest struct {
+	ProductID     string  `json:"product_id" validate:"required,uuid"`
+	BinLocationID string  `json:"bin_location_id" validate:"required,uuid"`
+	BatchNo       string  `json:"batch_no,omitempty"`
+	SerialNo      string  `json:"serial_no,omitempty"`
+	QtyAdjustment float64 `json:"qty_adjustment"`
+	Remarks       string  `json:"remarks,omitempty"`
+}
+
+func (h *Handler) CreateAdjustment(c *gin.Context) {
+	var req CreateAdjustmentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	if len(req.Lines) == 0 {
+		response.ValidationError(c, map[string]string{"lines": "at least one line is required"})
+		return
+	}
+	lines := make([]usecase.AdjustmentLineInput, 0, len(req.Lines))
+	for _, line := range req.Lines {
+		if errs := validator.ValidateStruct(line); errs != nil {
+			response.ValidationError(c, errs)
+			return
+		}
+		productID, _ := uuid.Parse(line.ProductID)
+		binID, _ := uuid.Parse(line.BinLocationID)
+		lines = append(lines, usecase.AdjustmentLineInput{
+			ProductID: productID, BinLocationID: binID, BatchNo: line.BatchNo, SerialNo: line.SerialNo,
+			QtyAdjustment: line.QtyAdjustment, Remarks: line.Remarks,
+		})
+	}
+
+	ctx := shared.ContextFromGin(c)
+	adj, err := h.adjustmentService.Create(ctx, usecase.CreateAdjustmentInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)),
+		UserID: uuid.UUID(shared.UserIDFrom(ctx)), AdjustmentReason: req.AdjustmentReason, Lines: lines,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "stock adjustment drafted", toAdjustmentResponse(adj))
+}
+
+func (h *Handler) ListAdjustments(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	rows, err := h.adjustmentService.List(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	out := make([]AdjustmentResponse, 0, len(rows))
+	for i := range rows {
+		out = append(out, toAdjustmentResponse(&rows[i]))
+	}
+	response.OK(c, "stock adjustments retrieved", out)
+}
+
+func (h *Handler) GetAdjustment(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	adj, err := h.adjustmentService.Get(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "stock adjustment retrieved", toAdjustmentResponse(adj))
+}
+
+func (h *Handler) SubmitAdjustment(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	adj, err := h.adjustmentService.Submit(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)), uuid.UUID(shared.UserIDFrom(ctx)), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "stock adjustment submitted", toAdjustmentResponse(adj))
+}
+
+func (h *Handler) ApproveAdjustment(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	adj, err := h.adjustmentService.Approve(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)), uuid.UUID(shared.UserIDFrom(ctx)), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "stock adjustment approved and posted", toAdjustmentResponse(adj))
+}
+
+func toAdjustmentResponse(adj *inv_domain.InventoryAdjustment) AdjustmentResponse {
+	out := AdjustmentResponse{
+		ID: adj.ID, AdjustmentNo: adj.AdjustmentNo, AdjustmentType: int16(adj.AdjustmentType), AdjustmentReason: adj.AdjustmentReason,
+		AdjustmentStatus: int16(adj.AdjustmentStatus), CreatedBy: adj.CreatedBy, SubmittedBy: adj.SubmittedBy, SubmittedAt: adj.SubmittedAt,
+		ApprovedBy: adj.ApprovedBy, ApprovedAt: adj.ApprovedAt, PostedBy: adj.PostedBy, PostedAt: adj.PostedAt,
+		CreatedAt: adj.CreatedAt, UpdatedAt: adj.UpdatedAt, Details: make([]AdjustmentDetailResponse, 0, len(adj.Details)),
+	}
+	for _, line := range adj.Details {
+		out.Details = append(out.Details, AdjustmentDetailResponse{
+			ID: line.ID, ProductID: line.ProductID, BinLocationID: line.BinLocationID, BatchNo: line.BatchNo, SerialNo: line.SerialNo,
+			QtyBefore: line.QtyBefore, QtyAfter: line.QtyAfter, QtyAdjustment: line.QtyAdjustment, Remarks: line.Remarks,
+		})
+	}
+	return out
+}
+
+type CreateHoldRequest struct {
+	ProductID     string  `json:"product_id" validate:"required,uuid"`
+	BinLocationID string  `json:"bin_location_id" validate:"required,uuid"`
+	BatchNo       string  `json:"batch_no,omitempty"`
+	SerialNo      string  `json:"serial_no,omitempty"`
+	Qty           float64 `json:"qty" validate:"required,positive_qty"`
+	HoldType      string  `json:"hold_type" validate:"required"`
+	HoldReason    string  `json:"hold_reason" validate:"required"`
+	TargetStatus  int16   `json:"target_status,omitempty"`
+}
+
+type ReleaseHoldRequest struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+func (h *Handler) CreateHold(c *gin.Context) {
+	var req CreateHoldRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	productID, _ := uuid.Parse(req.ProductID)
+	binID, _ := uuid.Parse(req.BinLocationID)
+	ctx := shared.ContextFromGin(c)
+	hold, err := h.holdService.Create(ctx, usecase.CreateHoldInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)), UserID: uuid.UUID(shared.UserIDFrom(ctx)),
+		ProductID: productID, BinLocationID: binID, BatchNo: req.BatchNo, SerialNo: req.SerialNo, Qty: req.Qty,
+		HoldType: req.HoldType, HoldReason: req.HoldReason, TargetStatus: inv_domain.InventoryStatus(req.TargetStatus),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "inventory hold placed", toInventoryHoldResponse(hold))
+}
+
+func (h *Handler) ListHolds(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	rows, err := h.holdService.List(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	out := make([]InventoryHoldResponse, 0, len(rows))
+	for i := range rows {
+		out = append(out, toInventoryHoldResponse(&rows[i]))
+	}
+	response.OK(c, "inventory holds retrieved", out)
+}
+
+func (h *Handler) GetHold(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	hold, err := h.holdService.Get(ctx, uuid.UUID(shared.MustTenantID(ctx)), uuid.UUID(shared.WarehouseIDFrom(ctx)), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "inventory hold retrieved", toInventoryHoldResponse(hold))
+}
+
+func (h *Handler) ReleaseHold(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	var req ReleaseHoldRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	hold, err := h.holdService.Release(ctx, usecase.ReleaseHoldInput{
+		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)), UserID: uuid.UUID(shared.UserIDFrom(ctx)),
+		ID: id, ReleaseReason: req.Reason,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "inventory hold released", toInventoryHoldResponse(hold))
+}
+
+func toInventoryHoldResponse(hold *inv_domain.InventoryHold) InventoryHoldResponse {
+	return InventoryHoldResponse{
+		ID: hold.ID, ProductID: hold.ProductID, BinLocationID: hold.BinLocationID, BatchNo: hold.BatchNo, SerialNo: hold.SerialNo,
+		HoldType: hold.HoldType, HoldReason: hold.HoldReason, HoldStatus: int16(hold.HoldStatus), SourceStatus: int16(hold.SourceStatus),
+		TargetStatus: int16(hold.TargetStatus), Qty: hold.Qty, CreatedBy: hold.CreatedBy, ReleasedBy: hold.ReleasedBy,
+		ReleasedAt: hold.ReleasedAt, ReleaseReason: hold.ReleaseReason, CreatedAt: hold.CreatedAt, UpdatedAt: hold.UpdatedAt,
+	}
+}
+
 // RegisterRoutes attaches Inventory routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	inv := rg.Group("/inventory")
@@ -720,6 +1006,42 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		inv.POST("/cycle-counts/:id/approve",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionApprove)),
 			h.ApproveCycleCount,
+		)
+		inv.GET("/adjustments",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.ListAdjustments,
+		)
+		inv.GET("/adjustments/:id",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.GetAdjustment,
+		)
+		inv.POST("/adjustments",
+			middleware.RequirePermission(rbac.PermissionInventoryAdjustCreate),
+			h.CreateAdjustment,
+		)
+		inv.POST("/adjustments/:id/submit",
+			middleware.RequirePermission(rbac.PermissionInventoryAdjustCreate),
+			h.SubmitAdjustment,
+		)
+		inv.POST("/adjustments/:id/approve",
+			middleware.RequirePermission(rbac.PermissionInventoryAdjustApprove),
+			h.ApproveAdjustment,
+		)
+		inv.GET("/holds",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.ListHolds,
+		)
+		inv.GET("/holds/:id",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.GetHold,
+		)
+		inv.POST("/holds",
+			middleware.RequirePermission(rbac.PermissionInventoryHoldCreate),
+			h.CreateHold,
+		)
+		inv.POST("/holds/:id/release",
+			middleware.RequirePermission(rbac.PermissionInventoryHoldRelease),
+			h.ReleaseHold,
 		)
 	}
 

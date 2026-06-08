@@ -10,15 +10,15 @@ import (
 // Table: projection.warehouse_daily_kpi
 // PK: (tenant_id, warehouse_id, record_date)
 type WarehouseDailyKPI struct {
-	TenantID            uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	WarehouseID         uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	RecordDate          time.Time `gorm:"type:date;not null;primaryKey"`
-	ReceivingVolume     float64   `gorm:"type:numeric(18,4);default:0"` // Total qty received
-	PutawayVolume       float64   `gorm:"type:numeric(18,4);default:0"` // Total qty put away
-	CrossDockVolume     float64   `gorm:"type:numeric(18,4);default:0"` // Total qty cross-docked
-	AvgPutawayTimeMins  float64   `gorm:"type:numeric(10,2);default:0"` // Avg time from receiving to putaway
-	DockUtilizationPct  float64   `gorm:"type:numeric(5,2);default:0"`  // Dock utilization percentage
-	UpdatedAt           time.Time `gorm:"type:timestamptz;default:now()"`
+	TenantID           uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	WarehouseID        uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	RecordDate         time.Time `gorm:"type:date;not null;primaryKey"`
+	ReceivingVolume    float64   `gorm:"type:numeric(18,4);default:0"` // Total qty received
+	PutawayVolume      float64   `gorm:"type:numeric(18,4);default:0"` // Total qty put away
+	CrossDockVolume    float64   `gorm:"type:numeric(18,4);default:0"` // Total qty cross-docked
+	AvgPutawayTimeMins float64   `gorm:"type:numeric(10,2);default:0"` // Avg time from receiving to putaway
+	DockUtilizationPct float64   `gorm:"type:numeric(5,2);default:0"`  // Dock utilization percentage
+	UpdatedAt          time.Time `gorm:"type:timestamptz;default:now()"`
 }
 
 func (WarehouseDailyKPI) TableName() string { return "projection.warehouse_daily_kpi" }
@@ -27,14 +27,19 @@ func (WarehouseDailyKPI) TableName() string { return "projection.warehouse_daily
 // Table: projection.worker_daily_productivity
 // PK: (tenant_id, warehouse_id, user_id, record_date)
 type WorkerDailyProductivity struct {
-	TenantID            uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	WarehouseID         uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	UserID              uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	RecordDate          time.Time `gorm:"type:date;not null;primaryKey"`
-	TasksCompleted      int       `gorm:"type:int;default:0"`
-	AvgTaskDurationSecs float64   `gorm:"type:numeric(10,2);default:0"`
-	TotalActiveHours    float64   `gorm:"type:numeric(10,2);default:0"`
-	UpdatedAt           time.Time `gorm:"type:timestamptz;default:now()"`
+	TenantID             uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	WarehouseID          uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	UserID               uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	RecordDate           time.Time `gorm:"type:date;not null;primaryKey"`
+	TasksCompleted       int       `gorm:"type:int;default:0"`
+	AvgTaskDurationSecs  float64   `gorm:"type:numeric(10,2);default:0"`
+	TotalActiveHours     float64   `gorm:"type:numeric(10,2);default:0"`
+	ExpectedDurationSecs float64   `gorm:"type:numeric(12,2);default:0"`
+	ActualDurationSecs   float64   `gorm:"type:numeric(12,2);default:0"`
+	TravelTimeSecs       float64   `gorm:"type:numeric(12,2);default:0"`
+	ProductivityPct      float64   `gorm:"type:numeric(7,2);default:0"`
+	UtilizationPct       float64   `gorm:"type:numeric(7,2);default:0"`
+	UpdatedAt            time.Time `gorm:"type:timestamptz;default:now()"`
 }
 
 func (WorkerDailyProductivity) TableName() string { return "projection.worker_daily_productivity" }
@@ -43,14 +48,14 @@ func (WorkerDailyProductivity) TableName() string { return "projection.worker_da
 // Table: projection.supplier_performance
 // PK: (tenant_id, supplier_id)
 type SupplierPerformance struct {
-	TenantID            uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	SupplierID          uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	TotalDeliveries     int       `gorm:"type:int;default:0"`
-	OnTimeDeliveries    int       `gorm:"type:int;default:0"`
-	TotalItemsReceived  float64   `gorm:"type:numeric(18,4);default:0"`
-	TotalItemsRejected  float64   `gorm:"type:numeric(18,4);default:0"`
-	QCRejectionRatePct  float64   `gorm:"type:numeric(5,2);default:0"`
-	UpdatedAt           time.Time `gorm:"type:timestamptz;default:now()"`
+	TenantID           uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	SupplierID         uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	TotalDeliveries    int       `gorm:"type:int;default:0"`
+	OnTimeDeliveries   int       `gorm:"type:int;default:0"`
+	TotalItemsReceived float64   `gorm:"type:numeric(18,4);default:0"`
+	TotalItemsRejected float64   `gorm:"type:numeric(18,4);default:0"`
+	QCRejectionRatePct float64   `gorm:"type:numeric(5,2);default:0"`
+	UpdatedAt          time.Time `gorm:"type:timestamptz;default:now()"`
 }
 
 func (SupplierPerformance) TableName() string { return "projection.supplier_performance" }
@@ -90,14 +95,14 @@ func (ProductABCAnalysis) TableName() string { return "projection.product_abc_an
 // Table: projection.inventory_aging
 // PK: (tenant_id, warehouse_id, product_id)
 type InventoryAging struct {
-	TenantID        uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	WarehouseID     uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	ProductID       uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
-	Qty0To30Days    float64   `gorm:"type:numeric(18,4);default:0"`
-	Qty31To60Days   float64   `gorm:"type:numeric(18,4);default:0"`
-	Qty61To90Days   float64   `gorm:"type:numeric(18,4);default:0"`
-	QtyOver90Days   float64   `gorm:"type:numeric(18,4);default:0"`
-	CalculatedAt    time.Time `gorm:"type:timestamptz;default:now()"`
+	TenantID      uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	WarehouseID   uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	ProductID     uuid.UUID `gorm:"type:uuid;not null;primaryKey"`
+	Qty0To30Days  float64   `gorm:"type:numeric(18,4);default:0"`
+	Qty31To60Days float64   `gorm:"type:numeric(18,4);default:0"`
+	Qty61To90Days float64   `gorm:"type:numeric(18,4);default:0"`
+	QtyOver90Days float64   `gorm:"type:numeric(18,4);default:0"`
+	CalculatedAt  time.Time `gorm:"type:timestamptz;default:now()"`
 }
 
 func (InventoryAging) TableName() string { return "projection.inventory_aging" }

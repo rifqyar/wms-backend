@@ -24,6 +24,7 @@ type Handler struct {
 
 	// Phase 12.4
 	upsertWorkerUC      *usecase.UpsertWorkerProfileUseCase
+	laborStandardsUC    *usecase.LaborStandardsUseCase
 	triggerOptUC        *usecase.TriggerOptimizationUseCase
 	completeTaskLaborUC *usecase.CompleteTaskWithLaborUseCase
 	timeoutScannerUC    *usecase.TaskTimeoutScannerUseCase
@@ -37,6 +38,7 @@ func NewHandler(
 	completeUC *usecase.CompleteTaskUseCase,
 	failTaskUC *usecase.FailTaskUseCase,
 	upsertWorkerUC *usecase.UpsertWorkerProfileUseCase,
+	laborStandardsUC *usecase.LaborStandardsUseCase,
 	triggerOptUC *usecase.TriggerOptimizationUseCase,
 	completeTaskLaborUC *usecase.CompleteTaskWithLaborUseCase,
 	timeoutScannerUC *usecase.TaskTimeoutScannerUseCase,
@@ -48,6 +50,7 @@ func NewHandler(
 		completeUC:          completeUC,
 		failTaskUC:          failTaskUC,
 		upsertWorkerUC:      upsertWorkerUC,
+		laborStandardsUC:    laborStandardsUC,
 		triggerOptUC:        triggerOptUC,
 		completeTaskLaborUC: completeTaskLaborUC,
 		timeoutScannerUC:    timeoutScannerUC,
@@ -82,6 +85,14 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		tasks.POST("/workers",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
 			h.UpsertWorkerProfile,
+		)
+		tasks.GET("/labor-standards",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleReports, rbac.ActionRead)),
+			h.ListLaborStandards,
+		)
+		tasks.POST("/labor-standards",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionCreate)),
+			h.UpsertLaborStandard,
 		)
 		tasks.POST("/optimize",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)),

@@ -17,6 +17,7 @@ import (
 	oms_domain "github.com/rifqyar/wms-backend/internal/oms/domain"
 	projection_domain "github.com/rifqyar/wms-backend/internal/projection/domain"
 	shared_domain "github.com/rifqyar/wms-backend/internal/shared/domain"
+	task_domain "github.com/rifqyar/wms-backend/internal/task/domain"
 	wms_domain "github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/pkg/rbac"
 )
@@ -878,6 +879,10 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionOutboundVAS), "Proses VAS", "outbound"},
 		{string(rbac.PermissionOutboundVASWaive), "Waive VAS", "outbound"},
 		{string(rbac.PermissionOutboundApprove), "Setujui Outbound", "outbound"},
+		{string(rbac.PermissionInventoryAdjustCreate), "Buat Penyesuaian Persediaan", rbac.ModuleInventory},
+		{string(rbac.PermissionInventoryAdjustApprove), "Setujui Penyesuaian Persediaan", rbac.ModuleInventory},
+		{string(rbac.PermissionInventoryHoldCreate), "Buat Hold Persediaan", rbac.ModuleInventory},
+		{string(rbac.PermissionInventoryHoldRelease), "Lepas Hold Persediaan", rbac.ModuleInventory},
 		{string(rbac.PermissionBillingARInvoiceView), "Lihat AR Invoice", rbac.ScopeBilling},
 		{string(rbac.PermissionBillingARInvoiceGenerate), "Generate AR Invoice", rbac.ScopeBilling},
 		{string(rbac.PermissionBillingARInvoiceApprove), "Setujui AR Invoice", rbac.ScopeBilling},
@@ -966,6 +971,8 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		warehouseOmsPermissionSet()...,
 	)
 	warehouseManagerPerms = append(warehouseManagerPerms, outboundPermissionSet()...)
+	warehouseManagerPerms = append(warehouseManagerPerms, inventoryAdjustmentPermissionSet()...)
+	warehouseManagerPerms = append(warehouseManagerPerms, inventoryHoldPermissionSet()...)
 	warehouseManagerPerms = append(warehouseManagerPerms,
 		string(rbac.PermissionBillingAPBillView),
 		string(rbac.PermissionBillingARInvoiceView),
@@ -997,8 +1004,8 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		{"PROCUREMENT_USER", "Procurement User", true, procurementUserPerms},
 		{"PURCHASING_ADMIN", "Purchasing Admin", true, purchasingAdminPerms},
 		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
-		{"MANAGER_TENANT", "Manager Tenant", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...)},
-		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...)},
+		{"MANAGER_TENANT", "Manager Tenant", true, append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...)},
+		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...)},
 		{"MANAGER_WAREHOUSE", "Manager / SPV Gudang", true, warehouseManagerPerms},
 		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionExecute}), outboundOperationalPermissionSet()...)},
 	}
@@ -1183,6 +1190,20 @@ func warehouseOmsPermissionSet() []string {
 		string(rbac.PermissionSalesOrderAllocate),
 	)
 	return perms
+}
+
+func inventoryAdjustmentPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionInventoryAdjustCreate),
+		string(rbac.PermissionInventoryAdjustApprove),
+	}
+}
+
+func inventoryHoldPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionInventoryHoldCreate),
+		string(rbac.PermissionInventoryHoldRelease),
+	}
 }
 
 func outboundPermissionSet() []string {
@@ -1469,6 +1490,9 @@ func seedOMSDemoData(data *seededData) error {
 		return err
 	}
 	if err := seedDemoCycleCount(db, frozen.ID, frozenWH.ID, chicken.ID, "PCK-A1-01"); err != nil {
+		return err
+	}
+	if err := seedDemoLaborStandards(db, frozen.ID, frozenWH.ID); err != nil {
 		return err
 	}
 	if err := seedDemoStock(db, indofood.ID, indoWH.ID, indoChicken.ID, "IND-A1-R1", "IND-CHKN-B2405", 250, ptrDate(time.Now().UTC().AddDate(0, 5, 0))); err != nil {
@@ -2012,6 +2036,26 @@ func seedDemoCycleCount(db *gorm.DB, tenantID, warehouseID, productID uuid.UUID,
 	}
 	return db.Omit("ID").Where("tenant_id = ? AND cycle_count_id = ? AND product_id = ? AND bin_location_id = ? AND batch_no = ?", tenantID, count.ID, productID, bin.ID, detail.BatchNo).
 		Assign(detail).FirstOrCreate(&detail).Error
+}
+
+func seedDemoLaborStandards(db *gorm.DB, tenantID, warehouseID uuid.UUID) error {
+	now := time.Now().UTC()
+	rows := []task_domain.LaborStandard{
+		{ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID, TaskType: task_domain.TaskTypePicking, StandardSeconds: 240, TravelSeconds: 45, EffectiveFrom: now, IsActive: true, CreatedAt: now, UpdatedAt: now},
+		{ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID, TaskType: task_domain.TaskTypePutaway, StandardSeconds: 300, TravelSeconds: 60, EffectiveFrom: now, IsActive: true, CreatedAt: now, UpdatedAt: now},
+		{ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID, TaskType: task_domain.TaskTypeReplenishment, StandardSeconds: 420, TravelSeconds: 90, EffectiveFrom: now, IsActive: true, CreatedAt: now, UpdatedAt: now},
+		{ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID, TaskType: task_domain.TaskTypeCycleCount, StandardSeconds: 180, TravelSeconds: 30, EffectiveFrom: now, IsActive: true, CreatedAt: now, UpdatedAt: now},
+		{ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID, TaskType: task_domain.TaskTypePacking, StandardSeconds: 210, TravelSeconds: 15, EffectiveFrom: now, IsActive: true, CreatedAt: now, UpdatedAt: now},
+	}
+	for i := range rows {
+		if err := db.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "warehouse_id"}, {Name: "task_type"}, {Name: "effective_from"}},
+			DoUpdates: clause.AssignmentColumns([]string{"standard_seconds", "travel_seconds", "is_active", "updated_at"}),
+		}).Create(&rows[i]).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func seedDemoLPN(db *gorm.DB, tenantID, warehouseID, productID, mixedProductID uuid.UUID) error {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	"github.com/rifqyar/wms-backend/internal/task/domain"
@@ -16,6 +17,9 @@ type LaborRepository interface {
 	FindWorkerProfile(ctx context.Context, userID uuid.UUID) (*domain.WorkerProfile, error)
 	UpdateWorkerProfile(ctx context.Context, profile *domain.WorkerProfile) error
 	ListAvailableWorkers(ctx context.Context, tenantID, warehouseID uuid.UUID, zoneID *uuid.UUID, requiredTaskType *domain.TaskType) ([]*domain.WorkerProfile, error)
+	UpsertLaborStandard(ctx context.Context, standard *domain.LaborStandard) error
+	ListLaborStandards(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]domain.LaborStandard, error)
+	FindActiveLaborStandard(ctx context.Context, tenantID, warehouseID uuid.UUID, taskType domain.TaskType) (*domain.LaborStandard, error)
 
 	// Workload Forecasts
 	SaveWorkloadForecast(ctx context.Context, forecast *domain.WorkloadForecast) error
@@ -73,6 +77,42 @@ func (r *laborRepository) ListAvailableWorkers(ctx context.Context, tenantID, wa
 	// Order by lowest active tasks, then lowest fatigue level
 	err := q.Order("active_tasks ASC, fatigue_level ASC").Find(&workers).Error
 	return workers, err
+}
+
+func (r *laborRepository) UpsertLaborStandard(ctx context.Context, standard *domain.LaborStandard) error {
+	return r.db(ctx).WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{
+			{Name: "tenant_id"}, {Name: "warehouse_id"}, {Name: "task_type"}, {Name: "effective_from"},
+		},
+		DoUpdates: clause.Assignments(map[string]interface{}{
+			"standard_seconds": standard.StandardSeconds,
+			"travel_seconds":   standard.TravelSeconds,
+			"is_active":        standard.IsActive,
+			"created_by":       standard.CreatedBy,
+			"updated_at":       standard.UpdatedAt,
+		}),
+	}).Create(standard).Error
+}
+
+func (r *laborRepository) ListLaborStandards(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]domain.LaborStandard, error) {
+	var rows []domain.LaborStandard
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID).
+		Order("task_type ASC, effective_from DESC").
+		Find(&rows).Error
+	return rows, err
+}
+
+func (r *laborRepository) FindActiveLaborStandard(ctx context.Context, tenantID, warehouseID uuid.UUID, taskType domain.TaskType) (*domain.LaborStandard, error) {
+	var standard domain.LaborStandard
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND warehouse_id = ? AND task_type = ? AND is_active = true AND effective_from <= CURRENT_DATE", tenantID, warehouseID, taskType).
+		Order("effective_from DESC").
+		First(&standard).Error
+	if err != nil {
+		return nil, err
+	}
+	return &standard, nil
 }
 
 // ---- Workload Forecasts ----

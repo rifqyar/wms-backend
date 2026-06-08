@@ -169,7 +169,9 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	compensateUC := invUC.NewCompensateMovementUseCase(coreTxManager, stockRepo, movementRepo, log)
 	listMovementsUC := invUC.NewListMovementsUseCase(movementRepo)
 	cycleCountService := invUC.NewCycleCountService(coreTxManager, stockRepo, movementRepo, invRepo.NewCycleCountRepository(dbManager.Core()), outboxRepo, log)
-	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC, compensateUC, listMovementsUC, cycleCountService)
+	adjustmentService := invUC.NewStockAdjustmentService(coreTxManager, stockRepo, movementRepo, invRepo.NewAdjustmentRepository(dbManager.Core()), outboxRepo, log)
+	holdService := invUC.NewInventoryHoldService(coreTxManager, stockRepo, movementRepo, invRepo.NewHoldRepository(dbManager.Core()), outboxRepo, log)
+	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC, compensateUC, listMovementsUC, cycleCountService, adjustmentService, holdService)
 
 	// Inventory workers.
 	projUpdater := invProjection.NewStockSummaryUpdater(dbManager.Core(), log)
@@ -690,6 +692,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	// Phase 12.4 usecases
 	upsertWorkerUC := taskUC.NewUpsertWorkerProfileUseCase(baseTaskOrch, laborRepo)
+	laborStandardsUC := taskUC.NewLaborStandardsUseCase(baseTaskOrch, laborRepo)
 	taskBatchingEngine := taskUC.NewTaskBatchingEngine(baseTaskOrch, laborRepo)
 	triggerOptUC := taskUC.NewTriggerOptimizationUseCase(taskBatchingEngine)
 	completeTaskLaborUC := taskUC.NewCompleteTaskWithLaborUseCase(baseTaskOrch, laborRepo)
@@ -711,6 +714,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		completeTaskUC,
 		failTaskUC,
 		upsertWorkerUC,
+		laborStandardsUC,
 		triggerOptUC,
 		completeTaskLaborUC,
 		timeoutScannerUC,

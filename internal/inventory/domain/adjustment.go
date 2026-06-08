@@ -17,9 +17,14 @@ type InventoryAdjustment struct {
 	AdjustmentReason string           `gorm:"type:text"`
 	AdjustmentStatus AdjustmentStatus `gorm:"type:smallint;not null;default:0"`
 	CreatedBy        *uuid.UUID       `gorm:"type:uuid"`
+	SubmittedBy      *uuid.UUID       `gorm:"type:uuid"`
+	SubmittedAt      *time.Time       `gorm:"type:timestamptz"`
 	ApprovedBy       *uuid.UUID       `gorm:"type:uuid"`
 	ApprovedAt       *time.Time       `gorm:"type:timestamptz"`
+	PostedBy         *uuid.UUID       `gorm:"type:uuid"`
+	PostedAt         *time.Time       `gorm:"type:timestamptz"`
 	CreatedAt        time.Time        `gorm:"type:timestamptz;default:now()"`
+	UpdatedAt        time.Time        `gorm:"type:timestamptz;default:now()"`
 
 	// Association
 	Details []InventoryAdjustmentDetail `gorm:"foreignKey:AdjustmentID"`
@@ -29,7 +34,7 @@ func (InventoryAdjustment) TableName() string { return "inventory.inv_inventory_
 
 // IsPending returns true if the adjustment is awaiting approval.
 func (a *InventoryAdjustment) IsPending() bool {
-	return a.AdjustmentStatus == AdjustmentStatusPending
+	return a.AdjustmentStatus == AdjustmentStatusSubmitted
 }
 
 // Approve marks the adjustment as approved.
@@ -38,6 +43,7 @@ func (a *InventoryAdjustment) Approve(approverID uuid.UUID) {
 	a.ApprovedBy = &approverID
 	now := time.Now().UTC()
 	a.ApprovedAt = &now
+	a.UpdatedAt = now
 }
 
 // InventoryAdjustmentDetail is a single line in an adjustment.

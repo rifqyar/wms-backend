@@ -113,6 +113,7 @@ const (
 	ReferenceTypePutaway       ReferenceType = 10
 	ReferenceTypeQC            ReferenceType = 11
 	ReferenceTypeCrossDock     ReferenceType = 12
+	ReferenceTypeInventoryHold ReferenceType = 13
 )
 
 func (m ReferenceType) String() string {
@@ -141,6 +142,8 @@ func (m ReferenceType) String() string {
 		return "QC"
 	case ReferenceTypeCrossDock:
 		return "Cross Dock"
+	case ReferenceTypeInventoryHold:
+		return "Inventory Hold"
 	default:
 		return "unknown"
 	}
@@ -161,10 +164,11 @@ const (
 type AdjustmentStatus int16
 
 const (
-	AdjustmentStatusPending  AdjustmentStatus = 0
-	AdjustmentStatusApproved AdjustmentStatus = 1
-	AdjustmentStatusRejected AdjustmentStatus = 2
-	AdjustmentStatusApplied  AdjustmentStatus = 3
+	AdjustmentStatusDraft     AdjustmentStatus = 0
+	AdjustmentStatusSubmitted AdjustmentStatus = 1
+	AdjustmentStatusApproved  AdjustmentStatus = 2
+	AdjustmentStatusPosted    AdjustmentStatus = 3
+	AdjustmentStatusRejected  AdjustmentStatus = 9
 )
 
 // ---- Cycle Count Status ------------------------------------------------

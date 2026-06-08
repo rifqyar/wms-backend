@@ -229,6 +229,60 @@ func (uc *UpsertWorkerProfileUseCase) Execute(ctx context.Context, input UpsertW
 	return uc.LaborRepo.UpdateWorkerProfile(ctx, profile)
 }
 
+type UpsertLaborStandardInput struct {
+	TenantID        uuid.UUID
+	WarehouseID     uuid.UUID
+	UserID          uuid.UUID
+	TaskType        domain.TaskType `json:"task_type"`
+	StandardSeconds float64         `json:"standard_seconds"`
+	TravelSeconds   float64         `json:"travel_seconds"`
+	EffectiveFrom   *time.Time      `json:"effective_from,omitempty"`
+	IsActive        *bool           `json:"is_active,omitempty"`
+}
+
+type LaborStandardsUseCase struct {
+	BaseTaskOrchestration
+	LaborRepo repository.LaborRepository
+}
+
+func NewLaborStandardsUseCase(base BaseTaskOrchestration, laborRepo repository.LaborRepository) *LaborStandardsUseCase {
+	return &LaborStandardsUseCase{BaseTaskOrchestration: base, LaborRepo: laborRepo}
+}
+
+func (uc *LaborStandardsUseCase) List(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]domain.LaborStandard, error) {
+	return uc.LaborRepo.ListLaborStandards(ctx, tenantID, warehouseID)
+}
+
+func (uc *LaborStandardsUseCase) Upsert(ctx context.Context, input UpsertLaborStandardInput) (*domain.LaborStandard, error) {
+	if input.TaskType <= 0 {
+		return nil, apperr.ErrValidation("task_type is required")
+	}
+	if input.StandardSeconds <= 0 {
+		return nil, apperr.ErrValidation("standard_seconds must be positive")
+	}
+	if input.TravelSeconds < 0 {
+		return nil, apperr.ErrValidation("travel_seconds must not be negative")
+	}
+	now := time.Now().UTC()
+	effectiveFrom := now
+	if input.EffectiveFrom != nil {
+		effectiveFrom = *input.EffectiveFrom
+	}
+	active := true
+	if input.IsActive != nil {
+		active = *input.IsActive
+	}
+	standard := &domain.LaborStandard{
+		ID: uuid.New(), TenantID: input.TenantID, WarehouseID: input.WarehouseID, TaskType: input.TaskType,
+		StandardSeconds: input.StandardSeconds, TravelSeconds: input.TravelSeconds, EffectiveFrom: effectiveFrom,
+		IsActive: active, CreatedBy: &input.UserID, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := uc.LaborRepo.UpsertLaborStandard(ctx, standard); err != nil {
+		return nil, err
+	}
+	return standard, nil
+}
+
 // ==============================================================================
 
 type OptimizeQueueInput struct {
@@ -285,6 +339,24 @@ func (uc *CompleteTaskWithLaborUseCase) Execute(ctx context.Context, taskID uuid
 		// Complete the task
 		oldStatus := int16(task.TaskStatus)
 		task.Complete()
+		actualSecs := 0.0
+		if task.StartedAt != nil && task.CompletedAt != nil {
+			actualSecs = task.CompletedAt.Sub(*task.StartedAt).Seconds()
+		}
+		expectedSecs := actualSecs
+		travelSecs := 0.0
+		if standard, err := uc.LaborRepo.FindActiveLaborStandard(txCtx, task.TenantID, task.WarehouseID, task.TaskType); err == nil && standard != nil {
+			travelSecs = standard.TravelSeconds
+			expectedSecs = standard.StandardSeconds + standard.TravelSeconds
+		}
+		productivityPct := 0.0
+		if actualSecs > 0 && expectedSecs > 0 {
+			productivityPct = (expectedSecs / actualSecs) * 100
+		}
+		task.ActualDurationSecs = actualSecs
+		task.ExpectedDurationSecs = expectedSecs
+		task.TravelTimeSecs = travelSecs
+		task.ProductivityPct = productivityPct
 		if err := uc.TaskRepo.Update(txCtx, task); err != nil {
 			return err
 		}
@@ -322,6 +394,10 @@ func (uc *CompleteTaskWithLaborUseCase) Execute(ctx context.Context, taskID uuid
 
 		_ = uc.emitOutboxEvent(txCtx, task.TenantID, task.ID, "Task", "TaskCompleted", map[string]any{
 			"task_id": task.ID, "user_id": userID, "task_type": task.TaskType,
+			"expected_duration_secs": task.ExpectedDurationSecs,
+			"actual_duration_secs":   task.ActualDurationSecs,
+			"travel_time_secs":       task.TravelTimeSecs,
+			"productivity_pct":       task.ProductivityPct,
 		})
 
 		return nil
