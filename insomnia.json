@@ -23,6 +23,7 @@
       "data": {
         "base_url": "http://localhost:8080/api/v1",
         "jwt_token": "",
+        "warehouse_id": "REPLACE_WITH_WAREHOUSE_UUID",
         "frozen_tenant_id": "11111111-1111-1111-1111-111111111111",
         "frozen_admin_email": "admin.tenant@FROZEN.wms.local",
         "frozen_finance_admin_email": "finance.admin@FROZEN.wms.local",
@@ -37,6 +38,7 @@
         "&": [
           "base_url",
           "jwt_token",
+          "warehouse_id",
           "frozen_tenant_id",
           "frozen_admin_email",
           "frozen_finance_admin_email",
@@ -1211,6 +1213,347 @@
         "token": "{{ _.jwt_token }}"
       },
       "metaSortKey": -1477000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "fld_system_observability",
+      "parentId": "wrk_1",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "name": "9. Workflow, Events & Observability",
+      "description": "Batch 9 event health, DLQ retry, worker heartbeat, and workflow integration endpoints.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": -1470000000000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "req_system_event_health",
+      "parentId": "fld_system_observability",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/system/events/health",
+      "name": "Event Health Summary",
+      "description": "Reads pending outbox, failed outbox, DLQ depth, and worker heartbeat health.",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1469000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_system_dlq",
+      "parentId": "fld_system_observability",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/system/events/dlq",
+      "name": "List Dead Letter Queue",
+      "description": "Lists outbox events escalated to the dead-letter queue for manual inspection.",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1468000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_system_dlq_retry",
+      "parentId": "fld_system_observability",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/system/events/dlq/retry",
+      "name": "Retry DLQ Record",
+      "description": "Requeues a failed outbox event by DLQ row UUID.",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n\t\"record_id\": \"REPLACE_WITH_DLQ_UUID\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1467000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_system_worker_heartbeats",
+      "parentId": "fld_system_observability",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/system/workers/heartbeat",
+      "name": "Worker Heartbeats",
+      "description": "Reads worker heartbeat status for outbox and projection workers.",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1466000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "fld_reporting_documents",
+      "parentId": "wrk_1",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "name": "20. Reporting, Analytics & Documents",
+      "description": "Enterprise reporting, async exports, document generation, and document downloads.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": -1450000000000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "req_reporting_ar_aging",
+      "parentId": "fld_reporting_documents",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/reporting/financial/ar-aging?as_of_date=2026-06-10&page=1&limit=50&sort_by=due_date&sort_order=asc",
+      "name": "AR Aging",
+      "description": "Point-in-time AR aging report.",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1449000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_reporting_ap_aging",
+      "parentId": "fld_reporting_documents",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/reporting/financial/ap-aging?as_of_date=2026-06-10&page=1&limit=50&sort_by=due_date&sort_order=asc",
+      "name": "AP Aging",
+      "description": "Point-in-time AP aging report.",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1448000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_reporting_inventory_aging",
+      "parentId": "fld_reporting_documents",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/reporting/operational/inventory-aging?as_of_date=2026-06-10&page=1&limit=50&sort_by=age_days&sort_order=desc",
+      "name": "Inventory Aging",
+      "description": "Warehouse-scoped point-in-time inventory aging report.",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "X-Warehouse-ID",
+          "value": "{{ _.warehouse_id }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1447000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_reporting_worker_productivity",
+      "parentId": "fld_reporting_documents",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/reporting/operational/worker-productivity?date_from=2026-06-01&date_to=2026-06-10&timezone=Asia%2FJakarta&daily_cutoff_time=06%3A00%3A00&page=1&limit=50",
+      "name": "Worker Productivity",
+      "description": "Timezone-aware worker productivity report.",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "X-Warehouse-ID",
+          "value": "{{ _.warehouse_id }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1446000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_reporting_export_ar",
+      "parentId": "fld_reporting_documents",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/reporting/exports",
+      "name": "Request AR Export",
+      "description": "Queues an async AR aging export and returns a job id.",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n\t\"report_code\": \"ar_aging\",\n\t\"format\": \"xlsx\",\n\t\"as_of_date\": \"2026-06-10\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1445000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_documents_list",
+      "parentId": "fld_reporting_documents",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/documents?page=1&limit=50",
+      "name": "Documents List",
+      "description": "Lists generated document metadata.",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1444000000000,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_documents_generate_invoice",
+      "parentId": "fld_reporting_documents",
+      "modified": 1700000000000,
+      "created": 1700000000000,
+      "url": "{{ _.base_url }}/documents/invoices/REPLACE_WITH_AR_INVOICE_UUID/generate",
+      "name": "Generate Sales Invoice PDF",
+      "description": "Queues async sales invoice PDF generation.",
+      "method": "POST",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "X-Warehouse-ID",
+          "value": "{{ _.warehouse_id }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.jwt_token }}"
+      },
+      "metaSortKey": -1443000000000,
       "isPrivate": false,
       "settingStoreCookies": true,
       "settingSendCookies": true,

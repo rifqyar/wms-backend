@@ -66,6 +66,9 @@ func SeedMasterData() (*seededData, error) {
 	if err := seedFormMaster(data); err != nil {
 		return nil, fmt.Errorf("seed forms: %w", err)
 	}
+	if err := seedWorkflowMaster(data); err != nil {
+		return nil, fmt.Errorf("seed workflow master: %w", err)
+	}
 	if err := seedOMSDemoData(data); err != nil {
 		return nil, fmt.Errorf("seed oms demo data: %w", err)
 	}
@@ -793,6 +796,8 @@ func seedPermissions(db *gorm.DB) (map[string]*iam_domain.Permission, error) {
 		rbac.ModuleTask,
 		rbac.ModuleAuditLog,
 		rbac.ModuleReports,
+		rbac.ModuleReporting,
+		rbac.ModuleDocument,
 	}
 	actions := []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}
 
@@ -896,6 +901,14 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionBillingAPBillMarkPaid), "Tandai AP Vendor Bill Lunas", rbac.ScopeBilling},
 		{string(rbac.PermissionBillingTaxRuleManage), "Kelola Tax Rule", rbac.ScopeBilling},
 		{string(rbac.PermissionBillingDiscountRuleManage), "Kelola Discount Rule", rbac.ScopeBilling},
+		{string(rbac.PermissionReportingFinancialARAgingView), "Lihat Laporan AR Aging", rbac.ModuleReporting},
+		{string(rbac.PermissionReportingFinancialAPAgingView), "Lihat Laporan AP Aging", rbac.ModuleReporting},
+		{string(rbac.PermissionReportingOperationalInventoryAgingView), "Lihat Laporan Inventory Aging", rbac.ModuleReporting},
+		{string(rbac.PermissionReportingOperationalWorkerProductivityView), "Lihat Laporan Produktivitas Pekerja", rbac.ModuleReporting},
+		{string(rbac.PermissionReportingExport), "Ekspor Laporan", rbac.ModuleReporting},
+		{string(rbac.PermissionDocumentGenerate), "Generate Dokumen", rbac.ModuleDocument},
+		{string(rbac.PermissionDocumentDownload), "Unduh Dokumen", rbac.ModuleDocument},
+		{string(rbac.PermissionDocumentTemplateManage), "Kelola Template Dokumen", rbac.ModuleDocument},
 	}
 }
 
@@ -927,6 +940,8 @@ func moduleName(module string) string {
 		rbac.ModuleTask:      "Tugas",
 		rbac.ModuleAuditLog:  "Audit",
 		rbac.ModuleReports:   "Laporan",
+		rbac.ModuleReporting: "Reporting",
+		rbac.ModuleDocument:  "Dokumen",
 	}
 	if v, ok := names[module]; ok {
 		return v
@@ -977,14 +992,20 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		string(rbac.PermissionBillingAPBillView),
 		string(rbac.PermissionBillingARInvoiceView),
 	)
+	warehouseManagerPerms = append(warehouseManagerPerms, operationalReportingPermissionSet()...)
+	warehouseManagerPerms = append(warehouseManagerPerms, documentOperatorPermissionSet()...)
 
 	financeAdminPerms := billingAdminPermissionSet()
+	financeAdminPerms = append(financeAdminPerms, financialReportingPermissionSet()...)
+	financeAdminPerms = append(financeAdminPerms, documentOperatorPermissionSet()...)
 	arStaffPerms := arBillingPermissionSet()
 	apStaffPerms := apBillingPermissionSet()
 	viewerPerms := append(enterpriseReadOnlyPermissionSet(),
 		string(rbac.PermissionBillingARInvoiceView),
 		string(rbac.PermissionBillingAPBillView),
 	)
+	viewerPerms = append(viewerPerms, reportingReadOnlyPermissionSet()...)
+	viewerPerms = append(viewerPerms, string(rbac.PermissionDocumentDownload))
 
 	roleDefs := []struct {
 		code   string
@@ -1004,8 +1025,8 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		{"PROCUREMENT_USER", "Procurement User", true, procurementUserPerms},
 		{"PURCHASING_ADMIN", "Purchasing Admin", true, purchasingAdminPerms},
 		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
-		{"MANAGER_TENANT", "Manager Tenant", true, append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...)},
-		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...)},
+		{"MANAGER_TENANT", "Manager Tenant", true, append(append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), reportingOperatorPermissionSet()...), documentOperatorPermissionSet()...)},
+		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), operationalReportingPermissionSet()...), documentOperatorPermissionSet()...)},
 		{"MANAGER_WAREHOUSE", "Manager / SPV Gudang", true, warehouseManagerPerms},
 		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionExecute}), outboundOperationalPermissionSet()...)},
 	}
@@ -1159,6 +1180,44 @@ func apBillingPermissionSet() []string {
 		string(rbac.PermissionBillingAPBillApprove),
 		string(rbac.PermissionBillingAPBillReject),
 		string(rbac.PermissionBillingAPBillMarkPaid),
+	}
+}
+
+func financialReportingPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionReportingFinancialARAgingView),
+		string(rbac.PermissionReportingFinancialAPAgingView),
+		string(rbac.PermissionReportingExport),
+	}
+}
+
+func operationalReportingPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionReportingOperationalInventoryAgingView),
+		string(rbac.PermissionReportingOperationalWorkerProductivityView),
+		string(rbac.PermissionReportingExport),
+	}
+}
+
+func reportingReadOnlyPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionReportingFinancialARAgingView),
+		string(rbac.PermissionReportingFinancialAPAgingView),
+		string(rbac.PermissionReportingOperationalInventoryAgingView),
+		string(rbac.PermissionReportingOperationalWorkerProductivityView),
+	}
+}
+
+func reportingOperatorPermissionSet() []string {
+	perms := reportingReadOnlyPermissionSet()
+	perms = append(perms, string(rbac.PermissionReportingExport))
+	return perms
+}
+
+func documentOperatorPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionDocumentGenerate),
+		string(rbac.PermissionDocumentDownload),
 	}
 }
 
@@ -2301,4 +2360,151 @@ func seedFormMaster(data *seededData) error {
 	}
 
 	return nil
+}
+
+func seedWorkflowMaster(data *seededData) error {
+	db := dbManager.Core()
+
+	for tenantCode, tenant := range data.Tenants {
+		if tenantCode == "PLATFORM" {
+			continue
+		}
+
+		for _, workflow := range wmsExecutionWorkflowCatalog() {
+			var workflowID uuid.UUID
+			if err := db.Raw(`
+				INSERT INTO workflow_definitions (
+					tenant_id,
+					workflow_code,
+					workflow_name,
+					module_code
+				)
+				VALUES (?, ?, ?, ?)
+				ON CONFLICT (tenant_id, workflow_code)
+				DO UPDATE SET
+					workflow_name = EXCLUDED.workflow_name,
+					module_code = EXCLUDED.module_code
+				RETURNING id
+			`, tenant.ID, workflow.code, workflow.name, workflow.module).Scan(&workflowID).Error; err != nil {
+				return err
+			}
+
+			for _, transition := range workflow.transitions {
+				rule, err := json.Marshal(map[string]any{
+					"action":              transition.action,
+					"permission":          transition.permission,
+					"outbox_event":        transition.outboxEvent,
+					"audit_required":      true,
+					"tenant_scoped":       true,
+					"warehouse_scoped":    true,
+					"approval_integrated": transition.approvalIntegrated,
+				})
+				if err != nil {
+					return err
+				}
+				if err := db.Exec(`
+					INSERT INTO workflow_transitions (
+						workflow_id,
+						from_status,
+						to_status,
+						transition_rule
+					)
+					VALUES (?, ?, ?, ?::jsonb)
+					ON CONFLICT (workflow_id, from_status, to_status)
+					DO UPDATE SET transition_rule = EXCLUDED.transition_rule
+				`, workflowID, transition.from, transition.to, string(rule)).Error; err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+type seededWorkflow struct {
+	code        string
+	name        string
+	module      string
+	transitions []seededWorkflowTransition
+}
+
+type seededWorkflowTransition struct {
+	from               int16
+	to                 int16
+	action             string
+	permission         string
+	outboxEvent        string
+	approvalIntegrated bool
+}
+
+func wmsExecutionWorkflowCatalog() []seededWorkflow {
+	return []seededWorkflow{
+		{
+			code:   "INV_ADJUSTMENT_APPROVAL",
+			name:   "Inventory Stock Adjustment Approval",
+			module: rbac.ModuleInventory,
+			transitions: []seededWorkflowTransition{
+				{from: 0, to: 1, action: "submit", permission: string(rbac.PermissionInventoryAdjustCreate), outboxEvent: "InventoryAdjustmentSubmitted", approvalIntegrated: true},
+				{from: 1, to: 2, action: "approve", permission: string(rbac.PermissionInventoryAdjustApprove), outboxEvent: "InventoryAdjustmentApproved", approvalIntegrated: true},
+				{from: 2, to: 3, action: "post", permission: string(rbac.PermissionInventoryAdjustApprove), outboxEvent: "InventoryAdjustmentPosted", approvalIntegrated: true},
+			},
+		},
+		{
+			code:   "INV_HOLD_RELEASE",
+			name:   "Inventory Quarantine Hold Release",
+			module: rbac.ModuleInventory,
+			transitions: []seededWorkflowTransition{
+				{from: 1, to: 2, action: "release", permission: string(rbac.PermissionInventoryHoldRelease), outboxEvent: "InventoryHoldReleased", approvalIntegrated: false},
+			},
+		},
+		{
+			code:   "INV_CYCLE_COUNT_BLIND",
+			name:   "Blind Cycle Count Workflow",
+			module: rbac.ModuleInventory,
+			transitions: []seededWorkflowTransition{
+				{from: 0, to: 1, action: "release", permission: string(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)), outboxEvent: "CycleCountReleased", approvalIntegrated: false},
+				{from: 1, to: 2, action: "count", permission: string(rbac.Of(rbac.ModuleInventory, rbac.ActionExecute)), outboxEvent: "CycleCountSubmitted", approvalIntegrated: false},
+				{from: 2, to: 3, action: "recount", permission: string(rbac.Of(rbac.ModuleInventory, rbac.ActionExecute)), outboxEvent: "CycleCountRecountRequired", approvalIntegrated: false},
+				{from: 2, to: 4, action: "approve", permission: string(rbac.Of(rbac.ModuleInventory, rbac.ActionApprove)), outboxEvent: "CycleCountApproved", approvalIntegrated: true},
+				{from: 4, to: 5, action: "post", permission: string(rbac.Of(rbac.ModuleInventory, rbac.ActionApprove)), outboxEvent: "CycleCountPosted", approvalIntegrated: true},
+			},
+		},
+		{
+			code:   "WMS_LPN_LIFECYCLE",
+			name:   "LPN Handling Unit Lifecycle",
+			module: rbac.ModuleWMS,
+			transitions: []seededWorkflowTransition{
+				{from: 0, to: 1, action: "receive", permission: string(rbac.Of(rbac.ModuleInventory, rbac.ActionCreate)), outboxEvent: "LPNReceived", approvalIntegrated: false},
+				{from: 1, to: 2, action: "qc_hold", permission: string(rbac.PermissionInventoryHoldCreate), outboxEvent: "LPNQCHeld", approvalIntegrated: false},
+				{from: 1, to: 3, action: "putaway", permission: string(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)), outboxEvent: "LPNPutaway", approvalIntegrated: false},
+				{from: 3, to: 4, action: "make_available", permission: string(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)), outboxEvent: "LPNAvailable", approvalIntegrated: false},
+				{from: 4, to: 5, action: "allocate", permission: string(rbac.PermissionOutboundAllocate), outboxEvent: "LPNAllocated", approvalIntegrated: false},
+				{from: 5, to: 6, action: "pick", permission: string(rbac.PermissionOutboundPick), outboxEvent: "LPNPicked", approvalIntegrated: false},
+				{from: 6, to: 7, action: "pack", permission: string(rbac.PermissionOutboundPack), outboxEvent: "LPNPacked", approvalIntegrated: false},
+				{from: 7, to: 8, action: "ship", permission: string(rbac.PermissionOutboundDispatch), outboxEvent: "LPNShipped", approvalIntegrated: false},
+				{from: 8, to: 9, action: "close", permission: string(rbac.PermissionOutboundDispatch), outboxEvent: "LPNClosed", approvalIntegrated: false},
+			},
+		},
+		{
+			code:   "WMS_REPLENISHMENT_EXECUTION",
+			name:   "Reserve to Pick-Face Replenishment",
+			module: rbac.ModuleWMS,
+			transitions: []seededWorkflowTransition{
+				{from: 0, to: 1, action: "generate_task", permission: string(rbac.PermissionOutboundReplenishmentGenerate), outboxEvent: "ReplenishmentGenerated", approvalIntegrated: false},
+				{from: 1, to: 2, action: "start", permission: string(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)), outboxEvent: "ReplenishmentStarted", approvalIntegrated: false},
+				{from: 2, to: 3, action: "confirm", permission: string(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)), outboxEvent: "ReplenishmentCompleted", approvalIntegrated: false},
+			},
+		},
+		{
+			code:   "TASK_LABOR_PRODUCTIVITY",
+			name:   "Task Labor Standards and Productivity",
+			module: rbac.ModuleTask,
+			transitions: []seededWorkflowTransition{
+				{from: 0, to: 1, action: "assign", permission: string(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)), outboxEvent: "TaskAssigned", approvalIntegrated: false},
+				{from: 1, to: 2, action: "start", permission: string(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)), outboxEvent: "TaskStarted", approvalIntegrated: false},
+				{from: 2, to: 3, action: "complete", permission: string(rbac.Of(rbac.ModuleWMS, rbac.ActionExecute)), outboxEvent: "TaskCompleted", approvalIntegrated: false},
+			},
+		},
+	}
 }

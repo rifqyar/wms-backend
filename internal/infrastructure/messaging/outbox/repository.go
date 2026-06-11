@@ -148,10 +148,28 @@ func (r *OutboxRepository) CountPending(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+// CountFailed returns the count of permanently failed outbox records.
+func (r *OutboxRepository) CountFailed(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).
+		Model(&int_domain.IntegrationOutbox{}).
+		Where("publish_status = ?", int_domain.PublishStatusFailed).
+		Count(&count).Error
+	return count, err
+}
+
+// CountDLQ returns the count of dead-letter queue records.
+func (r *OutboxRepository) CountDLQ(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).
+		Model(&obs_domain.DeadLetterQueue{}).
+		Count(&count).Error
+	return count, err
+}
+
 // DeleteDLQ removes a record from the dead-letter queue (after successful retry).
 func (r *OutboxRepository) DeleteDLQ(ctx context.Context, outboxID uuid.UUID) error {
 	return r.db.WithContext(ctx).
 		Where("payload->>'outbox_id' = ?", outboxID.String()).
 		Delete(&obs_domain.DeadLetterQueue{}).Error
 }
-

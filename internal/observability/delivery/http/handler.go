@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -35,6 +36,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			middleware.RequirePermission(rbac.Of(rbac.ModulePlatform, rbac.ActionRead)),
 			h.ListDLQ,
 		)
+		system.GET("/events/health",
+			middleware.RequirePermission(rbac.Of(rbac.ModulePlatform, rbac.ActionRead)),
+			h.EventHealth,
+		)
 		system.POST("/events/dlq/retry",
 			middleware.RequirePermission(rbac.Of(rbac.ModulePlatform, rbac.ActionExecute)),
 			h.RetryDLQ,
@@ -58,6 +63,57 @@ func (h *Handler) ListDLQ(c *gin.Context) {
 	}
 
 	response.OK(c, "dead-letter queue retrieved", records)
+}
+
+// ---- GET /api/v1/system/events/health ----
+
+type EventHealthResponse struct {
+	PendingOutbox    int64                     `json:"pending_outbox"`
+	FailedOutbox     int64                     `json:"failed_outbox"`
+	DLQDepth         int64                     `json:"dlq_depth"`
+	WorkerCount      int                       `json:"worker_count"`
+	UnhealthyWorkers int                       `json:"unhealthy_workers"`
+	Workers          []WorkerHeartbeatResponse `json:"workers"`
+}
+
+func (h *Handler) EventHealth(c *gin.Context) {
+	ctx := c.Request.Context()
+	pending, err := h.outboxRepo.CountPending(ctx)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	failed, err := h.outboxRepo.CountFailed(ctx)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	dlqDepth, err := h.outboxRepo.CountDLQ(ctx)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	workers, err := h.workerHeartbeatResponses(ctx)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	unhealthy := 0
+	for _, worker := range workers {
+		if !worker.IsHealthy {
+			unhealthy++
+		}
+	}
+
+	response.OK(c, "event health retrieved", EventHealthResponse{
+		PendingOutbox:    pending,
+		FailedOutbox:     failed,
+		DLQDepth:         dlqDepth,
+		WorkerCount:      len(workers),
+		UnhealthyWorkers: unhealthy,
+		Workers:          workers,
+	})
 }
 
 // ---- POST /api/v1/system/events/dlq/retry ----
@@ -117,10 +173,19 @@ type WorkerHeartbeatResponse struct {
 }
 
 func (h *Handler) ListWorkerHeartbeats(c *gin.Context) {
-	heartbeats, err := h.outboxRepo.FetchHeartbeats(c.Request.Context())
+	result, err := h.workerHeartbeatResponses(c.Request.Context())
 	if err != nil {
 		response.Error(c, err)
 		return
+	}
+
+	response.OK(c, "worker heartbeats retrieved", result)
+}
+
+func (h *Handler) workerHeartbeatResponses(ctx context.Context) ([]WorkerHeartbeatResponse, error) {
+	heartbeats, err := h.outboxRepo.FetchHeartbeats(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	now := time.Now().UTC()
@@ -135,6 +200,5 @@ func (h *Handler) ListWorkerHeartbeats(c *gin.Context) {
 			IsHealthy:     hb.WorkerStatus == 1 && age < 30, // Healthy if active and heartbeat < 30s old
 		})
 	}
-
-	response.OK(c, "worker heartbeats retrieved", result)
+	return result, nil
 }

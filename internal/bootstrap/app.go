@@ -25,6 +25,12 @@ import (
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	"github.com/rifqyar/wms-backend/internal/logviewer"
 
+	documentHTTP "github.com/rifqyar/wms-backend/internal/document/delivery/http"
+	documentRenderer "github.com/rifqyar/wms-backend/internal/document/renderer"
+	documentRepo "github.com/rifqyar/wms-backend/internal/document/repository"
+	documentStorage "github.com/rifqyar/wms-backend/internal/document/storage"
+	documentUC "github.com/rifqyar/wms-backend/internal/document/usecase"
+
 	iamHTTP "github.com/rifqyar/wms-backend/internal/iam/delivery/http"
 	iamRepo "github.com/rifqyar/wms-backend/internal/iam/repository"
 	iamUC "github.com/rifqyar/wms-backend/internal/iam/usecase"
@@ -32,6 +38,10 @@ import (
 	analyticsHTTP "github.com/rifqyar/wms-backend/internal/analytics/delivery/http"
 	analyticsRepo "github.com/rifqyar/wms-backend/internal/analytics/repository"
 	analyticsUC "github.com/rifqyar/wms-backend/internal/analytics/usecase"
+
+	reportingHTTP "github.com/rifqyar/wms-backend/internal/reporting/delivery/http"
+	reportingRepo "github.com/rifqyar/wms-backend/internal/reporting/repository"
+	reportingUC "github.com/rifqyar/wms-backend/internal/reporting/usecase"
 
 	masterHTTP "github.com/rifqyar/wms-backend/internal/master/delivery/http"
 	masterRepo "github.com/rifqyar/wms-backend/internal/master/repository"
@@ -194,6 +204,16 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	// Heavy Analytics Cron
 	analyticsBatchWorker := analytics.NewAnalyticsBatchWorker(dbManager.Core(), log, 24*time.Hour) // Runs daily
+
+	// ---- Document & Printing Center ------------------------------------
+	documentRepository := documentRepo.NewRepository(dbManager.Core(), dbManager.Platform())
+	documentService := documentUC.NewDocumentService(
+		documentRepository,
+		documentStorage.NewLocalStorage("./storage/documents"),
+		documentRenderer.NewPDFRenderer(),
+		outboxRepo,
+		log,
+	)
 
 	// ---- OMS Module ----------------------------------------------------
 
@@ -769,6 +789,14 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	wmsHTTP.RegisterRoutes(v1, wmsHandler, authMw)
 	taskHTTP.RegisterRoutes(v1, taskHandler, authMw)
 	obsHTTP.RegisterRoutes(v1, systemHandler, authMw)
+	documentHTTP.RegisterRoutes(v1, documentHTTP.NewHandler(documentService), authMw)
+
+	// ---- Reporting Module ----------------------------------------------
+	reportingRepo := reportingRepo.NewReportingRepository(dbManager.Core())
+	reportingUseCase := reportingUC.NewReportingUseCase(reportingRepo)
+	reportingExportService := reportingUC.NewExportService(reportingRepo, reportingUseCase, outboxRepo, outboxRepo, "./storage/report-exports", log)
+	reportingHandler := reportingHTTP.NewHandler(reportingUseCase, reportingExportService)
+	reportingHTTP.RegisterRoutes(v1, reportingHandler, authMw)
 
 	// ---- Analytics Module ----------------------------------------------
 	analyticsRepo := analyticsRepo.NewAnalyticsRepository(dbManager.Core())
@@ -792,7 +820,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		httpServer: srv,
 		dbManager:  dbManager,
 		redisCache: redisCache,
-		workers:    []Worker{projWorker, expiryWorker, outboxWorker, analyticsBatchWorker},
+		workers:    []Worker{projWorker, expiryWorker, outboxWorker, analyticsBatchWorker, documentService, reportingExportService},
 	}, nil
 }
 

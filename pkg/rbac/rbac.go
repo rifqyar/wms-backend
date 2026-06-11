@@ -40,6 +40,8 @@ const (
 	ModulePlatform  = "platform"
 	ModuleAuditLog  = "auditlog"
 	ModuleReports   = "reports"
+	ModuleReporting = "reporting"
+	ModuleDocument  = "document"
 )
 
 // Enterprise document scopes.
@@ -118,6 +120,16 @@ const (
 	PermissionInventoryAdjustApprove Permission = "inventory.adjust.approve"
 	PermissionInventoryHoldCreate    Permission = "inventory.hold.create"
 	PermissionInventoryHoldRelease   Permission = "inventory.hold.release"
+
+	PermissionReportingFinancialARAgingView              Permission = "reporting.financial.ar_aging.view"
+	PermissionReportingFinancialAPAgingView              Permission = "reporting.financial.ap_aging.view"
+	PermissionReportingOperationalInventoryAgingView     Permission = "reporting.operational.inventory_aging.view"
+	PermissionReportingOperationalWorkerProductivityView Permission = "reporting.operational.worker_productivity.view"
+	PermissionReportingExport                            Permission = "reporting.export"
+
+	PermissionDocumentGenerate       Permission = "document.generate"
+	PermissionDocumentDownload       Permission = "document.download"
+	PermissionDocumentTemplateManage Permission = "document.template.manage"
 )
 
 // Of constructs a Permission string from module and action.
