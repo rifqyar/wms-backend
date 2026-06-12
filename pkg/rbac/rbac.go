@@ -42,6 +42,7 @@ const (
 	ModuleReports   = "reports"
 	ModuleReporting = "reporting"
 	ModuleDocument  = "document"
+	ModuleTMS       = "tms"
 )
 
 // Enterprise document scopes.
@@ -52,6 +53,12 @@ const (
 	ScopeAllocation    = "allocation"
 	ScopeApproval      = "approval"
 	ScopeBilling       = "billing"
+	ScopeControlTower  = "control_tower"
+	ScopeAlerts        = "alerts"
+	ScopeYard          = "yard"
+	ScopeDock          = "dock"
+	ScopeCarrier       = "carrier"
+	ScopeAppointment   = "appointment"
 )
 
 // Enterprise OMS/WMS permissions. These are intentionally document-scoped so
@@ -130,6 +137,23 @@ const (
 	PermissionDocumentGenerate       Permission = "document.generate"
 	PermissionDocumentDownload       Permission = "document.download"
 	PermissionDocumentTemplateManage Permission = "document.template.manage"
+
+	PermissionControlTowerView Permission = "control_tower.view"
+
+	PermissionAlertsView        Permission = "alerts.view"
+	PermissionAlertsAcknowledge Permission = "alerts.acknowledge"
+	PermissionAlertsResolve     Permission = "alerts.resolve"
+	PermissionAlertsDismiss     Permission = "alerts.dismiss"
+
+	PermissionYardView          Permission = "yard.view"
+	PermissionYardManage        Permission = "yard.manage"
+	PermissionYardCheckIn       Permission = "yard.checkin"
+	PermissionYardCheckOut      Permission = "yard.checkout"
+	PermissionDockView          Permission = "dock.view"
+	PermissionDockAssign        Permission = "dock.assign"
+	PermissionDockExecute       Permission = "dock.execute"
+	PermissionCarrierManage     Permission = "carrier.manage"
+	PermissionAppointmentManage Permission = "appointment.manage"
 )
 
 // Of constructs a Permission string from module and action.

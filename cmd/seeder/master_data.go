@@ -798,6 +798,7 @@ func seedPermissions(db *gorm.DB) (map[string]*iam_domain.Permission, error) {
 		rbac.ModuleReports,
 		rbac.ModuleReporting,
 		rbac.ModuleDocument,
+		rbac.ModuleTMS,
 	}
 	actions := []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}
 
@@ -909,6 +910,20 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionDocumentGenerate), "Generate Dokumen", rbac.ModuleDocument},
 		{string(rbac.PermissionDocumentDownload), "Unduh Dokumen", rbac.ModuleDocument},
 		{string(rbac.PermissionDocumentTemplateManage), "Kelola Template Dokumen", rbac.ModuleDocument},
+		{string(rbac.PermissionControlTowerView), "Lihat Control Tower", rbac.ScopeControlTower},
+		{string(rbac.PermissionAlertsView), "Lihat Alert Center", rbac.ScopeAlerts},
+		{string(rbac.PermissionAlertsAcknowledge), "Acknowledge Alert", rbac.ScopeAlerts},
+		{string(rbac.PermissionAlertsResolve), "Resolve Alert", rbac.ScopeAlerts},
+		{string(rbac.PermissionAlertsDismiss), "Dismiss Alert", rbac.ScopeAlerts},
+		{string(rbac.PermissionYardView), "Lihat Yard", rbac.ScopeYard},
+		{string(rbac.PermissionYardManage), "Kelola Yard", rbac.ScopeYard},
+		{string(rbac.PermissionYardCheckIn), "Gate Check-In", rbac.ScopeYard},
+		{string(rbac.PermissionYardCheckOut), "Gate Check-Out", rbac.ScopeYard},
+		{string(rbac.PermissionDockView), "Lihat Dock", rbac.ScopeDock},
+		{string(rbac.PermissionDockAssign), "Assign Dock", rbac.ScopeDock},
+		{string(rbac.PermissionDockExecute), "Eksekusi Dock", rbac.ScopeDock},
+		{string(rbac.PermissionCarrierManage), "Kelola Carrier", rbac.ScopeCarrier},
+		{string(rbac.PermissionAppointmentManage), "Kelola Appointment", rbac.ScopeAppointment},
 	}
 }
 
@@ -942,6 +957,7 @@ func moduleName(module string) string {
 		rbac.ModuleReports:   "Laporan",
 		rbac.ModuleReporting: "Reporting",
 		rbac.ModuleDocument:  "Dokumen",
+		rbac.ModuleTMS:       "Transportasi",
 	}
 	if v, ok := names[module]; ok {
 		return v
@@ -994,10 +1010,13 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 	)
 	warehouseManagerPerms = append(warehouseManagerPerms, operationalReportingPermissionSet()...)
 	warehouseManagerPerms = append(warehouseManagerPerms, documentOperatorPermissionSet()...)
+	warehouseManagerPerms = append(warehouseManagerPerms, controlTowerOperatorPermissionSet()...)
+	warehouseManagerPerms = append(warehouseManagerPerms, yardDockOperatorPermissionSet()...)
 
 	financeAdminPerms := billingAdminPermissionSet()
 	financeAdminPerms = append(financeAdminPerms, financialReportingPermissionSet()...)
 	financeAdminPerms = append(financeAdminPerms, documentOperatorPermissionSet()...)
+	financeAdminPerms = append(financeAdminPerms, alertReadOnlyPermissionSet()...)
 	arStaffPerms := arBillingPermissionSet()
 	apStaffPerms := apBillingPermissionSet()
 	viewerPerms := append(enterpriseReadOnlyPermissionSet(),
@@ -1006,6 +1025,8 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 	)
 	viewerPerms = append(viewerPerms, reportingReadOnlyPermissionSet()...)
 	viewerPerms = append(viewerPerms, string(rbac.PermissionDocumentDownload))
+	viewerPerms = append(viewerPerms, alertReadOnlyPermissionSet()...)
+	viewerPerms = append(viewerPerms, yardDockReadOnlyPermissionSet()...)
 
 	roleDefs := []struct {
 		code   string
@@ -1025,10 +1046,10 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		{"PROCUREMENT_USER", "Procurement User", true, procurementUserPerms},
 		{"PURCHASING_ADMIN", "Purchasing Admin", true, purchasingAdminPerms},
 		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
-		{"MANAGER_TENANT", "Manager Tenant", true, append(append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), reportingOperatorPermissionSet()...), documentOperatorPermissionSet()...)},
-		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), operationalReportingPermissionSet()...), documentOperatorPermissionSet()...)},
+		{"MANAGER_TENANT", "Manager Tenant", true, append(append(append(append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask, rbac.ModuleTMS}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), reportingOperatorPermissionSet()...), documentOperatorPermissionSet()...), controlTowerOperatorPermissionSet()...), yardDockOperatorPermissionSet()...)},
+		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTMS}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), operationalReportingPermissionSet()...), documentOperatorPermissionSet()...), controlTowerOperatorPermissionSet()...), yardDockOperatorPermissionSet()...)},
 		{"MANAGER_WAREHOUSE", "Manager / SPV Gudang", true, warehouseManagerPerms},
-		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask}, []string{rbac.ActionRead, rbac.ActionExecute}), outboundOperationalPermissionSet()...)},
+		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleTMS}, []string{rbac.ActionRead, rbac.ActionExecute}), outboundOperationalPermissionSet()...), yardDockReadOnlyPermissionSet()...)},
 	}
 
 	for tenantCode, tenant := range data.Tenants {
@@ -1218,6 +1239,44 @@ func documentOperatorPermissionSet() []string {
 	return []string{
 		string(rbac.PermissionDocumentGenerate),
 		string(rbac.PermissionDocumentDownload),
+	}
+}
+
+func alertReadOnlyPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionControlTowerView),
+		string(rbac.PermissionAlertsView),
+	}
+}
+
+func controlTowerOperatorPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionControlTowerView),
+		string(rbac.PermissionAlertsView),
+		string(rbac.PermissionAlertsAcknowledge),
+		string(rbac.PermissionAlertsResolve),
+		string(rbac.PermissionAlertsDismiss),
+	}
+}
+
+func yardDockReadOnlyPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionYardView),
+		string(rbac.PermissionDockView),
+	}
+}
+
+func yardDockOperatorPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionYardView),
+		string(rbac.PermissionYardManage),
+		string(rbac.PermissionYardCheckIn),
+		string(rbac.PermissionYardCheckOut),
+		string(rbac.PermissionDockView),
+		string(rbac.PermissionDockAssign),
+		string(rbac.PermissionDockExecute),
+		string(rbac.PermissionCarrierManage),
+		string(rbac.PermissionAppointmentManage),
 	}
 }
 

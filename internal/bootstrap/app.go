@@ -18,7 +18,14 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 
 	"github.com/rifqyar/wms-backend/configs"
+	alertHTTP "github.com/rifqyar/wms-backend/internal/alerts/delivery/http"
+	alertRepo "github.com/rifqyar/wms-backend/internal/alerts/repository"
+	alertUC "github.com/rifqyar/wms-backend/internal/alerts/usecase"
+	alertWorker "github.com/rifqyar/wms-backend/internal/alerts/worker"
 	"github.com/rifqyar/wms-backend/internal/analytics"
+	controlTowerHTTP "github.com/rifqyar/wms-backend/internal/controltower/delivery/http"
+	controlTowerRepo "github.com/rifqyar/wms-backend/internal/controltower/repository"
+	controlTowerUC "github.com/rifqyar/wms-backend/internal/controltower/usecase"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/cache"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/database"
 	outbox "github.com/rifqyar/wms-backend/internal/infrastructure/messaging/outbox"
@@ -30,6 +37,10 @@ import (
 	documentRepo "github.com/rifqyar/wms-backend/internal/document/repository"
 	documentStorage "github.com/rifqyar/wms-backend/internal/document/storage"
 	documentUC "github.com/rifqyar/wms-backend/internal/document/usecase"
+
+	dashboardHTTP "github.com/rifqyar/wms-backend/internal/dashboard/delivery/http"
+	dashboardRepo "github.com/rifqyar/wms-backend/internal/dashboard/repository"
+	dashboardUC "github.com/rifqyar/wms-backend/internal/dashboard/usecase"
 
 	iamHTTP "github.com/rifqyar/wms-backend/internal/iam/delivery/http"
 	iamRepo "github.com/rifqyar/wms-backend/internal/iam/repository"
@@ -58,6 +69,9 @@ import (
 	omsUC "github.com/rifqyar/wms-backend/internal/oms/usecase"
 
 	taskWorker "github.com/rifqyar/wms-backend/internal/task/worker"
+	tmsHTTP "github.com/rifqyar/wms-backend/internal/tms/delivery/http"
+	tmsRepo "github.com/rifqyar/wms-backend/internal/tms/repository"
+	tmsUC "github.com/rifqyar/wms-backend/internal/tms/usecase"
 	wmsHTTP "github.com/rifqyar/wms-backend/internal/wms/delivery/http"
 	wmsRepo "github.com/rifqyar/wms-backend/internal/wms/repository"
 	wmsUC "github.com/rifqyar/wms-backend/internal/wms/usecase"
@@ -70,6 +84,7 @@ import (
 
 	"github.com/rifqyar/wms-backend/internal/observability"
 	obsHTTP "github.com/rifqyar/wms-backend/internal/observability/delivery/http"
+	obs_domain "github.com/rifqyar/wms-backend/internal/observability/domain"
 	"github.com/rifqyar/wms-backend/internal/shared/event"
 	"github.com/rifqyar/wms-backend/pkg/csrf"
 	"github.com/rifqyar/wms-backend/pkg/jwtutil"
@@ -202,6 +217,20 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	binHeatmapProj := projection.NewBinHeatmapProjection(dbManager.Core(), log)
 	outboxWorker.RegisterHandler("InventoryMovementCreated", binHeatmapProj.Handle)
 
+	// Alert Center rule engine: event-driven handlers plus time-based scheduler.
+	alertRepository := alertRepo.NewAlertRepository(dbManager.Core())
+	alertEngine := alertUC.NewAlertEngine(dbManager.Core(), alertRepository, log, alertUC.DefaultRuleConfig())
+	alertUseCase := alertUC.NewAlertUseCase(alertRepository)
+	alertHandler := alertHTTP.NewHandler(alertUseCase)
+	alertScheduler := alertWorker.NewScheduler(alertEngine, log, time.Minute)
+	outboxWorker.RegisterHandler("InventoryMovementCreated", alertEngine.HandleInventoryMovement)
+	outboxWorker.RegisterHandler("BackorderCreated", alertEngine.HandleBackorderCreated)
+	outboxWorker.RegisterHandler("ShipmentDeliveryFailed", alertEngine.HandleShipmentDeliveryFailed)
+	outboxWorker.RegisterHandler("TaskFailed", alertEngine.HandleTaskFailed)
+	outboxWorker.RegisterDLQHandler(func(ctx context.Context, record *obs_domain.DeadLetterQueue) error {
+		return alertEngine.HandleDLQMessage(ctx, record.ID, record.SourceSystem, record.Payload, record.ErrorMessage)
+	})
+
 	// Heavy Analytics Cron
 	analyticsBatchWorker := analytics.NewAnalyticsBatchWorker(dbManager.Core(), log, 24*time.Hour) // Runs daily
 
@@ -254,6 +283,12 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		getReturnOrderByIDUC,
 		billingUC,
 	)
+
+	// ---- TMS / Yard Management Module ----------------------------------
+
+	tmsRepository := tmsRepo.NewRepository(dbManager.Core())
+	tmsService := tmsUC.NewService(coreTxManager, tmsRepository, log)
+	tmsHandler := tmsHTTP.NewHandler(tmsService)
 
 	// ---- WMS Module ----------------------------------------------------
 
@@ -744,6 +779,16 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	systemHandler := obsHTTP.NewHandler(outboxRepo)
 
+	// ---- Dashboard CQRS Read Models ------------------------------------
+
+	dashboardRepository := dashboardRepo.NewDashboardRepository(dbManager.Core())
+	dashboardUseCase := dashboardUC.NewDashboardUseCase(dashboardRepository)
+	dashboardHandler := dashboardHTTP.NewHandler(dashboardUseCase)
+
+	controlTowerRepository := controlTowerRepo.NewControlTowerRepository(dbManager.Core())
+	controlTowerUseCase := controlTowerUC.NewControlTowerUseCase(controlTowerRepository)
+	controlTowerHandler := controlTowerHTTP.NewHandler(controlTowerUseCase)
+
 	// ---- Health Checker ------------------------------------------------
 
 	healthChecker := observability.NewHealthChecker(dbManager)
@@ -786,9 +831,13 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	masterHTTP.RegisterRoutes(v1, masterHandler, authMw)
 	invHTTP.RegisterRoutes(v1, invHandler, authMw)
 	omsHTTP.RegisterRoutes(v1, omsHandler, authMw)
+	tmsHTTP.RegisterRoutes(v1, tmsHandler, authMw)
 	wmsHTTP.RegisterRoutes(v1, wmsHandler, authMw)
 	taskHTTP.RegisterRoutes(v1, taskHandler, authMw)
 	obsHTTP.RegisterRoutes(v1, systemHandler, authMw)
+	dashboardHTTP.RegisterRoutes(v1, dashboardHandler, authMw)
+	controlTowerHTTP.RegisterRoutes(v1, controlTowerHandler, authMw)
+	alertHTTP.RegisterRoutes(v1, alertHandler, authMw)
 	documentHTTP.RegisterRoutes(v1, documentHTTP.NewHandler(documentService), authMw)
 
 	// ---- Reporting Module ----------------------------------------------
@@ -820,7 +869,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		httpServer: srv,
 		dbManager:  dbManager,
 		redisCache: redisCache,
-		workers:    []Worker{projWorker, expiryWorker, outboxWorker, analyticsBatchWorker, documentService, reportingExportService},
+		workers:    []Worker{projWorker, expiryWorker, outboxWorker, analyticsBatchWorker, alertScheduler, documentService, reportingExportService},
 	}, nil
 }
 

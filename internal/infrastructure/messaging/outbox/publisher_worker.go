@@ -47,16 +47,20 @@ var (
 // EventHandler processes a published outbox event payload.
 type EventHandler func(ctx context.Context, record *int_domain.IntegrationOutbox) error
 
+// DLQHandler processes records after they are moved to the dead-letter queue.
+type DLQHandler func(ctx context.Context, record *obs_domain.DeadLetterQueue) error
+
 // PublisherWorker polls the outbox table and dispatches pending events.
 // It uses SKIP LOCKED to allow multiple worker instances to run concurrently
 // without conflicting over the same records.
 type PublisherWorker struct {
-	repo       *OutboxRepository
-	handlers   map[string][]EventHandler
-	log        *zap.Logger
-	interval   time.Duration
-	batchSize  int
-	workerName string
+	repo        *OutboxRepository
+	handlers    map[string][]EventHandler
+	dlqHandlers []DLQHandler
+	log         *zap.Logger
+	interval    time.Duration
+	batchSize   int
+	workerName  string
 }
 
 // NewPublisherWorker creates a new outbox publisher worker.
@@ -80,6 +84,11 @@ func NewPublisherWorker(
 // Multiple handlers can be registered for the same event type.
 func (w *PublisherWorker) RegisterHandler(eventType string, handler EventHandler) {
 	w.handlers[eventType] = append(w.handlers[eventType], handler)
+}
+
+// RegisterDLQHandler registers a handler for dead-letter queue escalation.
+func (w *PublisherWorker) RegisterDLQHandler(handler DLQHandler) {
+	w.dlqHandlers = append(w.dlqHandlers, handler)
 }
 
 // Run starts the polling loop. It blocks until ctx is cancelled.
@@ -202,6 +211,14 @@ func (w *PublisherWorker) escalateToDLQ(ctx context.Context, record *int_domain.
 	}
 
 	outboxDLQTotal.Inc()
+	for _, handler := range w.dlqHandlers {
+		if err := handler(ctx, dlqRecord); err != nil {
+			w.log.Error("outbox: dlq handler failed",
+				zap.String("dlq_id", dlqRecord.ID.String()),
+				zap.Error(err),
+			)
+		}
+	}
 	w.log.Warn("outbox: record moved to dead-letter queue",
 		zap.String("record_id", record.ID.String()),
 		zap.String("event_type", record.EventType),
