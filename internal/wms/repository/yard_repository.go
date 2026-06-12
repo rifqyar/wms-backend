@@ -15,6 +15,7 @@ type YardRepository interface {
 	SaveYardSlot(ctx context.Context, slot *domain.YardSlot) error
 	FindAvailableYardSlot(ctx context.Context, tenantID, warehouseID uuid.UUID, slotType domain.YardSlotType) (*domain.YardSlot, error)
 	UpdateYardSlot(ctx context.Context, slot *domain.YardSlot) error
+	SetYardSlotOccupied(ctx context.Context, tenantID, warehouseID, slotID uuid.UUID, occupied bool) error
 	ListYardSlots(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]*domain.YardSlot, error)
 
 	// Trailer Tracking
@@ -61,6 +62,13 @@ func (r *yardRepository) FindAvailableYardSlot(ctx context.Context, tenantID, wa
 
 func (r *yardRepository) UpdateYardSlot(ctx context.Context, slot *domain.YardSlot) error {
 	return r.db(ctx).WithContext(ctx).Save(slot).Error
+}
+
+func (r *yardRepository) SetYardSlotOccupied(ctx context.Context, tenantID, warehouseID, slotID uuid.UUID, occupied bool) error {
+	return r.db(ctx).WithContext(ctx).
+		Model(&domain.YardSlot{}).
+		Where("tenant_id = ? AND warehouse_id = ? AND id = ?", tenantID, warehouseID, slotID).
+		Update("is_occupied", occupied).Error
 }
 
 func (r *yardRepository) ListYardSlots(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]*domain.YardSlot, error) {

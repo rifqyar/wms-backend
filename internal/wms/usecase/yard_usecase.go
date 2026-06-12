@@ -142,16 +142,7 @@ func (uc *MoveTrailerToDockUseCase) Execute(ctx context.Context, input MoveTrail
 
 		// Free up the yard slot
 		if trailer.YardSlotID != nil {
-			slot, err := uc.YardRepo.FindAvailableYardSlot(txCtx, input.TenantID, input.WarehouseID, domain.YardSlotTypeInbound)
-			// If we can't find the slot, that's OK - we'll just proceed
-			if err == nil && slot != nil {
-				// The slot is already not occupied since FindAvailable returns unoccupied ones
-				// We need to find the OCCUPIED one by ID instead
-			}
-			// Release the yard slot by updating directly
-			releaseSlot := &domain.YardSlot{ID: *trailer.YardSlotID}
-			releaseSlot.IsOccupied = false
-			if updateErr := uc.YardRepo.UpdateYardSlot(txCtx, releaseSlot); updateErr != nil {
+			if updateErr := uc.YardRepo.SetYardSlotOccupied(txCtx, input.TenantID, input.WarehouseID, *trailer.YardSlotID, false); updateErr != nil {
 				uc.Log.Warn("Failed to release yard slot", zap.Error(updateErr))
 			}
 		}
