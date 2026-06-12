@@ -26,6 +26,9 @@ import (
 	controlTowerHTTP "github.com/rifqyar/wms-backend/internal/controltower/delivery/http"
 	controlTowerRepo "github.com/rifqyar/wms-backend/internal/controltower/repository"
 	controlTowerUC "github.com/rifqyar/wms-backend/internal/controltower/usecase"
+	customerPortalHTTP "github.com/rifqyar/wms-backend/internal/customerportal/delivery/http"
+	customerPortalRepo "github.com/rifqyar/wms-backend/internal/customerportal/repository"
+	customerPortalUC "github.com/rifqyar/wms-backend/internal/customerportal/usecase"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/cache"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/database"
 	outbox "github.com/rifqyar/wms-backend/internal/infrastructure/messaging/outbox"
@@ -160,12 +163,13 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	sessionRepo := iamRepo.NewSessionRepository(dbManager.IAM())
 	credRepo := iamRepo.NewCredentialRepository(dbManager.IAM())
 	warehouseAccessRepo := iamRepo.NewWarehouseAccessRepository(dbManager.IAM())
+	portalAccountBindingRepo := iamRepo.NewPortalAccountBindingRepository(dbManager.IAM())
 	_ = iamRepo.NewRoleRepository(dbManager.IAM())
 	tenantRepo := iamRepo.NewTenantRepository(dbManager.Core())
 	iamWarehouseRepo := iamRepo.NewWarehouseRepository(dbManager.Core())
 
-	loginUC := iamUC.NewLoginUseCase(userRepo, credRepo, warehouseAccessRepo, sessionRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
-	refreshUC := iamUC.NewRefreshTokenUseCase(sessionRepo, userRepo, warehouseAccessRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
+	loginUC := iamUC.NewLoginUseCase(userRepo, credRepo, warehouseAccessRepo, portalAccountBindingRepo, sessionRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
+	refreshUC := iamUC.NewRefreshTokenUseCase(sessionRepo, userRepo, warehouseAccessRepo, portalAccountBindingRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
 	logoutUC := iamUC.NewLogoutUseCase(sessionRepo, log)
 	sessionUC := iamUC.NewSessionUseCase(sessionRepo, log)
 	tenantUC := iamUC.NewTenantUseCase(tenantRepo, log)
@@ -817,6 +821,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	dashboardUseCase := dashboardUC.NewDashboardUseCase(dashboardRepository)
 	dashboardHandler := dashboardHTTP.NewHandler(dashboardUseCase)
 
+	customerPortalRepository := customerPortalRepo.NewRepository(dbManager.Core(), dbManager.Platform())
+	customerPortalUseCase := customerPortalUC.NewCustomerPortalUseCase(customerPortalRepository)
+	customerPortalHandler := customerPortalHTTP.NewHandler(customerPortalUseCase)
+
 	controlTowerRepository := controlTowerRepo.NewControlTowerRepository(dbManager.Core())
 	controlTowerUseCase := controlTowerUC.NewControlTowerUseCase(controlTowerRepository)
 	controlTowerHandler := controlTowerHTTP.NewHandler(controlTowerUseCase)
@@ -868,6 +876,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	taskHTTP.RegisterRoutes(v1, taskHandler, authMw)
 	obsHTTP.RegisterRoutes(v1, systemHandler, authMw)
 	dashboardHTTP.RegisterRoutes(v1, dashboardHandler, authMw)
+	customerPortalHTTP.RegisterRoutes(v1, customerPortalHandler, authMw)
 	controlTowerHTTP.RegisterRoutes(v1, controlTowerHandler, authMw)
 	alertHTTP.RegisterRoutes(v1, alertHandler, authMw)
 	documentHTTP.RegisterRoutes(v1, documentHTTP.NewHandler(documentService), authMw)

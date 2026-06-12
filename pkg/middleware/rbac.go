@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 	"github.com/rifqyar/wms-backend/pkg/rbac"
 	"github.com/rifqyar/wms-backend/pkg/response"
@@ -72,4 +73,56 @@ func RequireWarehouseAccess(paramKey string) gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+// RequireCustomerPortal enforces that the authenticated principal is bound to
+// a customer account. Portal handlers must use the returned customer ID as the
+// repository filter instead of accepting customer_id from client input.
+func RequireCustomerPortal() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		principal := GetPrincipal(c)
+		if principal.PortalType != "CUSTOMER" || principal.CustomerID == "" {
+			response.Abort(c, apperr.ErrForbidden("customer portal account required"))
+			return
+		}
+		if _, err := uuid.Parse(principal.CustomerID); err != nil {
+			response.Abort(c, apperr.ErrForbidden("invalid customer portal account"))
+			return
+		}
+		c.Next()
+	}
+}
+
+// RequireSupplierPortal enforces that the authenticated principal is bound to
+// a supplier account. Portal handlers must use the returned supplier ID as the
+// repository filter instead of accepting supplier_id from client input.
+func RequireSupplierPortal() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		principal := GetPrincipal(c)
+		if principal.PortalType != "SUPPLIER" || principal.SupplierID == "" {
+			response.Abort(c, apperr.ErrForbidden("supplier portal account required"))
+			return
+		}
+		if _, err := uuid.Parse(principal.SupplierID); err != nil {
+			response.Abort(c, apperr.ErrForbidden("invalid supplier portal account"))
+			return
+		}
+		c.Next()
+	}
+}
+
+func CustomerIDFromPrincipal(c *gin.Context) uuid.UUID {
+	id, err := uuid.Parse(GetPrincipal(c).CustomerID)
+	if err != nil {
+		panic("middleware: CustomerIDFromPrincipal called without RequireCustomerPortal")
+	}
+	return id
+}
+
+func SupplierIDFromPrincipal(c *gin.Context) uuid.UUID {
+	id, err := uuid.Parse(GetPrincipal(c).SupplierID)
+	if err != nil {
+		panic("middleware: SupplierIDFromPrincipal called without RequireSupplierPortal")
+	}
+	return id
 }

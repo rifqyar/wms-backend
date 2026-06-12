@@ -29,20 +29,22 @@ const (
 
 // Module constants.
 const (
-	ModuleInventory = "inventory"
-	ModuleOMS       = "oms"
-	ModuleWMS       = "wms"
-	ModuleIAM       = "iam"
-	ModuleForms     = "forms"
-	ModuleWorkflow  = "workflow"
-	ModuleRules     = "rules"
-	ModuleTask      = "task"
-	ModulePlatform  = "platform"
-	ModuleAuditLog  = "auditlog"
-	ModuleReports   = "reports"
-	ModuleReporting = "reporting"
-	ModuleDocument  = "document"
-	ModuleTMS       = "tms"
+	ModuleInventory      = "inventory"
+	ModuleOMS            = "oms"
+	ModuleWMS            = "wms"
+	ModuleIAM            = "iam"
+	ModuleForms          = "forms"
+	ModuleWorkflow       = "workflow"
+	ModuleRules          = "rules"
+	ModuleTask           = "task"
+	ModulePlatform       = "platform"
+	ModuleAuditLog       = "auditlog"
+	ModuleReports        = "reports"
+	ModuleReporting      = "reporting"
+	ModuleDocument       = "document"
+	ModuleTMS            = "tms"
+	ModuleCustomerPortal = "customer_portal"
+	ModuleSupplierPortal = "supplier_portal"
 )
 
 // Enterprise document scopes.
@@ -154,6 +156,33 @@ const (
 	PermissionDockExecute       Permission = "dock.execute"
 	PermissionCarrierManage     Permission = "carrier.manage"
 	PermissionAppointmentManage Permission = "appointment.manage"
+
+	PermissionCustomerPortalAccess     Permission = "customer_portal.access"
+	PermissionCustomerPortalAdmin      Permission = "customer_portal.admin"
+	PermissionCustomerDashboardView    Permission = "customer.dashboard.view"
+	PermissionCustomerOrderView        Permission = "customer.order.view"
+	PermissionCustomerShipmentView     Permission = "customer.shipment.view"
+	PermissionCustomerInventoryView    Permission = "customer.inventory.view"
+	PermissionCustomerInvoiceView      Permission = "customer.invoice.view"
+	PermissionCustomerRMAView          Permission = "customer.rma.view"
+	PermissionCustomerRMACreate        Permission = "customer.rma.create"
+	PermissionCustomerDocumentDownload Permission = "customer.document.download"
+	PermissionCustomerAlertView        Permission = "customer.alert.view"
+	PermissionCustomerAnalyticsView    Permission = "customer.analytics.view"
+
+	PermissionSupplierPortalAccess      Permission = "supplier_portal.access"
+	PermissionSupplierPortalAdmin       Permission = "supplier_portal.admin"
+	PermissionSupplierDashboardView     Permission = "supplier.dashboard.view"
+	PermissionSupplierPurchaseOrderView Permission = "supplier.purchase_order.view"
+	PermissionSupplierASNView           Permission = "supplier.asn.view"
+	PermissionSupplierASNCreate         Permission = "supplier.asn.create"
+	PermissionSupplierASNUpdate         Permission = "supplier.asn.update"
+	PermissionSupplierASNSubmit         Permission = "supplier.asn.submit"
+	PermissionSupplierReceivingView     Permission = "supplier.receiving.view"
+	PermissionSupplierReturnView        Permission = "supplier.return.view"
+	PermissionSupplierDocumentDownload  Permission = "supplier.document.download"
+	PermissionSupplierPerformanceView   Permission = "supplier.performance.view"
+	PermissionSupplierAlertView         Permission = "supplier.alert.view"
 )
 
 // Of constructs a Permission string from module and action.
@@ -170,6 +199,9 @@ type Principal struct {
 	WarehouseIDs []string
 	Roles        []string
 	Permissions  []string
+	PortalType   string
+	CustomerID   string
+	SupplierID   string
 }
 
 // HasPermission checks if the principal holds the specified permission.

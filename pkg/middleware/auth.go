@@ -51,6 +51,9 @@ func Auth(jwtManager *jwtutil.Manager) gin.HandlerFunc {
 			WarehouseIDs: claims.WarehouseIDs,
 			Roles:        claims.Roles,
 			Permissions:  claims.Permissions,
+			PortalType:   claims.PortalType,
+			CustomerID:   claims.CustomerID,
+			SupplierID:   claims.SupplierID,
 		}
 
 		c.Set(string(ContextKeyPrincipal), principal)

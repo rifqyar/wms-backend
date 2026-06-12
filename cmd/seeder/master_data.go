@@ -946,6 +946,31 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionDockExecute), "Eksekusi Dock", rbac.ScopeDock},
 		{string(rbac.PermissionCarrierManage), "Kelola Carrier", rbac.ScopeCarrier},
 		{string(rbac.PermissionAppointmentManage), "Kelola Appointment", rbac.ScopeAppointment},
+		{string(rbac.PermissionCustomerPortalAccess), "Akses Customer Portal", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerPortalAdmin), "Kelola User Customer Portal", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerDashboardView), "Lihat Dashboard Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerOrderView), "Lihat Order Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerShipmentView), "Lihat Shipment Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerInventoryView), "Lihat Inventory Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerInvoiceView), "Lihat Invoice Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerRMAView), "Lihat RMA Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerRMACreate), "Buat RMA Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerDocumentDownload), "Unduh Dokumen Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerAlertView), "Lihat Alert Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionCustomerAnalyticsView), "Lihat Analytics Customer", rbac.ModuleCustomerPortal},
+		{string(rbac.PermissionSupplierPortalAccess), "Akses Supplier Portal", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierPortalAdmin), "Kelola User Supplier Portal", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierDashboardView), "Lihat Dashboard Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierPurchaseOrderView), "Lihat PO Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierASNView), "Lihat ASN Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierASNCreate), "Buat ASN Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierASNUpdate), "Ubah ASN Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierASNSubmit), "Submit ASN Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierReceivingView), "Lihat Receiving Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierReturnView), "Lihat Return Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierDocumentDownload), "Unduh Dokumen Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierPerformanceView), "Lihat Performance Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionSupplierAlertView), "Lihat Alert Supplier", rbac.ModuleSupplierPortal},
 	}
 }
 
@@ -966,20 +991,22 @@ func actionName(action string) string {
 
 func moduleName(module string) string {
 	names := map[string]string{
-		rbac.ModulePlatform:  "Platform",
-		rbac.ModuleIAM:       "Pengguna",
-		rbac.ModuleWMS:       "Gudang",
-		rbac.ModuleOMS:       "Pesanan",
-		rbac.ModuleInventory: "Persediaan",
-		rbac.ModuleForms:     "Form",
-		rbac.ModuleWorkflow:  "Alur Kerja",
-		rbac.ModuleRules:     "Aturan",
-		rbac.ModuleTask:      "Tugas",
-		rbac.ModuleAuditLog:  "Audit",
-		rbac.ModuleReports:   "Laporan",
-		rbac.ModuleReporting: "Reporting",
-		rbac.ModuleDocument:  "Dokumen",
-		rbac.ModuleTMS:       "Transportasi",
+		rbac.ModulePlatform:       "Platform",
+		rbac.ModuleIAM:            "Pengguna",
+		rbac.ModuleWMS:            "Gudang",
+		rbac.ModuleOMS:            "Pesanan",
+		rbac.ModuleInventory:      "Persediaan",
+		rbac.ModuleForms:          "Form",
+		rbac.ModuleWorkflow:       "Alur Kerja",
+		rbac.ModuleRules:          "Aturan",
+		rbac.ModuleTask:           "Tugas",
+		rbac.ModuleAuditLog:       "Audit",
+		rbac.ModuleReports:        "Laporan",
+		rbac.ModuleReporting:      "Reporting",
+		rbac.ModuleDocument:       "Dokumen",
+		rbac.ModuleTMS:            "Transportasi",
+		rbac.ModuleCustomerPortal: "Customer Portal",
+		rbac.ModuleSupplierPortal: "Supplier Portal",
 	}
 	if v, ok := names[module]; ok {
 		return v
@@ -1075,6 +1102,10 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		{"PROCUREMENT_ADMIN", "Procurement Admin", true, purchasingAdminPerms},
 		{"PROCUREMENT_USER", "Procurement User", true, procurementUserPerms},
 		{"PURCHASING_ADMIN", "Purchasing Admin", true, purchasingAdminPerms},
+		{"CUSTOMER_ADMIN", "Customer Portal Admin", true, customerPortalAdminPermissionSet()},
+		{"CUSTOMER_USER", "Customer Portal User", true, customerPortalUserPermissionSet()},
+		{"SUPPLIER_ADMIN", "Supplier Portal Admin", true, supplierPortalAdminPermissionSet()},
+		{"SUPPLIER_USER", "Supplier Portal User", true, supplierPortalUserPermissionSet()},
 		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
 		{"MANAGER_TENANT", "Manager Tenant", true, append(append(append(append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask, rbac.ModuleTMS}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), reportingOperatorPermissionSet()...), documentOperatorPermissionSet()...), controlTowerOperatorPermissionSet()...), yardDockOperatorPermissionSet()...)},
 		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTMS}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), operationalReportingPermissionSet()...), documentOperatorPermissionSet()...), controlTowerOperatorPermissionSet()...), yardDockOperatorPermissionSet()...)},
@@ -1399,6 +1430,49 @@ func outboundOperationalPermissionSet() []string {
 		string(rbac.PermissionOutboundPick),
 		string(rbac.PermissionOutboundPack),
 		string(rbac.PermissionOutboundDispatch),
+	}
+}
+
+func customerPortalAdminPermissionSet() []string {
+	perms := customerPortalUserPermissionSet()
+	return append(perms, string(rbac.PermissionCustomerPortalAdmin))
+}
+
+func customerPortalUserPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionCustomerPortalAccess),
+		string(rbac.PermissionCustomerDashboardView),
+		string(rbac.PermissionCustomerOrderView),
+		string(rbac.PermissionCustomerShipmentView),
+		string(rbac.PermissionCustomerInventoryView),
+		string(rbac.PermissionCustomerInvoiceView),
+		string(rbac.PermissionCustomerRMAView),
+		string(rbac.PermissionCustomerRMACreate),
+		string(rbac.PermissionCustomerDocumentDownload),
+		string(rbac.PermissionCustomerAlertView),
+		string(rbac.PermissionCustomerAnalyticsView),
+	}
+}
+
+func supplierPortalAdminPermissionSet() []string {
+	perms := supplierPortalUserPermissionSet()
+	return append(perms, string(rbac.PermissionSupplierPortalAdmin))
+}
+
+func supplierPortalUserPermissionSet() []string {
+	return []string{
+		string(rbac.PermissionSupplierPortalAccess),
+		string(rbac.PermissionSupplierDashboardView),
+		string(rbac.PermissionSupplierPurchaseOrderView),
+		string(rbac.PermissionSupplierASNView),
+		string(rbac.PermissionSupplierASNCreate),
+		string(rbac.PermissionSupplierASNUpdate),
+		string(rbac.PermissionSupplierASNSubmit),
+		string(rbac.PermissionSupplierReceivingView),
+		string(rbac.PermissionSupplierReturnView),
+		string(rbac.PermissionSupplierDocumentDownload),
+		string(rbac.PermissionSupplierPerformanceView),
+		string(rbac.PermissionSupplierAlertView),
 	}
 }
 

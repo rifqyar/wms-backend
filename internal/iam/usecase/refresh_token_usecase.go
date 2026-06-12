@@ -18,6 +18,7 @@ type RefreshTokenUseCase struct {
 	sessionRepo repository.SessionRepository
 	userRepo    repository.UserRepository
 	accessRepo  repository.WarehouseAccessRepository
+	portalRepo  repository.PortalAccountBindingRepository
 	jwtManager  *jwtutil.Manager
 	log         *zap.Logger
 	refreshTTL  time.Duration
@@ -27,12 +28,13 @@ func NewRefreshTokenUseCase(
 	sessionRepo repository.SessionRepository,
 	userRepo repository.UserRepository,
 	accessRepo repository.WarehouseAccessRepository,
+	portalRepo repository.PortalAccountBindingRepository,
 	jwtManager *jwtutil.Manager,
 	log *zap.Logger,
 	refreshTTL time.Duration,
 ) *RefreshTokenUseCase {
 	return &RefreshTokenUseCase{sessionRepo: sessionRepo, userRepo: userRepo,
-		accessRepo: accessRepo, jwtManager: jwtManager, log: log, refreshTTL: refreshTTL}
+		accessRepo: accessRepo, portalRepo: portalRepo, jwtManager: jwtManager, log: log, refreshTTL: refreshTTL}
 }
 
 func (uc *RefreshTokenUseCase) Execute(ctx context.Context, rawRefreshToken string) (*jwtutil.TokenPair, error) {
@@ -43,7 +45,7 @@ func (uc *RefreshTokenUseCase) Execute(ctx context.Context, rawRefreshToken stri
 	}
 
 	user, err := uc.userRepo.FindByID(ctx, session.UserID)
-	if err != nil || !user.IsActive() {
+	if err != nil || user == nil || !user.IsActive() {
 		return nil, apperr.ErrUnauthorized("user account unavailable")
 	}
 
@@ -57,15 +59,20 @@ func (uc *RefreshTokenUseCase) Execute(ctx context.Context, rawRefreshToken stri
 	if err != nil {
 		return nil, apperr.ErrInternal("warehouse access resolution failed").WithCause(err)
 	}
+	portalContext, err := uc.resolvePortalContext(ctx, user, roles)
+	if err != nil {
+		return nil, err
+	}
 
 	if err := uc.sessionRepo.Revoke(ctx, session.ID); err != nil {
 		return nil, apperr.ErrInternal("session rotation failed")
 	}
 
 	newSessionID := uuid.New()
-	tokenPair, err := uc.jwtManager.GenerateTokenPair(
+	tokenPair, err := uc.jwtManager.GenerateTokenPairWithPortalContext(
 		user.ID.String(), tenantID.String(), newSessionID.String(),
 		warehouseIDs, roles, user.CollectPermissions(),
+		portalContext,
 	)
 	if err != nil {
 		return nil, apperr.ErrInternal("token generation failed")
@@ -91,6 +98,33 @@ func (uc *RefreshTokenUseCase) resolveWarehouseIDs(ctx context.Context, user *do
 	}
 
 	return uc.accessRepo.FindWarehouseIDsByUserTenant(ctx, user.ID, user.TenantID)
+}
+
+func (uc *RefreshTokenUseCase) resolvePortalContext(ctx context.Context, user *domain.User, roles []string) (jwtutil.PortalContext, error) {
+	if !hasPortalRole(roles) {
+		return jwtutil.PortalContext{}, nil
+	}
+
+	binding, err := uc.portalRepo.FindByUserTenant(ctx, user.ID, user.TenantID)
+	if err != nil {
+		return jwtutil.PortalContext{}, apperr.ErrInternal("portal account resolution failed").WithCause(err)
+	}
+	if binding == nil {
+		return jwtutil.PortalContext{}, apperr.ErrForbidden("portal user is not linked to an external account")
+	}
+	if binding.IsCustomerPortal() {
+		return jwtutil.PortalContext{
+			PortalType: domain.PortalTypeCustomer,
+			CustomerID: binding.CustomerID.String(),
+		}, nil
+	}
+	if binding.IsSupplierPortal() {
+		return jwtutil.PortalContext{
+			PortalType: domain.PortalTypeSupplier,
+			SupplierID: binding.SupplierID.String(),
+		}, nil
+	}
+	return jwtutil.PortalContext{}, apperr.ErrForbidden("invalid portal account binding")
 }
 
 // LogoutUseCase revokes the active session.

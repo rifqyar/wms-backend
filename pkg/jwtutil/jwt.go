@@ -3,6 +3,7 @@
 //
 // JWT Claims include:
 //   - user_id, tenant_id, warehouse_ids, roles, permissions, session_id
+//   - portal_type, customer_id, supplier_id for external portal isolation
 package jwtutil
 
 import (
@@ -29,6 +30,17 @@ type Claims struct {
 	Roles        []string `json:"roles"`
 	Permissions  []string `json:"permissions"`
 	SessionID    string   `json:"session_id"`
+	PortalType   string   `json:"portal_type,omitempty"`
+	CustomerID   string   `json:"customer_id,omitempty"`
+	SupplierID   string   `json:"supplier_id,omitempty"`
+}
+
+// PortalContext carries the externally bound account identity for portal users.
+// HTTP handlers must use these values for customer/supplier ownership filters.
+type PortalContext struct {
+	PortalType string
+	CustomerID string
+	SupplierID string
 }
 
 // ---- TokenPair ---------------------------------------------------------
@@ -67,6 +79,20 @@ func (m *Manager) GenerateTokenPair(
 	userID, tenantID, sessionID string,
 	warehouseIDs, roles, permissions []string,
 ) (*TokenPair, error) {
+	return m.GenerateTokenPairWithPortalContext(
+		userID, tenantID, sessionID,
+		warehouseIDs, roles, permissions,
+		PortalContext{},
+	)
+}
+
+// GenerateTokenPairWithPortalContext mints tokens and embeds external account
+// ownership claims for customer/supplier portal users.
+func (m *Manager) GenerateTokenPairWithPortalContext(
+	userID, tenantID, sessionID string,
+	warehouseIDs, roles, permissions []string,
+	portal PortalContext,
+) (*TokenPair, error) {
 	now := time.Now()
 	accessExpiry := now.Add(m.cfg.AccessExpiry)
 
@@ -83,6 +109,9 @@ func (m *Manager) GenerateTokenPair(
 		Roles:        roles,
 		Permissions:  permissions,
 		SessionID:    sessionID,
+		PortalType:   portal.PortalType,
+		CustomerID:   portal.CustomerID,
+		SupplierID:   portal.SupplierID,
 	}
 
 	accessToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).

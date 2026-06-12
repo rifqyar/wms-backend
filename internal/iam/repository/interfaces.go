@@ -18,6 +18,12 @@ type UserRepository interface {
 	Update(ctx context.Context, user *domain.User) error
 }
 
+// PortalAccountBindingRepository resolves external account ownership for
+// customer/supplier portal users.
+type PortalAccountBindingRepository interface {
+	FindByUserTenant(ctx context.Context, userID, tenantID uuid.UUID) (*domain.PortalAccountBinding, error)
+}
+
 // SessionRepository defines the persistence contract for Session entities.
 type SessionRepository interface {
 	Save(ctx context.Context, session *domain.UserSession) error

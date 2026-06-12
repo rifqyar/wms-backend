@@ -94,6 +94,11 @@ func (h *Handler) Login(c *gin.Context) {
 		"access_token":  out.TokenPair.AccessToken,
 		"refresh_token": out.TokenPair.RefreshToken,
 		"expires_at":    out.TokenPair.ExpiresAt,
+		"portal_context": gin.H{
+			"portal_type": out.PortalContext.PortalType,
+			"customer_id": out.PortalContext.CustomerID,
+			"supplier_id": out.PortalContext.SupplierID,
+		},
 		"user": gin.H{
 			"id":         out.User.ID,
 			"email":      out.User.Email,

@@ -25,9 +25,10 @@ type LoginInput struct {
 
 // LoginOutput is the result of a successful login.
 type LoginOutput struct {
-	User      *domain.User
-	TokenPair *jwtutil.TokenPair
-	SessionID uuid.UUID
+	User          *domain.User
+	TokenPair     *jwtutil.TokenPair
+	SessionID     uuid.UUID
+	PortalContext jwtutil.PortalContext
 }
 
 // LoginUseCase handles the user authentication flow.
@@ -35,6 +36,7 @@ type LoginUseCase struct {
 	userRepo    repository.UserRepository
 	credRepo    repository.CredentialRepository
 	accessRepo  repository.WarehouseAccessRepository
+	portalRepo  repository.PortalAccountBindingRepository
 	sessionRepo repository.SessionRepository
 	jwtManager  *jwtutil.Manager
 	log         *zap.Logger
@@ -45,6 +47,7 @@ func NewLoginUseCase(
 	userRepo repository.UserRepository,
 	credRepo repository.CredentialRepository,
 	accessRepo repository.WarehouseAccessRepository,
+	portalRepo repository.PortalAccountBindingRepository,
 	sessionRepo repository.SessionRepository,
 	jwtManager *jwtutil.Manager,
 	log *zap.Logger,
@@ -54,6 +57,7 @@ func NewLoginUseCase(
 		userRepo:    userRepo,
 		credRepo:    credRepo,
 		accessRepo:  accessRepo,
+		portalRepo:  portalRepo,
 		sessionRepo: sessionRepo,
 		jwtManager:  jwtManager,
 		log:         log,
@@ -64,7 +68,7 @@ func NewLoginUseCase(
 func (uc *LoginUseCase) Execute(ctx context.Context, input LoginInput) (*LoginOutput, error) {
 	// 1. Resolve user by email across all tenants
 	user, err := uc.userRepo.FindByEmail(ctx, input.Email)
-	if err != nil {
+	if err != nil || user == nil {
 		return nil, apperr.ErrUnauthorized("invalid credentials")
 	}
 
@@ -105,12 +109,17 @@ func (uc *LoginUseCase) Execute(ctx context.Context, input LoginInput) (*LoginOu
 	if err != nil {
 		return nil, apperr.ErrInternal("warehouse access resolution failed").WithCause(err)
 	}
+	portalContext, err := uc.resolvePortalContext(ctx, user, roles)
+	if err != nil {
+		return nil, err
+	}
 
 	// 5. Mint tokens
 	sessionID := uuid.New()
-	tokenPair, err := uc.jwtManager.GenerateTokenPair(
+	tokenPair, err := uc.jwtManager.GenerateTokenPairWithPortalContext(
 		user.ID.String(), tenantID.String(), sessionID.String(),
 		warehouseIDs, roles, permissions,
+		portalContext,
 	)
 	if err != nil {
 		return nil, apperr.ErrInternal("token generation failed").WithCause(err)
@@ -134,9 +143,10 @@ func (uc *LoginUseCase) Execute(ctx context.Context, input LoginInput) (*LoginOu
 	_ = uc.credRepo.Update(ctx, cred)
 
 	return &LoginOutput{
-		User:      user,
-		TokenPair: tokenPair,
-		SessionID: sessionID,
+		User:          user,
+		TokenPair:     tokenPair,
+		SessionID:     sessionID,
+		PortalContext: portalContext,
 	}, nil
 }
 
@@ -152,6 +162,43 @@ func hasTenantScopedRole(roles []string) bool {
 	for _, role := range roles {
 		switch role {
 		case "SUPER_ADMIN", "SUPERADMIN", "ADMIN_TENANT", "MANAGER_TENANT":
+			return true
+		}
+	}
+	return false
+}
+
+func (uc *LoginUseCase) resolvePortalContext(ctx context.Context, user *domain.User, roles []string) (jwtutil.PortalContext, error) {
+	if !hasPortalRole(roles) {
+		return jwtutil.PortalContext{}, nil
+	}
+
+	binding, err := uc.portalRepo.FindByUserTenant(ctx, user.ID, user.TenantID)
+	if err != nil {
+		return jwtutil.PortalContext{}, apperr.ErrInternal("portal account resolution failed").WithCause(err)
+	}
+	if binding == nil {
+		return jwtutil.PortalContext{}, apperr.ErrForbidden("portal user is not linked to an external account")
+	}
+	if binding.IsCustomerPortal() {
+		return jwtutil.PortalContext{
+			PortalType: domain.PortalTypeCustomer,
+			CustomerID: binding.CustomerID.String(),
+		}, nil
+	}
+	if binding.IsSupplierPortal() {
+		return jwtutil.PortalContext{
+			PortalType: domain.PortalTypeSupplier,
+			SupplierID: binding.SupplierID.String(),
+		}, nil
+	}
+	return jwtutil.PortalContext{}, apperr.ErrForbidden("invalid portal account binding")
+}
+
+func hasPortalRole(roles []string) bool {
+	for _, role := range roles {
+		switch role {
+		case "CUSTOMER_ADMIN", "CUSTOMER_USER", "SUPPLIER_ADMIN", "SUPPLIER_USER":
 			return true
 		}
 	}
