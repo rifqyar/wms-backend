@@ -21,6 +21,22 @@ func RequirePermission(perm rbac.Permission) gin.HandlerFunc {
 	}
 }
 
+// RequireAnyPermission returns a middleware that permits access when the
+// principal has at least one of the supplied permissions.
+func RequireAnyPermission(perms ...rbac.Permission) gin.HandlerFunc {
+	checker := rbac.NewChecker()
+	return func(c *gin.Context) {
+		principal := GetPrincipal(c)
+		for _, perm := range perms {
+			if err := checker.Authorize(principal, perm); err == nil {
+				c.Next()
+				return
+			}
+		}
+		response.Abort(c, apperr.ErrForbidden("insufficient permissions"))
+	}
+}
+
 // RequireRole returns a middleware that enforces a specific role.
 func RequireRole(role string) gin.HandlerFunc {
 	return func(c *gin.Context) {

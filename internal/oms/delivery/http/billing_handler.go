@@ -2,6 +2,8 @@ package http
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -147,6 +149,18 @@ func (h *Handler) GetARInvoice(c *gin.Context) {
 	response.OK(c, "AR invoice retrieved", invoice)
 }
 
+func (h *Handler) ExportARInvoicePDF(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	file, err := h.billingUC.ExportARInvoicePDF(ctx, tenantID, c.Param("id"), &userID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	writePDF(c, file)
+}
+
 func (h *Handler) ApproveARInvoice(c *gin.Context) {
 	h.runARAction(c, h.billingUC.ApproveARInvoice, "AR invoice approved")
 }
@@ -239,6 +253,18 @@ func (h *Handler) GetVendorBill(c *gin.Context) {
 		return
 	}
 	response.OK(c, "vendor bill retrieved", bill)
+}
+
+func (h *Handler) ExportVendorBillPDF(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	file, err := h.billingUC.ExportVendorBillPDF(ctx, tenantID, c.Param("id"), &userID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	writePDF(c, file)
 }
 
 func (h *Handler) MatchVendorBill(c *gin.Context) {
@@ -446,4 +472,10 @@ func defaultInt(value, fallback int) int {
 		return fallback
 	}
 	return value
+}
+
+func writePDF(c *gin.Context, file *usecase.BillingPDFExport) {
+	c.Header("Content-Type", file.MimeType)
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, file.FileName))
+	c.Data(http.StatusOK, file.MimeType, file.Content)
 }

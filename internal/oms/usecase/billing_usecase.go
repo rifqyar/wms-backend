@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	documentdomain "github.com/rifqyar/wms-backend/internal/document/domain"
+	"github.com/rifqyar/wms-backend/internal/document/renderer"
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	intdomain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
@@ -23,6 +25,12 @@ type BillingUseCase struct {
 	uow  transaction.UnitOfWork
 	repo repository.BillingRepository
 	log  *zap.Logger
+}
+
+type BillingPDFExport struct {
+	FileName string
+	Content  []byte
+	MimeType string
 }
 
 func NewBillingUseCase(uow transaction.UnitOfWork, repo repository.BillingRepository, log *zap.Logger) *BillingUseCase {
@@ -407,6 +415,40 @@ func (uc *BillingUseCase) ListVendorBills(ctx context.Context, input ListVendorB
 
 func (uc *BillingUseCase) GetVendorBill(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.VendorBill, error) {
 	return uc.repo.FindVendorBillByRef(ctx, tenantID, ref)
+}
+
+func (uc *BillingUseCase) ExportARInvoicePDF(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID) (*BillingPDFExport, error) {
+	invoice, err := uc.repo.FindARInvoiceByRef(ctx, tenantID, ref)
+	if err != nil {
+		return nil, err
+	}
+	content, err := renderer.NewPDFRenderer().Render(arInvoiceDocumentData(invoice), "")
+	if err != nil {
+		return nil, err
+	}
+	_ = uc.saveInvoiceEvent(ctx, tenantID, "AR", invoice.ID, "ARInvoicePDFExported", userID, map[string]any{"invoice_no": invoice.InvoiceNo})
+	return &BillingPDFExport{
+		FileName: exportFileName(invoice.InvoiceNo, "ar-invoice"),
+		Content:  content,
+		MimeType: "application/pdf",
+	}, nil
+}
+
+func (uc *BillingUseCase) ExportVendorBillPDF(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID) (*BillingPDFExport, error) {
+	bill, err := uc.repo.FindVendorBillByRef(ctx, tenantID, ref)
+	if err != nil {
+		return nil, err
+	}
+	content, err := renderer.NewPDFRenderer().Render(vendorBillDocumentData(bill), "")
+	if err != nil {
+		return nil, err
+	}
+	_ = uc.saveInvoiceEvent(ctx, tenantID, "AP", bill.ID, "VendorBillPDFExported", userID, map[string]any{"bill_no": bill.BillNo, "supplier_invoice_no": bill.SupplierInvoiceNo})
+	return &BillingPDFExport{
+		FileName: exportFileName(bill.BillNo, "vendor-bill"),
+		Content:  content,
+		MimeType: "application/pdf",
+	}, nil
 }
 
 func (uc *BillingUseCase) MatchVendorBill(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID) (*domain.VendorBill, error) {
@@ -950,4 +992,88 @@ func (uc *BillingUseCase) EditARInvoice(ctx context.Context, input EditARInvoice
 		return nil
 	})
 	return invoice, err
+}
+
+func arInvoiceDocumentData(invoice *domain.ARInvoice) documentdomain.DocumentData {
+	lines := make([]documentdomain.DocumentLine, 0, len(invoice.Lines))
+	for _, line := range invoice.Lines {
+		lines = append(lines, documentdomain.DocumentLine{
+			LineNo:      line.LineNo,
+			ProductCode: line.ProductCode,
+			Description: line.Description,
+			Quantity:    line.InvoicedQty,
+			UnitPrice:   line.UnitPrice,
+			LineTotal:   line.LineTotal,
+		})
+	}
+	return documentdomain.DocumentData{
+		DocumentType: documentdomain.TypeSalesInvoice,
+		DocumentNo:   invoice.InvoiceNo,
+		Title:        "AR Invoice",
+		ReferenceNo:  invoice.OrderNo,
+		PartyCode:    firstNonBlank(invoice.BillToCode, invoice.CustomerCode),
+		CurrencyCode: invoice.CurrencyCode,
+		TotalAmount:  invoice.TotalAmount,
+		Header: map[string]any{
+			"invoice_status": invoice.InvoiceStatus,
+			"shipment_no":    emptyDash(invoice.ShipmentNo),
+			"subtotal":       invoice.SubtotalAmount,
+			"discount":       invoice.DiscountAmount,
+			"tax":            invoice.TaxAmount,
+			"paid":           invoice.PaidAmount,
+			"issued_at":      invoice.IssuedAt,
+		},
+		Lines: lines,
+	}
+}
+
+func vendorBillDocumentData(bill *domain.VendorBill) documentdomain.DocumentData {
+	lines := make([]documentdomain.DocumentLine, 0, len(bill.Lines))
+	for _, line := range bill.Lines {
+		lines = append(lines, documentdomain.DocumentLine{
+			LineNo:      line.LineNo,
+			ProductCode: line.ProductCode,
+			Description: line.Description,
+			Quantity:    line.InvoiceQty,
+			UnitPrice:   line.InvoiceUnitPrice,
+			LineTotal:   line.LineTotal,
+		})
+	}
+	return documentdomain.DocumentData{
+		DocumentType: "VENDOR_BILL",
+		DocumentNo:   bill.BillNo,
+		Title:        "AP Vendor Bill",
+		ReferenceNo:  bill.SupplierInvoiceNo,
+		PartyCode:    bill.SupplierCode,
+		CurrencyCode: bill.CurrencyCode,
+		TotalAmount:  bill.TotalAmount,
+		Header: map[string]any{
+			"po_no":           bill.PONo,
+			"inbound_no":      emptyDash(bill.InboundNo),
+			"bill_status":     bill.BillStatus,
+			"matching_status": bill.MatchingStatus,
+			"subtotal":        bill.SubtotalAmount,
+			"discount":        bill.DiscountAmount,
+			"tax":             bill.TaxAmount,
+			"paid":            bill.PaidAmount,
+			"received_at":     bill.ReceivedAt,
+		},
+		Lines: lines,
+	}
+}
+
+func exportFileName(documentNo, fallback string) string {
+	name := strings.ToLower(strings.TrimSpace(documentNo))
+	if name == "" {
+		name = fallback
+	}
+	replacer := strings.NewReplacer("/", "-", "\\", "-", " ", "-", ":", "-", "_", "-")
+	return replacer.Replace(name) + ".pdf"
+}
+
+func emptyDash(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "-"
+	}
+	return value
 }
