@@ -1244,7 +1244,7 @@ type ListReturnOrdersInput struct {
 	TenantID uuid.UUID
 	Limit    int
 	Offset   int
-	Status   *domain.ReturnStatus
+	Status   *domain.RMALifecycle
 }
 
 type ListReturnOrdersOutput struct {

@@ -710,7 +710,11 @@ func (uc *BillingUseCase) saveInvoiceEvent(ctx context.Context, tenantID uuid.UU
 	}); err != nil {
 		return err
 	}
-	return transaction.GetTx(ctx, nil).Create(&intdomain.IntegrationOutbox{
+	tx := transaction.GetTx(ctx, nil)
+	if tx == nil {
+		return nil
+	}
+	return tx.Create(&intdomain.IntegrationOutbox{
 		ID: uuid.New(), TenantID: tenantID, AggregateType: invoiceType + "Invoice", AggregateID: invoiceID, EventType: eventType, EventPayload: raw,
 	}).Error
 }

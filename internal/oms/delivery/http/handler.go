@@ -37,7 +37,23 @@ type Handler struct {
 	listStatusHistoryUC    *usecase.ListOrderStatusHistoryUseCase
 	listReturnOrdersUC     *usecase.ListReturnOrdersUseCase
 	getReturnOrderByIDUC   *usecase.GetReturnOrderByIDUseCase
+	createRMAUC            *usecase.CreateRMAUseCase
+	approveRMAUC           *usecase.ApproveRMAUseCase
+	rejectRMAUC            *usecase.RejectRMAUseCase
+	cancelRMAUC            *usecase.CancelRMAUseCase
+	receiveRMAUC           *usecase.ReceiveRMAUseCase
+	inspectRMAUC           *usecase.InspectRMAUseCase
+	applyDispositionUC     *usecase.ApplyDispositionUseCase
 	billingUC              *usecase.BillingUseCase
+	generateCreditMemoUC  *usecase.GenerateCreditMemoFromRMAUseCase
+	creditMemoStatusUC     *usecase.CreditMemoStatusUpdateUseCase
+	getCreditMemoUC       *usecase.GetCreditMemoUseCase
+	generateReplacementSOUC *usecase.GenerateReplacementSOUseCase
+	submitRMAForApprovalUC *usecase.SubmitRMAForApprovalUseCase
+	shipRMAUC              *usecase.ShipRMAUseCase
+	addRMANoteUC            *usecase.AddRMANoteUseCase
+	listRMANotesUC          *usecase.ListRMANotesUseCase
+	listRMAStatusHistoryUC  *usecase.ListRMAStatusHistoryUseCase
 }
 
 type SalesOrderDetailResponse struct {
@@ -157,28 +173,44 @@ type OrderStatusHistoryResponse struct {
 }
 
 type ReturnOrderDetailResponse struct {
-	ID                 uuid.UUID  `json:"id"`
-	TenantID           uuid.UUID  `json:"tenant_id"`
-	ReturnOrderID      uuid.UUID  `json:"return_order_id"`
-	SalesOrderDetailID *uuid.UUID `json:"sales_order_detail_id,omitempty"`
+	ID                  uuid.UUID  `json:"id"`
+	TenantID            uuid.UUID  `json:"tenant_id"`
+	ReturnOrderID       uuid.UUID  `json:"return_order_id"`
+	SalesOrderDetailID *uuid.UUID  `json:"sales_order_detail_id,omitempty"`
 	ProductID          uuid.UUID  `json:"product_id"`
-	ReturnQty          float64    `json:"return_qty"`
-	ReceivedQty        float64    `json:"received_qty"`
+	OrderedQty         float64    `json:"ordered_qty"`
+	ShippedQty         float64    `json:"shipped_qty"`
+	ReturnedQty         float64    `json:"returned_qty"`
+	ReceivedQty         float64    `json:"received_qty"`
+	AcceptedQty        float64    `json:"accepted_qty"`
+	RejectedQty        float64    `json:"rejected_qty"`
+	DispositionCode    *int16     `json:"disposition_code,omitempty"`
+	ReasonCode         *int16     `json:"reason_code,omitempty"`
 	ReturnCondition    *int16     `json:"return_condition,omitempty"`
 	LineStatus         int16      `json:"line_status"`
 }
 
 type ReturnOrderResponse struct {
-	ID           uuid.UUID                   `json:"id"`
-	TenantID     uuid.UUID                   `json:"tenant_id"`
-	ReturnNo     string                      `json:"return_no"`
-	SalesOrderID *uuid.UUID                  `json:"sales_order_id,omitempty"`
-	CustomerID   uuid.UUID                   `json:"customer_id"`
-	ReturnStatus int16                       `json:"return_status"`
-	ReturnReason string                      `json:"return_reason"`
-	CreatedBy    *uuid.UUID                  `json:"created_by,omitempty"`
-	CreatedAt    time.Time                   `json:"created_at"`
-	Details      []ReturnOrderDetailResponse `json:"details,omitempty"`
+	ID             uuid.UUID                   `json:"id"`
+	TenantID       uuid.UUID                   `json:"tenant_id"`
+	ReturnNo       string                      `json:"return_no"`
+	ReturnType     int16                       `json:"return_type"`
+	CustomerID     uuid.UUID                   `json:"customer_id"`
+	SalesOrderID   *uuid.UUID                  `json:"sales_order_id,omitempty"`
+	ShipmentID     *uuid.UUID                  `json:"shipment_id,omitempty"`
+	ReasonCode     int16                       `json:"reason_code"`
+	ReturnStatus   int16                       `json:"return_status"`
+	TrackingNumber string                      `json:"tracking_number,omitempty"`
+	Carrier        string                      `json:"carrier,omitempty"`
+	RequestedAt    *time.Time                  `json:"requested_at,omitempty"`
+	ApprovedAt     *time.Time                  `json:"approved_at,omitempty"`
+	ShippedAt      *time.Time                  `json:"shipped_at,omitempty"`
+	ReceivedAt    *time.Time                  `json:"received_at,omitempty"`
+	CompletedAt    *time.Time                  `json:"completed_at,omitempty"`
+	ReturnReason   string                      `json:"return_reason"`
+	CreatedBy      *uuid.UUID                  `json:"created_by,omitempty"`
+	CreatedAt      time.Time                   `json:"created_at"`
+	Details        []ReturnOrderDetailResponse `json:"details,omitempty"`
 }
 
 // NewHandler creates a new OMS Handler.
@@ -197,7 +229,23 @@ func NewHandler(
 	listStatusHistoryUC *usecase.ListOrderStatusHistoryUseCase,
 	listReturnOrdersUC *usecase.ListReturnOrdersUseCase,
 	getReturnOrderByIDUC *usecase.GetReturnOrderByIDUseCase,
+	createRMAUC *usecase.CreateRMAUseCase,
+	approveRMAUC *usecase.ApproveRMAUseCase,
+	rejectRMAUC *usecase.RejectRMAUseCase,
+	cancelRMAUC *usecase.CancelRMAUseCase,
+	receiveRMAUC *usecase.ReceiveRMAUseCase,
+	inspectRMAUC *usecase.InspectRMAUseCase,
+	applyDispositionUC *usecase.ApplyDispositionUseCase,
 	billingUC *usecase.BillingUseCase,
+	generateCreditMemoUC *usecase.GenerateCreditMemoFromRMAUseCase,
+	creditMemoStatusUC *usecase.CreditMemoStatusUpdateUseCase,
+	getCreditMemoUC *usecase.GetCreditMemoUseCase,
+	generateReplacementSOUC *usecase.GenerateReplacementSOUseCase,
+	submitRMAForApprovalUC *usecase.SubmitRMAForApprovalUseCase,
+	shipRMAUC *usecase.ShipRMAUseCase,
+	addRMANoteUC *usecase.AddRMANoteUseCase,
+	listRMANotesUC *usecase.ListRMANotesUseCase,
+	listRMAStatusHistoryUC *usecase.ListRMAStatusHistoryUseCase,
 ) *Handler {
 	return &Handler{
 		getOrdersUC:            getUC,
@@ -214,7 +262,23 @@ func NewHandler(
 		listStatusHistoryUC:    listStatusHistoryUC,
 		listReturnOrdersUC:     listReturnOrdersUC,
 		getReturnOrderByIDUC:   getReturnOrderByIDUC,
+		createRMAUC:            createRMAUC,
+		approveRMAUC:           approveRMAUC,
+		rejectRMAUC:            rejectRMAUC,
+		cancelRMAUC:            cancelRMAUC,
+		receiveRMAUC:           receiveRMAUC,
+		inspectRMAUC:           inspectRMAUC,
+		applyDispositionUC:     applyDispositionUC,
 		billingUC:              billingUC,
+		generateCreditMemoUC:  generateCreditMemoUC,
+		creditMemoStatusUC:     creditMemoStatusUC,
+		getCreditMemoUC:       getCreditMemoUC,
+		generateReplacementSOUC: generateReplacementSOUC,
+		submitRMAForApprovalUC: submitRMAForApprovalUC,
+		shipRMAUC:              shipRMAUC,
+		addRMANoteUC:            addRMANoteUC,
+		listRMANotesUC:          listRMANotesUC,
+		listRMAStatusHistoryUC:  listRMAStatusHistoryUC,
 	}
 }
 
@@ -341,29 +405,55 @@ func toReturnOrderResponse(order *domain.ReturnOrder) ReturnOrderResponse {
 			value := int16(*line.ReturnCondition)
 			condition = &value
 		}
+		var dispositionCode *int16
+		if line.DispositionCode != nil {
+			value := int16(*line.DispositionCode)
+			dispositionCode = &value
+		}
+		var reasonCode *int16
+		if line.ReasonCode != nil {
+			value := int16(*line.ReasonCode)
+			reasonCode = &value
+		}
 		details = append(details, ReturnOrderDetailResponse{
-			ID:                 line.ID,
-			TenantID:           line.TenantID,
-			ReturnOrderID:      line.ReturnOrderID,
+			ID:                  line.ID,
+			TenantID:            line.TenantID,
+			ReturnOrderID:       line.ReturnOrderID,
 			SalesOrderDetailID: line.SalesOrderDetailID,
 			ProductID:          line.ProductID,
-			ReturnQty:          line.ReturnQty,
+			OrderedQty:         line.OrderedQty,
+			ShippedQty:         line.ShippedQty,
+			ReturnedQty:        line.ReturnedQty,
 			ReceivedQty:        line.ReceivedQty,
+			AcceptedQty:        line.AcceptedQty,
+			RejectedQty:        line.RejectedQty,
+			DispositionCode:    dispositionCode,
+			ReasonCode:          reasonCode,
 			ReturnCondition:    condition,
 			LineStatus:         int16(line.LineStatus),
 		})
 	}
 	return ReturnOrderResponse{
-		ID:           order.ID,
-		TenantID:     order.TenantID,
-		ReturnNo:     order.ReturnNo,
-		SalesOrderID: order.SalesOrderID,
-		CustomerID:   order.CustomerID,
-		ReturnStatus: int16(order.ReturnStatus),
-		ReturnReason: order.ReturnReason,
-		CreatedBy:    order.CreatedBy,
-		CreatedAt:    order.CreatedAt,
-		Details:      details,
+		ID:             order.ID,
+		TenantID:       order.TenantID,
+		ReturnNo:       order.ReturnNo,
+		ReturnType:     int16(order.ReturnType),
+		CustomerID:     order.CustomerID,
+		SalesOrderID:   order.SalesOrderID,
+		ShipmentID:     order.ShipmentID,
+		ReasonCode:     int16(order.ReasonCode),
+		ReturnStatus:   int16(order.ReturnStatus),
+		TrackingNumber: order.TrackingNumber,
+		Carrier:        order.Carrier,
+		RequestedAt:    order.RequestedAt,
+		ApprovedAt:     order.ApprovedAt,
+		ShippedAt:      order.ShippedAt,
+		ReceivedAt:     order.ReceivedAt,
+		CompletedAt:    order.CompletedAt,
+		ReturnReason:   order.ReturnReason,
+		CreatedBy:      order.CreatedBy,
+		CreatedAt:       order.CreatedAt,
+		Details:         details,
 	}
 }
 
@@ -1060,14 +1150,14 @@ func (h *Handler) ListReturnOrders(c *gin.Context) {
 	page := pagination.FromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 
-	var statusPtr *domain.ReturnStatus
+	var statusPtr *domain.RMALifecycle
 	if raw := c.Query("status"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil {
 			response.ValidationError(c, map[string]string{"status": "must be an integer"})
 			return
 		}
-		status := domain.ReturnStatus(parsed)
+		status := domain.RMALifecycle(parsed)
 		statusPtr = &status
 	}
 
@@ -1104,6 +1194,715 @@ func (h *Handler) GetReturnOrderByID(c *gin.Context) {
 		return
 	}
 	response.OK(c, "return order retrieved", toReturnOrderResponse(order))
+}
+
+type CreateRMALineRequest struct {
+	SalesOrderDetailID string  `json:"sales_order_detail_id" validate:"omitempty,uuid"`
+	ProductID         string  `json:"product_id"              validate:"required,uuid"`
+	ReturnedQty       float64 `json:"returned_qty"            validate:"required,positive_qty"`
+	ReasonCode         *int16  `json:"reason_code"             validate:"omitempty,min=1"`
+}
+
+type CreateRMARequest struct {
+	ReturnType   string                `json:"return_type"    validate:"omitempty"`
+	CustomerID   string                `json:"customer_id"   validate:"required,uuid"`
+	SalesOrderID string                `json:"sales_order_id" validate:"omitempty,uuid"`
+	ShipmentID   string                `json:"shipment_id"   validate:"omitempty,uuid"`
+	ReasonCode   int16                  `json:"reason_code"    validate:"omitempty,min=1"`
+	Reason       string                `json:"reason"         validate:"omitempty"`
+	Lines        []CreateRMALineRequest `json:"lines"          validate:"required,min=1,dive"`
+}
+
+func (h *Handler) CreateRMA(c *gin.Context) {
+	var req CreateRMARequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	if len(req.Lines) == 0 {
+		response.ValidationError(c, map[string]string{"lines": "at least one line is required"})
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	customerID, _ := uuid.Parse(req.CustomerID)
+
+	var returnType domain.ReturnType = domain.ReturnTypeCustomer
+	if req.ReturnType != "" {
+		switch strings.ToUpper(strings.TrimSpace(req.ReturnType)) {
+		case "CUSTOMER":
+			returnType = domain.ReturnTypeCustomer
+		case "SUPPLIER":
+			returnType = domain.ReturnTypeSupplier
+		case "WARRANTY":
+			returnType = domain.ReturnTypeWarranty
+		case "DAMAGED":
+			returnType = domain.ReturnTypeDamaged
+		case "WRONG_ITEM":
+			returnType = domain.ReturnTypeWrongItem
+		case "OVER_SHIPMENT":
+			returnType = domain.ReturnTypeOverShipment
+		default:
+			response.ValidationError(c, map[string]string{"return_type": "unsupported return type"})
+			return
+		}
+	}
+
+	var salesOrderID *uuid.UUID
+	if req.SalesOrderID != "" {
+		parsed, _ := uuid.Parse(req.SalesOrderID)
+		salesOrderID = &parsed
+	}
+	var shipmentID *uuid.UUID
+	if req.ShipmentID != "" {
+		parsed, _ := uuid.Parse(req.ShipmentID)
+		shipmentID = &parsed
+	}
+
+	lines := make([]usecase.CreateRMALineInput, len(req.Lines))
+	for i, l := range req.Lines {
+		productID, _ := uuid.Parse(l.ProductID)
+		var salesOrderDetailID *uuid.UUID
+		if l.SalesOrderDetailID != "" {
+			parsed, _ := uuid.Parse(l.SalesOrderDetailID)
+			salesOrderDetailID = &parsed
+		}
+		var reasonCode *domain.ReasonCode
+		if l.ReasonCode != nil {
+			rc := domain.ReasonCode(*l.ReasonCode)
+			reasonCode = &rc
+		}
+		lines[i] = usecase.CreateRMALineInput{
+			SalesOrderDetailID: salesOrderDetailID,
+			ProductID:          productID,
+			ReturnedQty:        l.ReturnedQty,
+			ReasonCode:         reasonCode,
+		}
+	}
+
+	out, err := h.createRMAUC.Execute(ctx, usecase.CreateRMAInput{
+		TenantID:     tenantID,
+		ReturnType:   returnType,
+		CustomerID:   customerID,
+		SalesOrderID: salesOrderID,
+		ShipmentID:   shipmentID,
+		ReasonCode:   domain.ReasonCode(req.ReasonCode),
+		Reason:       req.Reason,
+		Lines:        lines,
+		CreatedBy:    &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "RMA created", gin.H{"return_id": out.ReturnOrderID, "return_no": out.ReturnNo})
+}
+
+type RMAActionRequest struct {
+	Reason string `json:"reason" validate:"omitempty"`
+}
+
+func (h *Handler) ApproveRMA(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req RMAActionRequest
+	if c.Request.Body != nil && c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	order, err := h.approveRMAUC.Execute(ctx, usecase.ApproveRMAInput{
+		TenantID:   tenantID,
+		ReturnID:   returnID,
+		ApprovedBy: &userID,
+		Reason:     req.Reason,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "RMA approved", toReturnOrderResponse(order))
+}
+
+func (h *Handler) RejectRMA(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req RMAActionRequest
+	if c.Request.Body != nil && c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	order, err := h.rejectRMAUC.Execute(ctx, usecase.RejectRMAInput{
+		TenantID:   tenantID,
+		ReturnID:   returnID,
+		RejectedBy: &userID,
+		Reason:     req.Reason,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "RMA rejected", toReturnOrderResponse(order))
+}
+
+func (h *Handler) CancelRMA(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req RMAActionRequest
+	if c.Request.Body != nil && c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	order, err := h.cancelRMAUC.Execute(ctx, usecase.CancelRMAInput{
+		TenantID:    tenantID,
+		ReturnID:    returnID,
+		CancelledBy: &userID,
+		Reason:      req.Reason,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "RMA cancelled", toReturnOrderResponse(order))
+}
+
+func responseValidationError(c *gin.Context, field, msg string) {
+	response.ValidationError(c, map[string]string{field: msg})
+}
+
+type ReceiveRMALineRequest struct {
+	ReturnOrderDetailID string  `json:"return_order_detail_id" validate:"required,uuid"`
+	ReceivedQty         float64 `json:"received_qty"            validate:"required,min=0"`
+}
+
+type ReceiveRMARequest struct {
+	Lines []ReceiveRMALineRequest `json:"lines" validate:"required,min=1,dive"`
+}
+
+func (h *Handler) ReceiveRMA(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req ReceiveRMARequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	lines := make([]usecase.ReceiveRMALineInput, len(req.Lines))
+	for i, l := range req.Lines {
+		detailID, _ := uuid.Parse(l.ReturnOrderDetailID)
+		lines[i] = usecase.ReceiveRMALineInput{
+			ReturnOrderDetailID: detailID,
+			ReceivedQty:         l.ReceivedQty,
+		}
+	}
+
+	order, err := h.receiveRMAUC.Execute(ctx, usecase.ReceiveRMAInput{
+		TenantID: tenantID,
+		ReturnID: returnID,
+		Lines:    lines,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "RMA received", toReturnOrderResponse(order))
+}
+
+type InspectRMALineRequest struct {
+	ReturnOrderDetailID string  `json:"return_order_detail_id" validate:"required,uuid"`
+	AcceptedQty         float64 `json:"accepted_qty"            validate:"min=0"`
+	RejectedQty         float64 `json:"rejected_qty"            validate:"min=0"`
+}
+
+type InspectRMARequest struct {
+	Lines []InspectRMALineRequest `json:"lines" validate:"required,min=1,dive"`
+}
+
+func (h *Handler) InspectRMA(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req InspectRMARequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	lines := make([]usecase.InspectRMALineInput, len(req.Lines))
+	for i, l := range req.Lines {
+		detailID, _ := uuid.Parse(l.ReturnOrderDetailID)
+		lines[i] = usecase.InspectRMALineInput{
+			ReturnOrderDetailID: detailID,
+			AcceptedQty:         l.AcceptedQty,
+			RejectedQty:         l.RejectedQty,
+		}
+	}
+
+	order, err := h.inspectRMAUC.Execute(ctx, usecase.InspectRMAInput{
+		TenantID: tenantID,
+		ReturnID: returnID,
+		Lines:    lines,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "RMA inspected", toReturnOrderResponse(order))
+}
+
+type DispositionLineRequest struct {
+	ReturnOrderDetailID string `json:"return_order_detail_id" validate:"required,uuid"`
+	DispositionCode     int16  `json:"disposition_code"         validate:"required,min=1"`
+}
+
+type ApplyDispositionRequest struct {
+	WarehouseID string                   `json:"warehouse_id" validate:"required,uuid"`
+	Lines       []DispositionLineRequest `json:"lines"        validate:"required,min=1,dive"`
+}
+
+func (h *Handler) ApplyDisposition(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req ApplyDispositionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	warehouseID, _ := uuid.Parse(req.WarehouseID)
+
+	lines := make([]usecase.DispositionLineInput, len(req.Lines))
+	for i, l := range req.Lines {
+		detailID, _ := uuid.Parse(l.ReturnOrderDetailID)
+		lines[i] = usecase.DispositionLineInput{
+			ReturnOrderDetailID: detailID,
+			DispositionCode:     domain.DispositionCode(l.DispositionCode),
+		}
+	}
+
+	out, err := h.applyDispositionUC.Execute(ctx, usecase.ApplyDispositionInput{
+		TenantID:    tenantID,
+		ReturnID:    returnID,
+		WarehouseID: warehouseID,
+		Lines:       lines,
+		PerformedBy: &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	type DispositionResultLine struct {
+		DetailID        uuid.UUID `json:"detail_id"`
+		ProductID       uuid.UUID `json:"product_id"`
+		DispositionCode int16     `json:"disposition_code"`
+		AcceptedQty     float64   `json:"accepted_qty"`
+		MovementPosted  bool      `json:"movement_posted"`
+	}
+	resultLines := make([]DispositionResultLine, 0, len(out.Dispositions))
+	for _, r := range out.Dispositions {
+		resultLines = append(resultLines, DispositionResultLine{
+			DetailID:        r.DetailID,
+			ProductID:       r.ProductID,
+			DispositionCode: int16(r.DispositionCode),
+			AcceptedQty:     r.AcceptedQty,
+			MovementPosted:  r.MovementPosted,
+		})
+	}
+	response.OK(c, "disposition applied", gin.H{
+		"return_id":      out.ReturnOrderID,
+		"return_no":      out.ReturnNo,
+		"return_status":  int16(out.ReturnStatus),
+		"dispositions":   resultLines,
+	})
+}
+
+func (h *Handler) GenerateCreditMemo(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	out, err := h.generateCreditMemoUC.Execute(ctx, usecase.GenerateCreditMemoInput{
+		TenantID:  tenantID,
+		ReturnID:  returnID,
+		CreatedBy: &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "credit memo generated", gin.H{
+		"credit_memo_id":   out.CreditMemoID,
+		"credit_memo_no":   out.CreditMemoNo,
+		"total_amount":     out.TotalAmount,
+	})
+}
+
+func (h *Handler) ApproveCreditMemo(c *gin.Context) {
+	ref := c.Param("id")
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	memo, err := h.creditMemoStatusUC.Approve(ctx, usecase.ApproveCreditMemoInput{
+		TenantID:   tenantID,
+		Ref:        ref,
+		ApprovedBy: &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "credit memo approved", gin.H{
+		"id":                memo.ID,
+		"credit_memo_no":    memo.CreditMemoNo,
+		"credit_memo_status": string(memo.CreditMemoStatus),
+	})
+}
+
+func (h *Handler) CancelCreditMemo(c *gin.Context) {
+	ref := c.Param("id")
+	var req RMAActionRequest
+	if c.Request.Body != nil && c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	memo, err := h.creditMemoStatusUC.Cancel(ctx, usecase.CancelCreditMemoInput{
+		TenantID:    tenantID,
+		Ref:         ref,
+		CancelledBy: &userID,
+		Reason:      req.Reason,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "credit memo cancelled", gin.H{
+		"id":                memo.ID,
+		"credit_memo_no":    memo.CreditMemoNo,
+		"credit_memo_status": string(memo.CreditMemoStatus),
+	})
+}
+
+func (h *Handler) GetCreditMemo(c *gin.Context) {
+	ref := c.Param("id")
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	memo, err := h.getCreditMemoUC.Execute(ctx, tenantID, ref)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "credit memo retrieved", gin.H{
+		"id":                 memo.ID,
+		"credit_memo_no":     memo.CreditMemoNo,
+		"return_order_id":    memo.ReturnOrderID,
+		"return_no":          memo.ReturnNo,
+		"customer_id":        memo.CustomerID,
+		"credit_memo_status": string(memo.CreditMemoStatus),
+		"currency_code":      memo.CurrencyCode,
+		"subtotal_amount":    memo.SubtotalAmount,
+		"discount_amount":    memo.DiscountAmount,
+		"tax_amount":         memo.TaxAmount,
+		"total_amount":       memo.TotalAmount,
+		"lines":              memo.Lines,
+	})
+}
+
+func (h *Handler) GenerateReplacementSO(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req struct {
+		WarehouseID string `json:"warehouse_id" validate:"omitempty,uuid"`
+	}
+	if c.Request.Body != nil && c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	var warehouseID *uuid.UUID
+	if req.WarehouseID != "" {
+		parsed, _ := uuid.Parse(req.WarehouseID)
+		warehouseID = &parsed
+	}
+
+	out, err := h.generateReplacementSOUC.Execute(ctx, usecase.GenerateReplacementSOInput{
+		TenantID:    tenantID,
+		ReturnID:    returnID,
+		WarehouseID: warehouseID,
+		CreatedBy:   &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "replacement sales order created", gin.H{
+		"sales_order_id": out.SalesOrderID,
+		"order_no":       out.OrderNo,
+	})
+}
+
+func (h *Handler) SubmitRMAForApproval(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req RMAActionRequest
+	if c.Request.Body != nil && c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	order, err := h.submitRMAForApprovalUC.Execute(ctx, usecase.SubmitRMAForApprovalInput{
+		TenantID:    tenantID,
+		ReturnID:    returnID,
+		SubmittedBy: &userID,
+		Remarks:     req.Reason,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "RMA submitted for approval", toReturnOrderResponse(order))
+}
+
+type ShipRMARequest struct {
+	TrackingNumber string `json:"tracking_number" validate:"omitempty"`
+	Carrier        string `json:"carrier"         validate:"omitempty"`
+}
+
+func (h *Handler) ShipRMA(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req ShipRMARequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	order, err := h.shipRMAUC.Execute(ctx, usecase.ShipRMAInput{
+		TenantID:       tenantID,
+		ReturnID:       returnID,
+		TrackingNumber: req.TrackingNumber,
+		Carrier:        req.Carrier,
+		ShippedBy:      &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "RMA marked as shipped/in-transit", toReturnOrderResponse(order))
+}
+
+type AddRMANoteRequest struct {
+	NoteType string `json:"note_type" validate:"omitempty"`
+	Content  string `json:"content"  validate:"required"`
+}
+
+func (h *Handler) AddRMANote(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+	var req AddRMANoteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if req.Content == "" {
+		response.ValidationError(c, map[string]string{"content": "content is required"})
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	note, err := h.addRMANoteUC.Execute(ctx, usecase.AddRMANoteInput{
+		TenantID:  tenantID,
+		ReturnID:  returnID,
+		NoteType:  req.NoteType,
+		Content:   req.Content,
+		CreatedBy: &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "note added", gin.H{
+		"id":              note.ID,
+		"return_order_id": note.ReturnOrderID,
+		"note_type":       note.NoteType,
+		"content":         note.Content,
+		"created_at":      note.CreatedAt,
+	})
+}
+
+func (h *Handler) ListRMANotes(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	notes, err := h.listRMANotesUC.Execute(ctx, tenantID, returnID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	type NoteResponse struct {
+		ID            uuid.UUID  `json:"id"`
+		ReturnOrderID uuid.UUID `json:"return_order_id"`
+		NoteType      string     `json:"note_type"`
+		Content       string     `json:"content"`
+		CreatedBy     *uuid.UUID `json:"created_by,omitempty"`
+		CreatedAt     time.Time  `json:"created_at"`
+	}
+	dtos := make([]NoteResponse, 0, len(notes))
+	for _, n := range notes {
+		dtos = append(dtos, NoteResponse{
+			ID:            n.ID,
+			ReturnOrderID: n.ReturnOrderID,
+			NoteType:      n.NoteType,
+			Content:       n.Content,
+			CreatedBy:     n.CreatedBy,
+			CreatedAt:     n.CreatedAt,
+		})
+	}
+	response.OK(c, "notes retrieved", dtos)
+}
+
+func (h *Handler) ListRMAStatusHistory(c *gin.Context) {
+	returnID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		responseValidationError(c, "id", "invalid uuid")
+		return
+	}
+
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	history, err := h.listRMAStatusHistoryUC.Execute(ctx, tenantID, returnID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	type StatusHistoryResponse struct {
+		ID            uuid.UUID  `json:"id"`
+		ReturnOrderID uuid.UUID `json:"return_order_id"`
+		OldStatus     *int16    `json:"old_status,omitempty"`
+		NewStatus     int16     `json:"new_status"`
+		Remarks       string    `json:"remarks,omitempty"`
+		ChangedBy     *uuid.UUID `json:"changed_by,omitempty"`
+		ChangedAt     time.Time `json:"changed_at"`
+	}
+	dtos := make([]StatusHistoryResponse, 0, len(history))
+	for _, h := range history {
+		var oldStatus *int16
+		if h.OldStatus != nil {
+			v := int16(*h.OldStatus)
+			oldStatus = &v
+		}
+		dtos = append(dtos, StatusHistoryResponse{
+			ID:            h.ID,
+			ReturnOrderID: h.ReturnOrderID,
+			OldStatus:     oldStatus,
+			NewStatus:     int16(h.NewStatus),
+			Remarks:       h.Remarks,
+			ChangedBy:     h.ChangedBy,
+			ChangedAt:     h.ChangedAt,
+		})
+	}
+	response.OK(c, "status history retrieved", dtos)
 }
 
 // RegisterRoutes attaches OMS routes to the router group.
@@ -1227,6 +2026,62 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			middleware.RequirePermission(rbac.PermissionReturnView),
 			h.GetReturnOrderByID,
 		)
+		oms.POST("/returns",
+			middleware.RequirePermission(rbac.PermissionReturnCreate),
+			h.CreateRMA,
+		)
+		oms.POST("/returns/:id/approve",
+			middleware.RequirePermission(rbac.PermissionReturnApprove),
+			h.ApproveRMA,
+		)
+		oms.POST("/returns/:id/reject",
+			middleware.RequirePermission(rbac.PermissionReturnApprove),
+			h.RejectRMA,
+		)
+		oms.POST("/returns/:id/cancel",
+			middleware.RequirePermission(rbac.PermissionReturnUpdate),
+			h.CancelRMA,
+		)
+		oms.POST("/returns/:id/submit-for-approval",
+			middleware.RequirePermission(rbac.PermissionReturnUpdate),
+			h.SubmitRMAForApproval,
+		)
+		oms.POST("/returns/:id/ship",
+			middleware.RequirePermission(rbac.PermissionReturnUpdate),
+			h.ShipRMA,
+		)
+		oms.POST("/returns/:id/receive",
+			middleware.RequirePermission(rbac.PermissionReturnUpdate),
+			h.ReceiveRMA,
+		)
+		oms.POST("/returns/:id/inspect",
+			middleware.RequirePermission(rbac.PermissionReturnUpdate),
+			h.InspectRMA,
+		)
+		oms.POST("/returns/:id/disposition",
+			middleware.RequirePermission(rbac.PermissionReturnUpdate),
+			h.ApplyDisposition,
+		)
+		oms.POST("/returns/:id/credit-memo",
+			middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate),
+			h.GenerateCreditMemo,
+		)
+		oms.POST("/returns/:id/replacement-order",
+			middleware.RequirePermission(rbac.PermissionSalesOrderCreate),
+			h.GenerateReplacementSO,
+		)
+		oms.POST("/returns/:id/notes",
+			middleware.RequirePermission(rbac.PermissionReturnUpdate),
+			h.AddRMANote,
+		)
+		oms.GET("/returns/:id/notes",
+			middleware.RequirePermission(rbac.PermissionReturnView),
+			h.ListRMANotes,
+		)
+		oms.GET("/returns/:id/status-history",
+			middleware.RequirePermission(rbac.PermissionReturnView),
+			h.ListRMAStatusHistory,
+		)
 		billing := oms.Group("/billing")
 		{
 			billing.POST("/ar/invoices/generate", middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate), h.GenerateARInvoice)
@@ -1253,6 +2108,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			billing.GET("/discount-rules", middleware.RequirePermission(rbac.PermissionBillingDiscountRuleManage), h.ListDiscountRules)
 			billing.PUT("/discount-rules/:id", middleware.RequirePermission(rbac.PermissionBillingDiscountRuleManage), h.UpdateDiscountRule)
 			billing.POST("/calculate", middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate), h.CalculateInvoice)
+
+			billing.POST("/ar/credit-memos/:id/approve", middleware.RequirePermission(rbac.PermissionBillingARInvoiceApprove), h.ApproveCreditMemo)
+			billing.POST("/ar/credit-memos/:id/cancel", middleware.RequirePermission(rbac.PermissionBillingARInvoiceCancel), h.CancelCreditMemo)
+			billing.GET("/ar/credit-memos/:id", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.GetCreditMemo)
 		}
 	}
 }

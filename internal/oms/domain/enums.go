@@ -160,16 +160,73 @@ const (
 	PaymentStatusPartiallyPaid PaymentStatus = 4
 )
 
-// ---- Return Status -----------------------------------------------------
+// ---- RMA Lifecycle Status -----------------------------------------------
 
-type ReturnStatus int16
+type RMALifecycle int16
 
 const (
-	ReturnStatusDraft     ReturnStatus = 0
-	ReturnStatusApproved  ReturnStatus = 1
-	ReturnStatusReceived  ReturnStatus = 2
-	ReturnStatusProcessed ReturnStatus = 3
-	ReturnStatusRejected  ReturnStatus = 4
+	RMARequested        RMALifecycle = 0
+	RMAPendingApproval  RMALifecycle = 1
+	RMAApproved         RMALifecycle = 2
+	RMAInTransit        RMALifecycle = 3
+	RMAReceived         RMALifecycle = 4
+	RMAInspection       RMALifecycle = 5
+	RMAPartiallyAccepted RMALifecycle = 6
+	RMAAccepted         RMALifecycle = 7
+	RMARejected         RMALifecycle = 8
+	RMACompleted        RMALifecycle = 9
+	RMACancelled        RMALifecycle = 10
+)
+
+// Backward-compatible aliases.
+const (
+	ReturnStatusDraft     = RMALifecycle(RMARequested)
+	ReturnStatusApproved  = RMALifecycle(RMAApproved)
+	ReturnStatusReceived  = RMALifecycle(RMAReceived)
+	ReturnStatusProcessed = RMALifecycle(RMAAccepted)
+	ReturnStatusRejected  = RMALifecycle(RMARejected)
+)
+
+// ---- Return Type --------------------------------------------------------
+
+type ReturnType int16
+
+const (
+	ReturnTypeCustomer       ReturnType = 1
+	ReturnTypeSupplier       ReturnType = 2
+	ReturnTypeWarranty       ReturnType = 3
+	ReturnTypeDamaged        ReturnType = 4
+	ReturnTypeWrongItem      ReturnType = 5
+	ReturnTypeOverShipment   ReturnType = 6
+)
+
+// ---- Reason Code --------------------------------------------------------
+
+type ReasonCode int16
+
+const (
+	ReasonCodeDamaged         ReasonCode = 1
+	ReasonCodeWrongItem       ReasonCode = 2
+	ReasonCodeDefective       ReasonCode = 3
+	ReasonCodeExpired         ReasonCode = 4
+	ReasonCodeOverShipment    ReasonCode = 5
+	ReasonCodeCustomerRejected ReasonCode = 6
+	ReasonCodeWarranty        ReasonCode = 7
+	ReasonCodeOther           ReasonCode = 8
+)
+
+// ---- Disposition Code ---------------------------------------------------
+
+type DispositionCode int16
+
+const (
+	DispositionRestock        DispositionCode = 1
+	DispositionQuarantine     DispositionCode = 2
+	DispositionScrap          DispositionCode = 3
+	DispositionReturnToVendor DispositionCode = 4
+	DispositionRepair         DispositionCode = 5
+	DispositionRepackage      DispositionCode = 6
+	DispositionReplacement     DispositionCode = 7
 )
 
 // ---- Return Condition --------------------------------------------------

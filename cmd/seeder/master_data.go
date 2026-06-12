@@ -562,6 +562,17 @@ func seedProductMaster(data *seededData) error {
 				FirstOrCreate(&category).Error; err != nil {
 				return err
 			}
+			if category.ID == uuid.Nil {
+				if err := db.Model(&master_domain.ProductCategory{}).
+					Select("id").
+					Where("tenant_id = ? AND category_code = ?", tenant.ID, seed.categoryCode).
+					Scan(&category.ID).Error; err != nil {
+					return err
+				}
+			}
+			if category.ID == uuid.Nil {
+				return fmt.Errorf("product category %s for tenant %s was not created", seed.categoryCode, seed.tenant)
+			}
 			categoryID = category.ID
 			seenCategories[catKey] = categoryID
 
@@ -715,6 +726,17 @@ func seedIntercompanyMaster(data *seededData) error {
 			Assign(master_domain.ProductCategory{CategoryName: category.CategoryName}).
 			FirstOrCreate(&category).Error; err != nil {
 			return err
+		}
+		if category.ID == uuid.Nil {
+			if err := db.Model(&master_domain.ProductCategory{}).
+				Select("id").
+				Where("tenant_id = ? AND category_code = ?", seller.ID, category.CategoryCode).
+				Scan(&category.ID).Error; err != nil {
+				return err
+			}
+		}
+		if category.ID == uuid.Nil {
+			return fmt.Errorf("intercompany product category %s for seller %s was not created", category.CategoryCode, seed.seller)
 		}
 
 		product := master_domain.Product{
@@ -2449,7 +2471,7 @@ func seedWorkflowMaster(data *seededData) error {
 		}
 
 		for _, workflow := range wmsExecutionWorkflowCatalog() {
-			var workflowID uuid.UUID
+			var workflowIDRaw string
 			if err := db.Raw(`
 				INSERT INTO workflow_definitions (
 					tenant_id,
@@ -2463,8 +2485,15 @@ func seedWorkflowMaster(data *seededData) error {
 					workflow_name = EXCLUDED.workflow_name,
 					module_code = EXCLUDED.module_code
 				RETURNING id
-			`, tenant.ID, workflow.code, workflow.name, workflow.module).Scan(&workflowID).Error; err != nil {
+			`, tenant.ID, workflow.code, workflow.name, workflow.module).Scan(&workflowIDRaw).Error; err != nil {
 				return err
+			}
+			workflowID, err := uuid.Parse(workflowIDRaw)
+			if err != nil {
+				return fmt.Errorf("parse workflow id for %s/%s: %w", tenantCode, workflow.code, err)
+			}
+			if workflowID == uuid.Nil {
+				return fmt.Errorf("workflow id for %s/%s was not returned", tenantCode, workflow.code)
 			}
 
 			for _, transition := range workflow.transitions {

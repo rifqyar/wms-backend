@@ -264,7 +264,23 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	listStatusHistoryUC := omsUC.NewListOrderStatusHistoryUseCase(orderRepo)
 	listReturnOrdersUC := omsUC.NewListReturnOrdersUseCase(orderRepo)
 	getReturnOrderByIDUC := omsUC.NewGetReturnOrderByIDUseCase(orderRepo)
+	createRMAUC := omsUC.NewCreateRMAUseCase(coreTxManager, orderRepo, log)
+	approveRMAUC := omsUC.NewApproveRMAUseCase(coreTxManager, orderRepo, log)
+	rejectRMAUC := omsUC.NewRejectRMAUseCase(coreTxManager, orderRepo, log)
+	cancelRMAUC := omsUC.NewCancelRMAUseCase(coreTxManager, orderRepo, log)
+	receiveRMAUC := omsUC.NewReceiveRMAUseCase(coreTxManager, orderRepo, log)
+	inspectRMAUC := omsUC.NewInspectRMAUseCase(coreTxManager, orderRepo, log)
+	applyDispositionUC := omsUC.NewApplyDispositionUseCase(coreTxManager, orderRepo, invRepo.NewStockRepository(dbManager.Core()), invRepo.NewMovementRepository(dbManager.Core()), log)
 	billingUC := omsUC.NewBillingUseCase(coreTxManager, billingRepo, log)
+	generateCreditMemoUC := omsUC.NewGenerateCreditMemoFromRMAUseCase(coreTxManager, orderRepo, billingRepo, log)
+	creditMemoStatusUC := omsUC.NewCreditMemoStatusUpdateUseCase(coreTxManager, billingRepo, log)
+	getCreditMemoUC := omsUC.NewGetCreditMemoUseCase(billingRepo)
+	generateReplacementSOUC := omsUC.NewGenerateReplacementSOUseCase(coreTxManager, orderRepo, omsLookupRepo, log)
+	submitRMAForApprovalUC := omsUC.NewSubmitRMAForApprovalUseCase(coreTxManager, orderRepo, log)
+	shipRMAUC := omsUC.NewShipRMAUseCase(coreTxManager, orderRepo, log)
+	addRMANoteUC := omsUC.NewAddRMANoteUseCase(coreTxManager, orderRepo, log)
+	listRMANotesUC := omsUC.NewListRMANotesUseCase(orderRepo)
+	listRMAStatusHistoryUC := omsUC.NewListRMAStatusHistoryUseCase(orderRepo)
 	demandQueryUC := omsUC.NewDemandQueryUseCase(demandRepo)
 	omsHandler := omsHTTP.NewHandler(
 		getOrdersUC,
@@ -281,7 +297,23 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		listStatusHistoryUC,
 		listReturnOrdersUC,
 		getReturnOrderByIDUC,
+		createRMAUC,
+		approveRMAUC,
+		rejectRMAUC,
+		cancelRMAUC,
+		receiveRMAUC,
+		inspectRMAUC,
+		applyDispositionUC,
 		billingUC,
+		generateCreditMemoUC,
+		creditMemoStatusUC,
+		getCreditMemoUC,
+		generateReplacementSOUC,
+		submitRMAForApprovalUC,
+		shipRMAUC,
+		addRMANoteUC,
+		listRMANotesUC,
+		listRMAStatusHistoryUC,
 	)
 
 	// ---- TMS / Yard Management Module ----------------------------------

@@ -113,11 +113,11 @@ type HandlingUnit struct {
 	ID           uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
 	TenantID     uuid.UUID  `gorm:"type:uuid;not null" json:"tenant_id"`
 	WarehouseID  uuid.UUID  `gorm:"type:uuid;not null" json:"warehouse_id"`
-	HUNo         string     `gorm:"type:varchar(50);not null" json:"hu_no"`
+	HUNo         string     `gorm:"column:hu_no;type:varchar(50);not null" json:"hu_no"`
 	LPNCode      string     `gorm:"type:varchar(50);not null" json:"lpn_code"`
-	HUType       *HUType    `gorm:"type:smallint" json:"hu_type"`
+	HUType       *HUType    `gorm:"column:hu_type;type:smallint" json:"hu_type"`
 	Status       HUStatus   `gorm:"type:smallint;not null;default:0" json:"status"`
-	ParentHUID   *uuid.UUID `gorm:"type:uuid" json:"parent_hu_id,omitempty"`
+	ParentHUID   *uuid.UUID `gorm:"column:parent_hu_id;type:uuid" json:"parent_hu_id,omitempty"`
 	CurrentBinID *uuid.UUID `gorm:"type:uuid" json:"current_bin_id,omitempty"`
 	ClosedAt     *time.Time `gorm:"type:timestamptz" json:"closed_at,omitempty"`
 	CreatedBy    *uuid.UUID `gorm:"type:uuid" json:"created_by,omitempty"`

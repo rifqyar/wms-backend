@@ -46,8 +46,16 @@ type OrderRepository interface {
 	ListPurchaseOrders(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.POStatus) ([]*domain.PurchaseOrder, int64, error)
 	ListAllocations(ctx context.Context, tenantID uuid.UUID, limit, offset int, salesOrderID, warehouseID *uuid.UUID, status *domain.AllocationStatus) ([]*domain.Allocation, int64, error)
 	ListOrderStatusHistory(ctx context.Context, tenantID, orderID uuid.UUID) ([]*domain.OrderStatusHistory, error)
-	ListReturnOrders(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.ReturnStatus) ([]*domain.ReturnOrder, int64, error)
+	ListReturnOrders(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.RMALifecycle) ([]*domain.ReturnOrder, int64, error)
 	FindReturnOrderByID(ctx context.Context, tenantID, returnID uuid.UUID) (*domain.ReturnOrder, error)
+	SaveReturnOrder(ctx context.Context, order *domain.ReturnOrder) error
+	UpdateReturnOrder(ctx context.Context, order *domain.ReturnOrder) error
+	UpdateReturnOrderStatus(ctx context.Context, tenantID, returnID uuid.UUID, status domain.RMALifecycle) error
+	UpdateReturnOrderDetails(ctx context.Context, details []domain.ReturnOrderDetail) error
+	SaveReturnOrderNote(ctx context.Context, note *domain.ReturnOrderNote) error
+	ListReturnOrderNotes(ctx context.Context, tenantID, returnID uuid.UUID) ([]*domain.ReturnOrderNote, error)
+	SaveReturnStatusHistory(ctx context.Context, history *domain.ReturnStatusHistory) error
+	ListReturnStatusHistory(ctx context.Context, tenantID, returnID uuid.UUID) ([]*domain.ReturnStatusHistory, error)
 }
 
 // orderRepository implements OrderRepository using GORM.
@@ -533,7 +541,7 @@ func (r *orderRepository) ListReturnOrders(
 	ctx context.Context,
 	tenantID uuid.UUID,
 	limit, offset int,
-	status *domain.ReturnStatus,
+	status *domain.RMALifecycle,
 ) ([]*domain.ReturnOrder, int64, error) {
 	var (
 		rows  []*domain.ReturnOrder
@@ -563,4 +571,71 @@ func (r *orderRepository) FindReturnOrderByID(ctx context.Context, tenantID, ret
 		return nil, apperr.ErrNotFound("return order")
 	}
 	return &order, err
+}
+
+func (r *orderRepository) SaveReturnOrder(ctx context.Context, order *domain.ReturnOrder) error {
+	return r.db(ctx).WithContext(ctx).Create(order).Error
+}
+
+func (r *orderRepository) UpdateReturnOrder(ctx context.Context, order *domain.ReturnOrder) error {
+	return r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", order.TenantID, order.ID).
+		Save(order).Error
+}
+
+func (r *orderRepository) UpdateReturnOrderStatus(ctx context.Context, tenantID, returnID uuid.UUID, status domain.RMALifecycle) error {
+	res := r.db(ctx).WithContext(ctx).
+		Model(&domain.ReturnOrder{}).
+		Where("tenant_id = ? AND id = ?", tenantID, returnID).
+		Update("return_status", status)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return apperr.ErrNotFound("return order")
+	}
+	return nil
+}
+
+func (r *orderRepository) UpdateReturnOrderDetails(ctx context.Context, details []domain.ReturnOrderDetail) error {
+	for _, d := range details {
+		if err := r.db(ctx).WithContext(ctx).
+			Where("tenant_id = ? AND id = ?", d.TenantID, d.ID).
+			Updates(map[string]any{
+				"accepted_qty":     d.AcceptedQty,
+				"rejected_qty":     d.RejectedQty,
+				"disposition_code": d.DispositionCode,
+				"reason_code":      d.ReasonCode,
+				"line_status":      d.LineStatus,
+			}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *orderRepository) SaveReturnOrderNote(ctx context.Context, note *domain.ReturnOrderNote) error {
+	return r.db(ctx).WithContext(ctx).Create(note).Error
+}
+
+func (r *orderRepository) ListReturnOrderNotes(ctx context.Context, tenantID, returnID uuid.UUID) ([]*domain.ReturnOrderNote, error) {
+	var rows []*domain.ReturnOrderNote
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND return_order_id = ?", tenantID, returnID).
+		Order("created_at ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+func (r *orderRepository) SaveReturnStatusHistory(ctx context.Context, history *domain.ReturnStatusHistory) error {
+	return r.db(ctx).WithContext(ctx).Create(history).Error
+}
+
+func (r *orderRepository) ListReturnStatusHistory(ctx context.Context, tenantID, returnID uuid.UUID) ([]*domain.ReturnStatusHistory, error) {
+	var rows []*domain.ReturnStatusHistory
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND return_order_id = ?", tenantID, returnID).
+		Order("changed_at ASC").
+		Find(&rows).Error
+	return rows, err
 }

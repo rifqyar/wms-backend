@@ -61,7 +61,7 @@ func (QCSample) TableName() string { return "wms.wms_qc_samples" }
 type HUContent struct {
 	ID         uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
 	TenantID   uuid.UUID  `gorm:"type:uuid;not null" json:"tenant_id"`
-	HUID       uuid.UUID  `gorm:"type:uuid;not null" json:"hu_id"`
+	HUID       uuid.UUID  `gorm:"column:hu_id;type:uuid;not null" json:"hu_id"`
 	ProductID  uuid.UUID  `gorm:"type:uuid;not null" json:"product_id"`
 	Qty        float64    `gorm:"type:float;not null" json:"qty"`
 	LotNo      *string    `gorm:"type:varchar(50)" json:"lot_no,omitempty"`

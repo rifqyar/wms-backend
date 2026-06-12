@@ -50,6 +50,11 @@ type BillingRepository interface {
 	ListDiscountRules(ctx context.Context, tenantID uuid.UUID) ([]*domain.DiscountRule, error)
 	FindDiscountRule(ctx context.Context, tenantID, id uuid.UUID) (*domain.DiscountRule, error)
 	FindApplicableDiscountRules(ctx context.Context, tenantID uuid.UUID, customerCode, productCode, categoryCode, promoCode string, qty, amount float64, asOf time.Time) ([]domain.DiscountRule, error)
+
+	FindExistingARCreditMemoByIdempotency(ctx context.Context, tenantID uuid.UUID, key string) (*domain.ARCreditMemo, error)
+	SaveARCreditMemo(ctx context.Context, memo *domain.ARCreditMemo) error
+	UpdateARCreditMemo(ctx context.Context, memo *domain.ARCreditMemo) error
+	FindARCreditMemoByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.ARCreditMemo, error)
 }
 
 type billingRepository struct {
@@ -432,4 +437,39 @@ func (r *billingRepository) FindApplicableDiscountRules(ctx context.Context, ten
 		Order("priority ASC").
 		Find(&rows).Error
 	return rows, err
+}
+
+func (r *billingRepository) FindExistingARCreditMemoByIdempotency(ctx context.Context, tenantID uuid.UUID, key string) (*domain.ARCreditMemo, error) {
+	var memo domain.ARCreditMemo
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Lines").
+		Where("tenant_id = ? AND idempotency_key = ? AND credit_memo_status <> ?", tenantID, key, domain.CreditMemoStatusCancelled).
+		First(&memo).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("ar credit memo")
+	}
+	return &memo, err
+}
+
+func (r *billingRepository) SaveARCreditMemo(ctx context.Context, memo *domain.ARCreditMemo) error {
+	return r.db(ctx).WithContext(ctx).Create(memo).Error
+}
+
+func (r *billingRepository) UpdateARCreditMemo(ctx context.Context, memo *domain.ARCreditMemo) error {
+	return r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", memo.TenantID, memo.ID).Save(memo).Error
+}
+
+func (r *billingRepository) FindARCreditMemoByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.ARCreditMemo, error) {
+	var memo domain.ARCreditMemo
+	q := r.db(ctx).WithContext(ctx).Preload("Lines").Where("tenant_id = ?", tenantID)
+	if id, err := uuid.Parse(ref); err == nil {
+		q = q.Where("id = ?", id)
+	} else {
+		q = q.Where("credit_memo_no = ?", ref)
+	}
+	err := q.First(&memo).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("ar credit memo")
+	}
+	return &memo, err
 }

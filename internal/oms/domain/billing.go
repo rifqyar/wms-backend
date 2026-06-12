@@ -279,3 +279,64 @@ type DiscountRule struct {
 }
 
 func (DiscountRule) TableName() string { return "oms.discount_rules" }
+
+// ---- AR Credit Memo -----------------------------------------------------
+
+type CreditMemoStatus string
+
+const (
+	CreditMemoStatusDraft     CreditMemoStatus = "DRAFT"
+	CreditMemoStatusGenerated CreditMemoStatus = "GENERATED"
+	CreditMemoStatusApproved  CreditMemoStatus = "APPROVED"
+	CreditMemoStatusApplied   CreditMemoStatus = "APPLIED"
+	CreditMemoStatusCancelled CreditMemoStatus = "CANCELLED"
+)
+
+type ARCreditMemo struct {
+	ID                uuid.UUID       `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID          uuid.UUID       `gorm:"type:uuid;not null"`
+	CreditMemoNo     string          `gorm:"type:varchar(50);not null"`
+	ReturnOrderID     uuid.UUID       `gorm:"type:uuid;not null"`
+	ReturnNo         string          `gorm:"type:varchar(50);not null"`
+	SalesOrderID     *uuid.UUID      `gorm:"type:uuid"`
+	CustomerID        uuid.UUID       `gorm:"type:uuid;not null"`
+	CustomerCode     string          `gorm:"type:varchar(50)"`
+	CreditMemoStatus CreditMemoStatus `gorm:"type:varchar(30);not null;default:'GENERATED'"`
+	CurrencyCode     string          `gorm:"type:varchar(3);not null;default:'IDR'"`
+	SubtotalAmount   float64         `gorm:"type:numeric(18,4);not null;default:0"`
+	DiscountAmount   float64         `gorm:"type:numeric(18,4);not null;default:0"`
+	TaxAmount        float64         `gorm:"type:numeric(18,4);not null;default:0"`
+	TotalAmount      float64         `gorm:"type:numeric(18,4);not null;default:0"`
+	CalculationBreakdown []byte      `gorm:"type:jsonb;not null;default:'{}'"`
+	IdempotencyKey   string          `gorm:"type:varchar(150);not null"`
+	ApprovedAt       *time.Time      `gorm:"type:timestamptz"`
+	ApprovedBy       *uuid.UUID      `gorm:"type:uuid"`
+	AppliedAt        *time.Time      `gorm:"type:timestamptz"`
+	CancelledAt      *time.Time      `gorm:"type:timestamptz"`
+	CancelReason     string          `gorm:"type:text"`
+	CreatedBy        *uuid.UUID      `gorm:"type:uuid"`
+	CreatedAt        time.Time       `gorm:"type:timestamptz;default:now()"`
+	UpdatedAt        time.Time       `gorm:"type:timestamptz;default:now()"`
+	Lines            []ARCreditMemoLine `gorm:"foreignKey:ARCreditMemoID"`
+}
+
+func (ARCreditMemo) TableName() string { return "oms.ar_credit_memos" }
+
+type ARCreditMemoLine struct {
+	ID                   uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID             uuid.UUID  `gorm:"type:uuid;not null"`
+	ARCreditMemoID      uuid.UUID  `gorm:"type:uuid;not null"`
+	ReturnOrderDetailID *uuid.UUID  `gorm:"type:uuid"`
+	SalesOrderDetailID  *uuid.UUID  `gorm:"type:uuid"`
+	ProductID           uuid.UUID  `gorm:"type:uuid;not null"`
+	LineNo              int        `gorm:"not null"`
+	CreditedQty         float64    `gorm:"type:numeric(18,4);not null"`
+	UnitPrice           float64    `gorm:"type:numeric(18,4);not null;default:0"`
+	DiscountAmount      float64    `gorm:"type:numeric(18,4);not null;default:0"`
+	TaxAmount           float64    `gorm:"type:numeric(18,4);not null;default:0"`
+	LineTotal           float64    `gorm:"type:numeric(18,4);not null;default:0"`
+	CalculationBreakdown []byte    `gorm:"type:jsonb;not null;default:'{}'"`
+	CreatedAt           time.Time  `gorm:"type:timestamptz;default:now()"`
+}
+
+func (ARCreditMemoLine) TableName() string { return "oms.ar_credit_memo_lines" }
