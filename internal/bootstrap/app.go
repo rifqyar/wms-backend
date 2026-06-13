@@ -71,6 +71,9 @@ import (
 	omsRepo "github.com/rifqyar/wms-backend/internal/oms/repository"
 	omsUC "github.com/rifqyar/wms-backend/internal/oms/usecase"
 
+	supplierPortalHTTP "github.com/rifqyar/wms-backend/internal/supplierportal/delivery/http"
+	supplierPortalRepo "github.com/rifqyar/wms-backend/internal/supplierportal/repository"
+	supplierPortalUC "github.com/rifqyar/wms-backend/internal/supplierportal/usecase"
 	taskWorker "github.com/rifqyar/wms-backend/internal/task/worker"
 	tmsHTTP "github.com/rifqyar/wms-backend/internal/tms/delivery/http"
 	tmsRepo "github.com/rifqyar/wms-backend/internal/tms/repository"
@@ -821,9 +824,13 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	dashboardUseCase := dashboardUC.NewDashboardUseCase(dashboardRepository)
 	dashboardHandler := dashboardHTTP.NewHandler(dashboardUseCase)
 
-	customerPortalRepository := customerPortalRepo.NewRepository(dbManager.Core(), dbManager.Platform())
+	customerPortalRepository := customerPortalRepo.NewRepository(dbManager.Core(), dbManager.Platform(), dbManager.IAM())
 	customerPortalUseCase := customerPortalUC.NewCustomerPortalUseCase(customerPortalRepository)
 	customerPortalHandler := customerPortalHTTP.NewHandler(customerPortalUseCase)
+
+	supplierPortalRepository := supplierPortalRepo.NewRepository(dbManager.Core(), dbManager.Platform(), dbManager.IAM())
+	supplierPortalUseCase := supplierPortalUC.NewSupplierPortalUseCase(supplierPortalRepository)
+	supplierPortalHandler := supplierPortalHTTP.NewHandler(supplierPortalUseCase)
 
 	controlTowerRepository := controlTowerRepo.NewControlTowerRepository(dbManager.Core())
 	controlTowerUseCase := controlTowerUC.NewControlTowerUseCase(controlTowerRepository)
@@ -877,6 +884,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	obsHTTP.RegisterRoutes(v1, systemHandler, authMw)
 	dashboardHTTP.RegisterRoutes(v1, dashboardHandler, authMw)
 	customerPortalHTTP.RegisterRoutes(v1, customerPortalHandler, authMw)
+	supplierPortalHTTP.RegisterRoutes(v1, supplierPortalHandler, authMw)
 	controlTowerHTTP.RegisterRoutes(v1, controlTowerHandler, authMw)
 	alertHTTP.RegisterRoutes(v1, alertHandler, authMw)
 	documentHTTP.RegisterRoutes(v1, documentHTTP.NewHandler(documentService), authMw)

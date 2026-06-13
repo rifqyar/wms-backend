@@ -76,6 +76,10 @@ func (h *Handler) GetWorkerProductivity(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	if warehouseID == uuid.Nil {
+		response.Error(c, apperr.ErrBadRequest("warehouse_id is required"))
+		return
+	}
 
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
 
@@ -100,6 +104,10 @@ func (h *Handler) GetBinHeatmap(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	if warehouseID == uuid.Nil {
+		response.Error(c, apperr.ErrBadRequest("warehouse_id is required"))
+		return
+	}
 
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
 
@@ -124,6 +132,10 @@ func (h *Handler) GetProductABCAnalysis(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	if warehouseID == uuid.Nil {
+		response.Error(c, apperr.ErrBadRequest("warehouse_id is required"))
+		return
+	}
 
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
 
@@ -148,6 +160,10 @@ func (h *Handler) GetInventoryAging(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	if warehouseID == uuid.Nil {
+		response.Error(c, apperr.ErrBadRequest("warehouse_id is required"))
+		return
+	}
 
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
 

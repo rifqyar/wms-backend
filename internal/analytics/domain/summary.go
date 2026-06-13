@@ -52,12 +52,12 @@ type SlowMovingStock struct {
 }
 
 type InventoryAgingSummary struct {
-	AsOfDate        time.Time                  `json:"as_of_date"`
-	Total           AgingBucketSummary         `json:"total"`
-	BySKU           []InventoryAgingBySKU      `json:"by_sku"`
-	ByCategory      []InventoryAgingByCategory `json:"by_category"`
-	ByBin           []InventoryAgingByBin      `json:"by_bin"`
-	SlowMovingStock []SlowMovingStock          `json:"slow_moving_stock"`
+	AsOfDate        time.Time                  `json:"as_of_date" gorm:"-"`
+	Total           AgingBucketSummary         `json:"total" gorm:"-"`
+	BySKU           []InventoryAgingBySKU      `json:"by_sku" gorm:"-"`
+	ByCategory      []InventoryAgingByCategory `json:"by_category" gorm:"-"`
+	ByBin           []InventoryAgingByBin      `json:"by_bin" gorm:"-"`
+	SlowMovingStock []SlowMovingStock          `json:"slow_moving_stock" gorm:"-"`
 }
 
 type WorkerRoleProductivity struct {
@@ -79,18 +79,18 @@ type TaskTypeKPI struct {
 }
 
 type WorkerProductivitySummary struct {
-	DateFrom             time.Time                `json:"date_from"`
-	DateTo               time.Time                `json:"date_to"`
-	Timezone             string                   `json:"timezone"`
-	DailyCutoffTime      string                   `json:"daily_cutoff_time"`
+	DateFrom             time.Time                `json:"date_from" gorm:"-"`
+	DateTo               time.Time                `json:"date_to" gorm:"-"`
+	Timezone             string                   `json:"timezone" gorm:"-"`
+	DailyCutoffTime      string                   `json:"daily_cutoff_time" gorm:"-"`
 	TasksCompleted       int                      `json:"tasks_completed"`
 	AvgTaskDurationSecs  float64                  `json:"avg_task_duration_secs"`
 	TotalActiveHours     float64                  `json:"total_active_hours"`
 	ProductivityPct      float64                  `json:"productivity_pct"`
 	UtilizationPct       float64                  `json:"utilization_pct"`
-	ReceiverProductivity []WorkerRoleProductivity `json:"receiver_productivity"`
-	PickerProductivity   []WorkerRoleProductivity `json:"picker_productivity"`
-	TaskKPIs             []TaskTypeKPI            `json:"task_kpis"`
+	ReceiverProductivity []WorkerRoleProductivity `json:"receiver_productivity" gorm:"-"`
+	PickerProductivity   []WorkerRoleProductivity `json:"picker_productivity" gorm:"-"`
+	TaskKPIs             []TaskTypeKPI            `json:"task_kpis" gorm:"-"`
 }
 
 type WarehouseDailyKPI struct {
@@ -103,16 +103,16 @@ type WarehouseDailyKPI struct {
 }
 
 type WarehouseKPI struct {
-	DateFrom               time.Time           `json:"date_from"`
-	DateTo                 time.Time           `json:"date_to"`
-	ReceivingVolume        float64             `json:"receiving_volume"`
-	PutawayVolume          float64             `json:"putaway_volume"`
-	CrossDockVolume        float64             `json:"cross_dock_volume"`
-	AvgPutawayTimeMins     float64             `json:"avg_putaway_time_mins"`
-	DockUtilizationPct     float64             `json:"dock_utilization_pct"`
-	TaskCompletionTimeSecs float64             `json:"task_completion_time_secs"`
-	TaskAccuracyPct        float64             `json:"task_accuracy_pct"`
-	PutawayEfficiencyPct   float64             `json:"putaway_efficiency_pct"`
-	PickingEfficiencyPct   float64             `json:"picking_efficiency_pct"`
-	Daily                  []WarehouseDailyKPI `json:"daily"`
+	DateFrom               time.Time           `json:"date_from" gorm:"-"`
+	DateTo                 time.Time           `json:"date_to" gorm:"-"`
+	ReceivingVolume        float64             `json:"receiving_volume" gorm:"-"`
+	PutawayVolume          float64             `json:"putaway_volume" gorm:"-"`
+	CrossDockVolume        float64             `json:"cross_dock_volume" gorm:"-"`
+	AvgPutawayTimeMins     float64             `json:"avg_putaway_time_mins" gorm:"-"`
+	DockUtilizationPct     float64             `json:"dock_utilization_pct" gorm:"-"`
+	TaskCompletionTimeSecs float64             `json:"task_completion_time_secs" gorm:"-"`
+	TaskAccuracyPct        float64             `json:"task_accuracy_pct" gorm:"-"`
+	PutawayEfficiencyPct   float64             `json:"putaway_efficiency_pct" gorm:"-"`
+	PickingEfficiencyPct   float64             `json:"picking_efficiency_pct" gorm:"-"`
+	Daily                  []WarehouseDailyKPI `json:"daily" gorm:"-"`
 }

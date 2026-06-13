@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,15 +28,25 @@ type Repository interface {
 	ListDocuments(ctx context.Context, tenantID, customerID uuid.UUID, limit, offset int, documentType string) ([]domain.CustomerDocument, int64, error)
 	GetDocumentDownload(ctx context.Context, tenantID, customerID, documentID uuid.UUID) (*domain.CustomerDocumentDownload, error)
 	MarkDocumentDownloaded(ctx context.Context, tenantID, documentID, userID uuid.UUID) error
+	ListRMAs(ctx context.Context, tenantID, customerID uuid.UUID, limit, offset int, status string) ([]domain.CustomerRMA, int64, error)
+	GetRMA(ctx context.Context, tenantID, customerID, rmaID uuid.UUID) (*domain.CustomerRMA, error)
+	CreateRMA(ctx context.Context, tenantID, customerID, userID uuid.UUID, input domain.CreateRMAInput) (*domain.CustomerRMA, error)
+	ListAlerts(ctx context.Context, tenantID, customerID uuid.UUID, limit, offset int, status string) ([]domain.PortalAlert, int64, error)
+	ListNotifications(ctx context.Context, tenantID, userID uuid.UUID, limit, offset int, unreadOnly bool) ([]domain.PortalNotification, int64, error)
 }
 
 type customerPortalRepository struct {
 	coreDB     *gorm.DB
 	platformDB *gorm.DB
+	iamDB      *gorm.DB
 }
 
-func NewRepository(coreDB, platformDB *gorm.DB) Repository {
-	return &customerPortalRepository{coreDB: coreDB, platformDB: platformDB}
+func NewRepository(coreDB, platformDB *gorm.DB, iamDB ...*gorm.DB) Repository {
+	var auditDB *gorm.DB
+	if len(iamDB) > 0 {
+		auditDB = iamDB[0]
+	}
+	return &customerPortalRepository{coreDB: coreDB, platformDB: platformDB, iamDB: auditDB}
 }
 
 func (r *customerPortalRepository) db(ctx context.Context) *gorm.DB {
@@ -586,11 +598,249 @@ func (r *customerPortalRepository) GetDocumentDownload(ctx context.Context, tena
 }
 
 func (r *customerPortalRepository) MarkDocumentDownloaded(ctx context.Context, tenantID, documentID, userID uuid.UUID) error {
-	return r.platformDB.WithContext(ctx).Exec(`
+	if err := r.platformDB.WithContext(ctx).Exec(`
 		UPDATE document.generated_documents
 		SET downloaded_at = NOW(), downloaded_by = ?, updated_at = NOW()
 		WHERE tenant_id = ? AND id = ?
-	`, userID, tenantID, documentID).Error
+	`, userID, tenantID, documentID).Error; err != nil {
+		return err
+	}
+	r.audit(ctx, &tenantID, &userID, "CustomerDocumentDownloaded", "GeneratedDocument", &documentID, map[string]any{
+		"portal": "customer",
+	})
+	r.outbox(ctx, tenantID, "GeneratedDocument", documentID, "CustomerDocumentDownloaded", map[string]any{
+		"tenant_id":     tenantID,
+		"document_id":   documentID,
+		"downloaded_by": userID,
+		"portal":        "customer",
+	})
+	return nil
+}
+
+func (r *customerPortalRepository) ListRMAs(ctx context.Context, tenantID, customerID uuid.UUID, limit, offset int, status string) ([]domain.CustomerRMA, int64, error) {
+	db := r.db(ctx).WithContext(ctx)
+	q := db.Table("oms.oms_return_orders AS ro").
+		Where("ro.tenant_id = ? AND ro.customer_id = ? AND ro.return_type = ?", tenantID, customerID, omsdomain.ReturnTypeCustomer)
+	if status != "" {
+		q = q.Where("ro.return_status = ?", status)
+	}
+	var total int64
+	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []domain.CustomerRMA
+	err := q.Select(`
+			ro.id,
+			ro.return_no,
+			ro.return_status,
+			`+rmaStatusCase("ro.return_status")+` AS return_status_name,
+			ro.sales_order_id,
+			COALESCE(so.order_no, '') AS order_no,
+			ro.shipment_id,
+			ro.reason_code,
+			COALESCE(ro.return_reason, '') AS return_reason,
+			COALESCE(ro.tracking_number, '') AS tracking_number,
+			COALESCE(ro.carrier, '') AS carrier,
+			ro.requested_at,
+			ro.approved_at,
+			ro.received_at,
+			ro.completed_at,
+			COALESCE(SUM(rod.accepted_qty), 0) AS accepted_qty,
+			COALESCE(SUM(rod.rejected_qty), 0) AS rejected_qty,
+			CASE WHEN ro.return_status = ? THEN 'COMPLETED' WHEN ro.return_status IN (?, ?) THEN 'PENDING' ELSE 'NOT_STARTED' END AS refund_status,
+			ro.created_at
+		`, omsdomain.RMACompleted, omsdomain.RMAAccepted, omsdomain.RMAPartiallyAccepted).
+		Joins("LEFT JOIN oms.oms_sales_orders so ON so.tenant_id = ro.tenant_id AND so.id = ro.sales_order_id").
+		Joins("LEFT JOIN oms.oms_return_order_details rod ON rod.tenant_id = ro.tenant_id AND rod.return_order_id = ro.id").
+		Group("ro.id, so.order_no").
+		Order("ro.created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Scan(&rows).Error
+	return rows, total, err
+}
+
+func (r *customerPortalRepository) GetRMA(ctx context.Context, tenantID, customerID, rmaID uuid.UUID) (*domain.CustomerRMA, error) {
+	db := r.db(ctx).WithContext(ctx)
+	var owner struct{ CustomerID uuid.UUID }
+	err := db.Table("oms.oms_return_orders").
+		Select("customer_id").
+		Where("tenant_id = ? AND id = ?", tenantID, rmaID).
+		First(&owner).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("RMA")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if owner.CustomerID != customerID {
+		return nil, apperr.ErrForbidden("RMA does not belong to this customer account")
+	}
+
+	var row domain.CustomerRMA
+	if err := db.Raw(`
+		SELECT
+			ro.id, ro.return_no, ro.return_status, `+rmaStatusCase("ro.return_status")+` AS return_status_name,
+			ro.sales_order_id, COALESCE(so.order_no, '') AS order_no, ro.shipment_id,
+			ro.reason_code, COALESCE(ro.return_reason, '') AS return_reason,
+			COALESCE(ro.tracking_number, '') AS tracking_number, COALESCE(ro.carrier, '') AS carrier,
+			ro.requested_at, ro.approved_at, ro.received_at, ro.completed_at,
+			COALESCE(SUM(rod.accepted_qty), 0) AS accepted_qty,
+			COALESCE(SUM(rod.rejected_qty), 0) AS rejected_qty,
+			CASE WHEN ro.return_status = ? THEN 'COMPLETED' WHEN ro.return_status IN (?, ?) THEN 'PENDING' ELSE 'NOT_STARTED' END AS refund_status,
+			ro.created_at
+		FROM oms.oms_return_orders ro
+		LEFT JOIN oms.oms_sales_orders so ON so.tenant_id = ro.tenant_id AND so.id = ro.sales_order_id
+		LEFT JOIN oms.oms_return_order_details rod ON rod.tenant_id = ro.tenant_id AND rod.return_order_id = ro.id
+		WHERE ro.tenant_id = ? AND ro.id = ? AND ro.customer_id = ?
+		GROUP BY ro.id, so.order_no
+	`, omsdomain.RMACompleted, omsdomain.RMAAccepted, omsdomain.RMAPartiallyAccepted, tenantID, rmaID, customerID).Scan(&row).Error; err != nil {
+		return nil, err
+	}
+	var lines []domain.RMALine
+	if err := db.Raw(`
+		SELECT
+			rod.id,
+			rod.sales_order_detail_id,
+			rod.product_id,
+			COALESCE(p.sku_code, '') AS sku_code,
+			COALESCE(p.sku_name, '') AS sku_name,
+			rod.ordered_qty,
+			rod.shipped_qty,
+			rod.return_qty AS returned_qty,
+			rod.received_qty,
+			rod.accepted_qty,
+			rod.rejected_qty,
+			rod.line_status
+		FROM oms.oms_return_order_details rod
+		LEFT JOIN master.ms_products p ON p.tenant_id = rod.tenant_id AND p.id = rod.product_id
+		WHERE rod.tenant_id = ? AND rod.return_order_id = ?
+		ORDER BY rod.id
+	`, tenantID, rmaID).Scan(&lines).Error; err != nil {
+		return nil, err
+	}
+	row.Lines = lines
+	return &row, nil
+}
+
+func (r *customerPortalRepository) CreateRMA(ctx context.Context, tenantID, customerID, userID uuid.UUID, input domain.CreateRMAInput) (*domain.CustomerRMA, error) {
+	if len(input.Lines) == 0 {
+		return nil, apperr.ErrBadRequest("RMA must have at least one line")
+	}
+	if input.SalesOrderID != nil {
+		if err := r.assertSalesOrderBelongsToCustomer(ctx, tenantID, customerID, *input.SalesOrderID); err != nil {
+			return nil, err
+		}
+	}
+	if input.ShipmentID != nil {
+		if err := r.assertShipmentBelongsToCustomer(ctx, tenantID, customerID, *input.ShipmentID); err != nil {
+			return nil, err
+		}
+	}
+
+	now := time.Now().UTC()
+	rmaID := uuid.New()
+	returnNo := fmt.Sprintf("RMA-%s-%06d", now.Format("20060102-150405"), now.Nanosecond()/1000)
+	err := r.db(ctx).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`
+			INSERT INTO oms.oms_return_orders (
+				id, tenant_id, return_no, return_type, customer_id, sales_order_id, shipment_id,
+				reason_code, return_status, return_reason, requested_at, created_by, created_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, rmaID, tenantID, returnNo, omsdomain.ReturnTypeCustomer, customerID, input.SalesOrderID, input.ShipmentID,
+			input.ReasonCode, omsdomain.RMARequested, input.Reason, now, userID, now).Error; err != nil {
+			return err
+		}
+		for _, line := range input.Lines {
+			if line.ReturnedQty <= 0 {
+				return apperr.ErrBadRequest("returned_qty must be greater than zero for every line")
+			}
+			if input.SalesOrderID != nil && line.SalesOrderDetailID != nil {
+				if err := r.assertSalesOrderLineBelongsToOrder(ctx, tx, tenantID, *input.SalesOrderID, *line.SalesOrderDetailID, line.ProductID, line.ReturnedQty); err != nil {
+					return err
+				}
+			}
+			reasonCode := input.ReasonCode
+			if line.ReasonCode != nil {
+				reasonCode = *line.ReasonCode
+			}
+			if err := tx.Exec(`
+				INSERT INTO oms.oms_return_order_details (
+					id, tenant_id, return_order_id, sales_order_detail_id, product_id, return_qty, reason_code, line_status
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			`, uuid.New(), tenantID, rmaID, line.SalesOrderDetailID, line.ProductID, line.ReturnedQty, reasonCode, omsdomain.LineStatusOpen).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	r.audit(ctx, &tenantID, &userID, "CustomerRMACreated", "ReturnOrder", &rmaID, map[string]any{
+		"customer_id": customerID,
+		"return_no":   returnNo,
+	})
+	r.outbox(ctx, tenantID, "ReturnOrder", rmaID, "CustomerRMACreated", map[string]any{
+		"tenant_id":   tenantID,
+		"customer_id": customerID,
+		"return_id":   rmaID,
+		"return_no":   returnNo,
+	})
+	return r.GetRMA(ctx, tenantID, customerID, rmaID)
+}
+
+func (r *customerPortalRepository) ListAlerts(ctx context.Context, tenantID, customerID uuid.UUID, limit, offset int, status string) ([]domain.PortalAlert, int64, error) {
+	db := r.db(ctx).WithContext(ctx)
+	q := db.Table("projection.alerts").
+		Where(`
+			tenant_id = ? AND (
+				metadata->>'customer_id' = ?
+				OR entity_id IN (SELECT id::text FROM oms.oms_sales_orders WHERE tenant_id = ? AND customer_id = ?)
+				OR entity_id IN (SELECT id::text FROM oms.oms_return_orders WHERE tenant_id = ? AND customer_id = ?)
+				OR entity_id IN (
+					SELECT s.id::text
+					FROM wms.wms_shipments s
+					JOIN wms.wms_outbound_headers oh ON oh.tenant_id = s.tenant_id AND oh.id = s.outbound_header_id
+					WHERE s.tenant_id = ? AND oh.customer_id = ?
+				)
+			)
+		`, tenantID, customerID.String(), tenantID, customerID, tenantID, customerID, tenantID, customerID)
+	if status != "" {
+		q = q.Where("status = ?", status)
+	} else {
+		q = q.Where("status IN ?", []string{"OPEN", "ACKNOWLEDGED"})
+	}
+	var total int64
+	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []domain.PortalAlert
+	err := q.Select("id, alert_type, severity, entity_type, entity_id, title, description, status, created_at, last_triggered_at, occurrence_count").
+		Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Scan(&rows).Error
+	return rows, total, err
+}
+
+func (r *customerPortalRepository) ListNotifications(ctx context.Context, tenantID, userID uuid.UUID, limit, offset int, unreadOnly bool) ([]domain.PortalNotification, int64, error) {
+	q := r.platformDB.WithContext(ctx).Table("notification.push_notifications").
+		Where("tenant_id = ? AND user_id = ?", tenantID, userID)
+	if unreadOnly {
+		q = q.Where("is_read = FALSE")
+	}
+	var total int64
+	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []domain.PortalNotification
+	err := q.Select("id, title, message, is_read, created_at").
+		Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Scan(&rows).Error
+	return rows, total, err
 }
 
 func (r *customerPortalRepository) documentBelongsToCustomer(ctx context.Context, tenantID, customerID uuid.UUID, referenceType string, referenceID uuid.UUID) (bool, error) {
@@ -616,6 +866,95 @@ func (r *customerPortalRepository) documentBelongsToCustomer(ctx context.Context
 	default:
 		return false, nil
 	}
+}
+
+func (r *customerPortalRepository) assertSalesOrderBelongsToCustomer(ctx context.Context, tenantID, customerID, orderID uuid.UUID) error {
+	var count int64
+	err := r.db(ctx).WithContext(ctx).Table("oms.oms_sales_orders").
+		Where("tenant_id = ? AND id = ? AND customer_id = ?", tenantID, orderID, customerID).
+		Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return apperr.ErrForbidden("sales order does not belong to this customer account")
+	}
+	return nil
+}
+
+func (r *customerPortalRepository) assertShipmentBelongsToCustomer(ctx context.Context, tenantID, customerID, shipmentID uuid.UUID) error {
+	var count int64
+	err := r.db(ctx).WithContext(ctx).Table("wms.wms_shipments AS s").
+		Joins("JOIN wms.wms_outbound_headers oh ON oh.tenant_id = s.tenant_id AND oh.id = s.outbound_header_id").
+		Where("s.tenant_id = ? AND s.id = ? AND oh.customer_id = ?", tenantID, shipmentID, customerID).
+		Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return apperr.ErrForbidden("shipment does not belong to this customer account")
+	}
+	return nil
+}
+
+func (r *customerPortalRepository) assertSalesOrderLineBelongsToOrder(ctx context.Context, tx *gorm.DB, tenantID, salesOrderID, lineID, productID uuid.UUID, returnQty float64) error {
+	var row struct {
+		ProductID  uuid.UUID
+		ShippedQty float64
+	}
+	err := tx.WithContext(ctx).Table("oms.oms_sales_order_details").
+		Select("product_id, shipped_qty").
+		Where("tenant_id = ? AND sales_order_id = ? AND id = ?", tenantID, salesOrderID, lineID).
+		First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return apperr.ErrBadRequest("sales_order_line_id not found in the specified sales order")
+	}
+	if err != nil {
+		return err
+	}
+	if row.ProductID != productID {
+		return apperr.ErrBadRequest("product_id does not match the specified sales order line")
+	}
+	if returnQty > row.ShippedQty {
+		return apperr.ErrBadRequest("returned_qty cannot exceed shipped_qty for the specified sales order line")
+	}
+	return nil
+}
+
+func (r *customerPortalRepository) audit(ctx context.Context, tenantID *uuid.UUID, userID *uuid.UUID, action, entityType string, entityID *uuid.UUID, payload map[string]any) {
+	if r.iamDB == nil {
+		return
+	}
+	body, _ := json.Marshal(payload)
+	_ = r.iamDB.WithContext(ctx).Exec(`
+		INSERT INTO audit.audit_logs (id, tenant_id, user_id, action_type, entity_type, entity_id, new_values, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, NOW())
+	`, uuid.New(), tenantID, userID, action, entityType, entityID, string(body)).Error
+}
+
+func (r *customerPortalRepository) outbox(ctx context.Context, tenantID uuid.UUID, aggregateType string, aggregateID uuid.UUID, eventType string, payload map[string]any) {
+	body, _ := json.Marshal(payload)
+	_ = r.db(ctx).WithContext(ctx).Exec(`
+		INSERT INTO integration.integration_outbox (id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+		VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())
+	`, uuid.New(), tenantID, aggregateType, aggregateID, eventType, string(body)).Error
+}
+
+func rmaStatusCase(column string) string {
+	return `CASE ` + column + `
+		WHEN 0 THEN 'REQUESTED'
+		WHEN 1 THEN 'PENDING_APPROVAL'
+		WHEN 2 THEN 'APPROVED'
+		WHEN 3 THEN 'IN_TRANSIT'
+		WHEN 4 THEN 'RECEIVED'
+		WHEN 5 THEN 'INSPECTION'
+		WHEN 6 THEN 'PARTIALLY_ACCEPTED'
+		WHEN 7 THEN 'ACCEPTED'
+		WHEN 8 THEN 'REJECTED'
+		WHEN 9 THEN 'COMPLETED'
+		WHEN 10 THEN 'CANCELLED'
+		ELSE 'UNKNOWN'
+	END`
 }
 
 func (r *customerPortalRepository) listRecentActivity(ctx context.Context, tenantID, customerID uuid.UUID, limit int) ([]domain.ActivityItem, error) {

@@ -180,3 +180,81 @@ type CustomerDocumentDownload struct {
 	FileName string
 	MimeType string
 }
+
+type CustomerRMA struct {
+	ID                 uuid.UUID  `json:"id"`
+	ReturnNo           string     `json:"return_no"`
+	ReturnStatus       int16      `json:"return_status"`
+	ReturnStatusName   string     `json:"return_status_name"`
+	SalesOrderID       *uuid.UUID `json:"sales_order_id,omitempty"`
+	OrderNo            string     `json:"order_no,omitempty"`
+	ShipmentID         *uuid.UUID `json:"shipment_id,omitempty"`
+	ReasonCode         int16      `json:"reason_code"`
+	ReturnReason       string     `json:"return_reason"`
+	TrackingNumber     string     `json:"tracking_number,omitempty"`
+	Carrier            string     `json:"carrier,omitempty"`
+	RequestedAt        *time.Time `json:"requested_at,omitempty"`
+	ApprovedAt         *time.Time `json:"approved_at,omitempty"`
+	ReceivedAt         *time.Time `json:"received_at,omitempty"`
+	CompletedAt        *time.Time `json:"completed_at,omitempty"`
+	AcceptedQty        float64    `json:"accepted_qty"`
+	RejectedQty        float64    `json:"rejected_qty"`
+	RefundStatus       string     `json:"refund_status"`
+	ReplacementOrderID *uuid.UUID `json:"replacement_order_id,omitempty"`
+	ReplacementOrderNo string     `json:"replacement_order_no,omitempty"`
+	InspectionResult   string     `json:"inspection_result,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	Lines              []RMALine  `json:"lines,omitempty"`
+}
+
+type RMALine struct {
+	ID                 uuid.UUID  `json:"id"`
+	SalesOrderDetailID *uuid.UUID `json:"sales_order_detail_id,omitempty"`
+	ProductID          uuid.UUID  `json:"product_id"`
+	SKUCode            string     `json:"sku_code"`
+	SKUName            string     `json:"sku_name"`
+	OrderedQty         float64    `json:"ordered_qty"`
+	ShippedQty         float64    `json:"shipped_qty"`
+	ReturnedQty        float64    `json:"returned_qty"`
+	ReceivedQty        float64    `json:"received_qty"`
+	AcceptedQty        float64    `json:"accepted_qty"`
+	RejectedQty        float64    `json:"rejected_qty"`
+	LineStatus         int16      `json:"line_status"`
+}
+
+type CreateRMAInput struct {
+	SalesOrderID *uuid.UUID           `json:"sales_order_id"`
+	ShipmentID   *uuid.UUID           `json:"shipment_id"`
+	ReasonCode   int16                `json:"reason_code"`
+	Reason       string               `json:"reason"`
+	Lines        []CreateRMALineInput `json:"lines"`
+}
+
+type CreateRMALineInput struct {
+	SalesOrderDetailID *uuid.UUID `json:"sales_order_detail_id"`
+	ProductID          uuid.UUID  `json:"product_id"`
+	ReturnedQty        float64    `json:"returned_qty"`
+	ReasonCode         *int16     `json:"reason_code"`
+}
+
+type PortalAlert struct {
+	ID              uuid.UUID `json:"id"`
+	AlertType       string    `json:"alert_type"`
+	Severity        string    `json:"severity"`
+	EntityType      string    `json:"entity_type"`
+	EntityID        string    `json:"entity_id"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description"`
+	Status          string    `json:"status"`
+	CreatedAt       time.Time `json:"created_at"`
+	LastTriggeredAt time.Time `json:"last_triggered_at"`
+	OccurrenceCount int       `json:"occurrence_count"`
+}
+
+type PortalNotification struct {
+	ID        uuid.UUID `json:"id"`
+	Title     string    `json:"title"`
+	Message   string    `json:"message"`
+	IsRead    bool      `json:"is_read"`
+	CreatedAt time.Time `json:"created_at"`
+}

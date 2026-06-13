@@ -61,3 +61,23 @@ func (uc *CustomerPortalUseCase) DownloadDocument(ctx context.Context, tenantID,
 	}
 	return file, nil
 }
+
+func (uc *CustomerPortalUseCase) ListRMAs(ctx context.Context, tenantID, customerID uuid.UUID, limit, offset int, status string) ([]domain.CustomerRMA, int64, error) {
+	return uc.repo.ListRMAs(ctx, tenantID, customerID, limit, offset, status)
+}
+
+func (uc *CustomerPortalUseCase) GetRMA(ctx context.Context, tenantID, customerID, rmaID uuid.UUID) (*domain.CustomerRMA, error) {
+	return uc.repo.GetRMA(ctx, tenantID, customerID, rmaID)
+}
+
+func (uc *CustomerPortalUseCase) CreateRMA(ctx context.Context, tenantID, customerID, userID uuid.UUID, input domain.CreateRMAInput) (*domain.CustomerRMA, error) {
+	return uc.repo.CreateRMA(ctx, tenantID, customerID, userID, input)
+}
+
+func (uc *CustomerPortalUseCase) ListAlerts(ctx context.Context, tenantID, customerID uuid.UUID, limit, offset int, status string) ([]domain.PortalAlert, int64, error) {
+	return uc.repo.ListAlerts(ctx, tenantID, customerID, limit, offset, status)
+}
+
+func (uc *CustomerPortalUseCase) ListNotifications(ctx context.Context, tenantID, userID uuid.UUID, limit, offset int, unreadOnly bool) ([]domain.PortalNotification, int64, error) {
+	return uc.repo.ListNotifications(ctx, tenantID, userID, limit, offset, unreadOnly)
+}

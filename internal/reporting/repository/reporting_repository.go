@@ -264,8 +264,8 @@ func (r *ReportingRepository) GetInventoryAging(ctx context.Context, q domain.Re
 	base := fmt.Sprintf(`
 FROM inventory.inv_inventory_balance b
 LEFT JOIN master.ms_products p ON p.tenant_id = b.tenant_id AND p.id = b.product_id
-LEFT JOIN ms_product_categories pc ON pc.tenant_id = p.tenant_id AND pc.id = p.category_id
-LEFT JOIN shared_bin_locations bl ON bl.tenant_id = b.tenant_id AND bl.warehouse_id = b.warehouse_id AND bl.id = b.bin_location_id
+LEFT JOIN master.ms_product_categories pc ON pc.tenant_id = p.tenant_id AND pc.id = p.category_id
+LEFT JOIN shared.shared_bin_locations bl ON bl.tenant_id = b.tenant_id AND bl.warehouse_id = b.warehouse_id AND bl.id = b.bin_location_id
 LEFT JOIN LATERAL (
 	SELECT MAX(m.movement_date) AS last_movement_at
 	FROM inventory.inv_inventory_movements m

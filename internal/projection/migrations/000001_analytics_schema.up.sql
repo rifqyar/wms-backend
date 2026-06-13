@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS projection.worker_daily_productivity (
     tasks_completed INT DEFAULT 0,
     avg_task_duration_secs NUMERIC(10,2) DEFAULT 0,
     total_active_hours NUMERIC(10,2) DEFAULT 0,
+    expected_duration_secs NUMERIC(12,2) DEFAULT 0,
+    actual_duration_secs NUMERIC(12,2) DEFAULT 0,
+    travel_time_secs NUMERIC(12,2) DEFAULT 0,
+    productivity_pct NUMERIC(7,2) DEFAULT 0,
+    utilization_pct NUMERIC(7,2) DEFAULT 0,
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     PRIMARY KEY (tenant_id, warehouse_id, user_id, record_date)
 );

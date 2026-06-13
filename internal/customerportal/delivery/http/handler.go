@@ -6,8 +6,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	cpdomain "github.com/rifqyar/wms-backend/internal/customerportal/domain"
 	"github.com/rifqyar/wms-backend/internal/customerportal/usecase"
-	"github.com/rifqyar/wms-backend/internal/oms/domain"
+	omsdomain "github.com/rifqyar/wms-backend/internal/oms/domain"
 	"github.com/rifqyar/wms-backend/internal/shared"
 	wmsdomain "github.com/rifqyar/wms-backend/internal/wms/domain"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -64,6 +65,26 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		customer.GET("/documents/:id/download",
 			middleware.RequirePermission(rbac.PermissionCustomerDocumentDownload),
 			h.DownloadDocument,
+		)
+		customer.GET("/rma",
+			middleware.RequirePermission(rbac.PermissionCustomerRMAView),
+			h.ListRMAs,
+		)
+		customer.GET("/rma/:id",
+			middleware.RequirePermission(rbac.PermissionCustomerRMAView),
+			h.GetRMA,
+		)
+		customer.POST("/rma",
+			middleware.RequirePermission(rbac.PermissionCustomerRMACreate),
+			h.CreateRMA,
+		)
+		customer.GET("/alerts",
+			middleware.RequirePermission(rbac.PermissionCustomerAlertView),
+			h.ListAlerts,
+		)
+		customer.GET("/notifications",
+			middleware.RequirePermission(rbac.PermissionCustomerPortalAccess),
+			h.ListNotifications,
 		)
 	}
 }
@@ -216,7 +237,86 @@ func (h *Handler) DownloadDocument(c *gin.Context) {
 	c.FileAttachment(file.FilePath, file.FileName)
 }
 
-func parseOrderStatus(raw string) (*domain.OrderStatus, error) {
+func (h *Handler) ListRMAs(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	customerID := middleware.CustomerIDFromPrincipal(c)
+	page := pagination.FromGin(c)
+
+	rows, total, err := h.uc.ListRMAs(ctx, tenantID, customerID, page.Limit, page.Offset(), c.Query("status"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Paginated(c, "customer RMAs retrieved", rows, pagination.NewMeta(page, total))
+}
+
+func (h *Handler) GetRMA(c *gin.Context) {
+	rmaID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid RMA id"))
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	customerID := middleware.CustomerIDFromPrincipal(c)
+
+	data, err := h.uc.GetRMA(ctx, tenantID, customerID, rmaID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "customer RMA retrieved", data)
+}
+
+func (h *Handler) CreateRMA(c *gin.Context) {
+	var req cpdomain.CreateRMAInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid RMA payload").WithCause(err))
+		return
+	}
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	customerID := middleware.CustomerIDFromPrincipal(c)
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+
+	data, err := h.uc.CreateRMA(ctx, tenantID, customerID, userID, req)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "customer RMA created", data)
+}
+
+func (h *Handler) ListAlerts(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	customerID := middleware.CustomerIDFromPrincipal(c)
+	page := pagination.FromGin(c)
+
+	rows, total, err := h.uc.ListAlerts(ctx, tenantID, customerID, page.Limit, page.Offset(), c.Query("status"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Paginated(c, "customer alerts retrieved", rows, pagination.NewMeta(page, total))
+}
+
+func (h *Handler) ListNotifications(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	page := pagination.FromGin(c)
+
+	rows, total, err := h.uc.ListNotifications(ctx, tenantID, userID, page.Limit, page.Offset(), c.Query("unread") == "true")
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Paginated(c, "customer portal notifications retrieved", rows, pagination.NewMeta(page, total))
+}
+
+func parseOrderStatus(raw string) (*omsdomain.OrderStatus, error) {
 	if raw == "" {
 		return nil, nil
 	}
@@ -224,7 +324,7 @@ func parseOrderStatus(raw string) (*domain.OrderStatus, error) {
 	if err != nil {
 		return nil, apperr.ErrBadRequest("invalid order status")
 	}
-	status := domain.OrderStatus(n)
+	status := omsdomain.OrderStatus(n)
 	return &status, nil
 }
 

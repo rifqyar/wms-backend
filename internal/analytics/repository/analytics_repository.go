@@ -96,7 +96,7 @@ SELECT
 	(ia.qty_0_to_30_days + ia.qty_31_to_60_days + ia.qty_61_to_90_days + ia.qty_over_90_days) AS total_qty
 FROM projection.inventory_aging ia
 LEFT JOIN master.ms_products p ON p.tenant_id = ia.tenant_id AND p.id = ia.product_id
-LEFT JOIN ms_product_categories pc ON pc.tenant_id = p.tenant_id AND pc.id = p.category_id
+LEFT JOIN master.ms_product_categories pc ON pc.tenant_id = p.tenant_id AND pc.id = p.category_id
 WHERE ia.tenant_id = ? AND ia.warehouse_id = ?
 ORDER BY ia.qty_over_90_days DESC, total_qty DESC
 LIMIT ?`, q.TenantID, q.WarehouseID, q.Limit).Scan(&bySKU).Error; err != nil {
@@ -114,7 +114,7 @@ SELECT
 	COALESCE(SUM(ia.qty_0_to_30_days + ia.qty_31_to_60_days + ia.qty_61_to_90_days + ia.qty_over_90_days), 0) AS total_qty
 FROM projection.inventory_aging ia
 LEFT JOIN master.ms_products p ON p.tenant_id = ia.tenant_id AND p.id = ia.product_id
-LEFT JOIN ms_product_categories pc ON pc.tenant_id = p.tenant_id AND pc.id = p.category_id
+LEFT JOIN master.ms_product_categories pc ON pc.tenant_id = p.tenant_id AND pc.id = p.category_id
 WHERE ia.tenant_id = ? AND ia.warehouse_id = ?
 GROUP BY COALESCE(pc.category_code, 'UNCATEGORIZED')
 ORDER BY qty_over90_days DESC, total_qty DESC
@@ -133,7 +133,7 @@ SELECT
 	COALESCE(SUM(CASE WHEN (CURRENT_DATE - b.updated_at::date) > 90 THEN b.qty_on_hand ELSE 0 END), 0) AS qty_over90_days,
 	COALESCE(SUM(b.qty_on_hand), 0) AS total_qty
 FROM inventory.inv_inventory_balance b
-LEFT JOIN shared_bin_locations bl ON bl.tenant_id = b.tenant_id AND bl.warehouse_id = b.warehouse_id AND bl.id = b.bin_location_id
+LEFT JOIN shared.shared_bin_locations bl ON bl.tenant_id = b.tenant_id AND bl.warehouse_id = b.warehouse_id AND bl.id = b.bin_location_id
 WHERE b.tenant_id = ? AND b.warehouse_id = ? AND b.qty_on_hand > 0
 GROUP BY b.bin_location_id, bl.bin_code
 ORDER BY qty_over90_days DESC, total_qty DESC
@@ -151,13 +151,25 @@ SELECT
 	ia.qty_over_90_days AS qty_over90_days
 FROM projection.inventory_aging ia
 LEFT JOIN master.ms_products p ON p.tenant_id = ia.tenant_id AND p.id = ia.product_id
-LEFT JOIN ms_product_categories pc ON pc.tenant_id = p.tenant_id AND pc.id = p.category_id
+LEFT JOIN master.ms_product_categories pc ON pc.tenant_id = p.tenant_id AND pc.id = p.category_id
 WHERE ia.tenant_id = ? AND ia.warehouse_id = ? AND ia.qty_over_90_days > 0
 ORDER BY ia.qty_over_90_days DESC
 LIMIT ?`, q.TenantID, q.WarehouseID, q.Limit).Scan(&slowMoving).Error; err != nil {
 		return nil, err
 	}
 
+	if bySKU == nil {
+		bySKU = []analyticsDomain.InventoryAgingBySKU{}
+	}
+	if byCategory == nil {
+		byCategory = []analyticsDomain.InventoryAgingByCategory{}
+	}
+	if byBin == nil {
+		byBin = []analyticsDomain.InventoryAgingByBin{}
+	}
+	if slowMoving == nil {
+		slowMoving = []analyticsDomain.SlowMovingStock{}
+	}
 	return &analyticsDomain.InventoryAgingSummary{
 		AsOfDate:        q.DateTo,
 		Total:           total,
@@ -226,6 +238,15 @@ LIMIT ?`, q.TenantID, q.WarehouseID, q.DateFrom, q.DateTo, q.Limit).Scan(&picker
 		return nil, err
 	}
 
+	if receiver == nil {
+		receiver = []analyticsDomain.WorkerRoleProductivity{}
+	}
+	if picker == nil {
+		picker = []analyticsDomain.WorkerRoleProductivity{}
+	}
+	if taskKPIs == nil {
+		taskKPIs = []analyticsDomain.TaskTypeKPI{}
+	}
 	summary.ReceiverProductivity = receiver
 	summary.PickerProductivity = picker
 	summary.TaskKPIs = taskKPIs
@@ -240,6 +261,10 @@ FROM projection.warehouse_daily_kpi
 WHERE tenant_id = ? AND warehouse_id = ? AND record_date BETWEEN ? AND ?
 ORDER BY record_date`, q.TenantID, q.WarehouseID, q.DateFrom, q.DateTo).Scan(&daily).Error; err != nil {
 		return nil, err
+	}
+
+	if daily == nil {
+		daily = []analyticsDomain.WarehouseDailyKPI{}
 	}
 
 	kpi := &analyticsDomain.WarehouseKPI{DateFrom: q.DateFrom, DateTo: q.DateTo, Daily: daily}
