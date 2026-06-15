@@ -147,6 +147,13 @@ const (
 	PermissionAlertsResolve     Permission = "alerts.resolve"
 	PermissionAlertsDismiss     Permission = "alerts.dismiss"
 
+	PermissionFormsView          Permission = "forms.view"
+	PermissionFormsCreate        Permission = "forms.create"
+	PermissionFormsUpdate        Permission = "forms.update"
+	PermissionFormsVersionManage Permission = "forms.version.manage"
+	PermissionFormsActivate      Permission = "forms.activate"
+	PermissionFormsSubmit        Permission = "forms.submit"
+
 	PermissionYardView          Permission = "yard.view"
 	PermissionYardManage        Permission = "yard.manage"
 	PermissionYardCheckIn       Permission = "yard.checkin"

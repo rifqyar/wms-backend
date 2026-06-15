@@ -563,10 +563,8 @@ func seedProductMaster(data *seededData) error {
 				return err
 			}
 			if category.ID == uuid.Nil {
-				if err := db.Model(&master_domain.ProductCategory{}).
-					Select("id").
-					Where("tenant_id = ? AND category_code = ?", tenant.ID, seed.categoryCode).
-					Scan(&category.ID).Error; err != nil {
+				if err := db.Where("tenant_id = ? AND category_code = ?", tenant.ID, seed.categoryCode).
+					First(&category).Error; err != nil {
 					return err
 				}
 			}
@@ -728,10 +726,8 @@ func seedIntercompanyMaster(data *seededData) error {
 			return err
 		}
 		if category.ID == uuid.Nil {
-			if err := db.Model(&master_domain.ProductCategory{}).
-				Select("id").
-				Where("tenant_id = ? AND category_code = ?", seller.ID, category.CategoryCode).
-				Scan(&category.ID).Error; err != nil {
+			if err := db.Where("tenant_id = ? AND category_code = ?", seller.ID, category.CategoryCode).
+				First(&category).Error; err != nil {
 				return err
 			}
 		}
@@ -937,6 +933,12 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionAlertsAcknowledge), "Acknowledge Alert", rbac.ScopeAlerts},
 		{string(rbac.PermissionAlertsResolve), "Resolve Alert", rbac.ScopeAlerts},
 		{string(rbac.PermissionAlertsDismiss), "Dismiss Alert", rbac.ScopeAlerts},
+		{string(rbac.PermissionFormsView), "Lihat Dynamic Forms", rbac.ModuleForms},
+		{string(rbac.PermissionFormsCreate), "Buat Dynamic Forms", rbac.ModuleForms},
+		{string(rbac.PermissionFormsUpdate), "Ubah Dynamic Forms", rbac.ModuleForms},
+		{string(rbac.PermissionFormsVersionManage), "Kelola Versi Dynamic Forms", rbac.ModuleForms},
+		{string(rbac.PermissionFormsActivate), "Aktifkan Versi Dynamic Forms", rbac.ModuleForms},
+		{string(rbac.PermissionFormsSubmit), "Submit Dynamic Forms", rbac.ModuleForms},
 		{string(rbac.PermissionYardView), "Lihat Yard", rbac.ScopeYard},
 		{string(rbac.PermissionYardManage), "Kelola Yard", rbac.ScopeYard},
 		{string(rbac.PermissionYardCheckIn), "Gate Check-In", rbac.ScopeYard},
@@ -2483,9 +2485,12 @@ func seedFormMaster(data *seededData) error {
 		if tenantCode == "PLATFORM" {
 			continue
 		}
+		tenantID := tenant.ID
 
 		form := form_domain.Form{
-			TenantID:       tenant.ID,
+			TenantID:       &tenantID,
+			IndustryType:   form_domain.IndustryGeneral,
+			ProcessType:    form_domain.ProcessInboundQC,
 			FormCode:       "QC-INBOUND",
 			FormName:       "Pemeriksaan Kualitas Inbound",
 			ModuleCode:     "WMS",
@@ -2493,40 +2498,65 @@ func seedFormMaster(data *seededData) error {
 			IsActive:       true,
 		}
 		if err := db.Omit("ID").Where("tenant_id = ? AND form_code = ?", tenant.ID, form.FormCode).
-			Assign(form_domain.Form{FormName: form.FormName, ModuleCode: form.ModuleCode, CurrentVersion: 1, IsActive: true}).
+			Assign(form_domain.Form{FormName: form.FormName, ModuleCode: form.ModuleCode, IndustryType: form.IndustryType, ProcessType: form.ProcessType, CurrentVersion: 1, IsActive: true}).
 			FirstOrCreate(&form).Error; err != nil {
 			return err
 		}
+		if form.ID == uuid.Nil {
+			if err := db.Where("tenant_id = ? AND form_code = ?", tenant.ID, form.FormCode).
+				First(&form).Error; err != nil {
+				return err
+			}
+		}
+		if form.ID == uuid.Nil {
+			return fmt.Errorf("form %s for tenant %s was not created", form.FormCode, tenantCode)
+		}
 
 		schemaJSON := []byte(`{"title":"Pemeriksaan Kualitas Inbound","type":"object"}`)
-		version := form_domain.FormVersion{TenantID: tenant.ID, FormID: form.ID, VersionNo: 1, SchemaJSON: schemaJSON}
+		version := form_domain.FormVersion{TenantID: &tenantID, FormID: form.ID, VersionNo: 1, SchemaJSON: schemaJSON, IsActive: true}
 		if err := db.Omit("ID").Where("tenant_id = ? AND form_id = ? AND version_no = ?", tenant.ID, form.ID, 1).
-			Assign(form_domain.FormVersion{SchemaJSON: schemaJSON}).
+			Assign(form_domain.FormVersion{SchemaJSON: schemaJSON, IsActive: true}).
 			FirstOrCreate(&version).Error; err != nil {
+			return err
+		}
+		if version.ID == uuid.Nil {
+			if err := db.Where("tenant_id = ? AND form_id = ? AND version_no = ?", tenant.ID, form.ID, 1).
+				First(&version).Error; err != nil {
+				return err
+			}
+		}
+		if version.ID == uuid.Nil {
+			return fmt.Errorf("form version %d for form %s was not created", 1, form.FormCode)
+		}
+		if err := db.Model(&form_domain.Form{}).
+			Where("id = ?", form.ID).
+			Updates(map[string]interface{}{"active_version_id": version.ID, "current_version": version.VersionNo}).Error; err != nil {
 			return err
 		}
 
 		fields := []struct {
 			name  string
 			label string
-			typ   int16
+			typ   form_domain.FieldType
 			order int
 		}{
-			{"qc_passed", "Lolos QC", 1, 1},
-			{"temperature", "Suhu", 2, 2},
-			{"notes", "Catatan", 3, 3},
+			{"qc_passed", "Lolos QC", form_domain.FieldTypeBoolean, 1},
+			{"temperature", "Suhu", form_domain.FieldTypeTemperature, 2},
+			{"notes", "Catatan", form_domain.FieldTypeTextarea, 3},
 		}
 		for _, field := range fields {
 			row := form_domain.FormField{
-				TenantID:      tenant.ID,
+				TenantID:      &tenantID,
+				FormID:        form.ID,
 				FormVersionID: version.ID,
+				FieldKey:      field.name,
 				FieldName:     field.name,
 				FieldLabel:    field.label,
 				FieldType:     field.typ,
 				SortOrder:     field.order,
 			}
-			if err := db.Omit("ID").Where("tenant_id = ? AND form_version_id = ? AND field_name = ?", tenant.ID, version.ID, field.name).
-				Assign(form_domain.FormField{FieldLabel: field.label, FieldType: field.typ, SortOrder: field.order}).
+			if err := db.Omit("ID").Where("tenant_id = ? AND form_version_id = ? AND field_key = ?", tenant.ID, version.ID, field.name).
+				Assign(form_domain.FormField{FieldName: field.name, FieldLabel: field.label, FieldType: field.typ, SortOrder: field.order}).
 				FirstOrCreate(&row).Error; err != nil {
 				return err
 			}

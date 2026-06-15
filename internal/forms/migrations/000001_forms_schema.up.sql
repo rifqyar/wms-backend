@@ -8,7 +8,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE SCHEMA IF NOT EXISTS forms;
 
-CREATE TABLE IF NOT EXISTS form_forms (
+CREATE TABLE IF NOT EXISTS forms.form_forms (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     form_code VARCHAR(50) NOT NULL,
@@ -20,10 +20,10 @@ CREATE TABLE IF NOT EXISTS form_forms (
     UNIQUE(tenant_id, form_code)
 );
 
-CREATE INDEX IF NOT EXISTS idx_ms_forms_form_code ON form_forms(form_code);
-CREATE INDEX IF NOT EXISTS idx_ms_forms_tenant_id ON form_forms(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_forms_form_forms_form_code ON forms.form_forms(form_code);
+CREATE INDEX IF NOT EXISTS idx_forms_form_forms_tenant_id ON forms.form_forms(tenant_id);
 
-CREATE TABLE IF NOT EXISTS form_form_versions (
+CREATE TABLE IF NOT EXISTS forms.form_form_versions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     form_id UUID NOT NULL,
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS form_form_versions (
     UNIQUE(form_id, version_no)
 );
 
-CREATE TABLE IF NOT EXISTS form_form_fields (
+CREATE TABLE IF NOT EXISTS forms.form_form_fields (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     form_version_id UUID NOT NULL,
@@ -47,10 +47,10 @@ CREATE TABLE IF NOT EXISTS form_form_fields (
 );
 
 -- Index biar query form_fields pas render UI frontend langsung wusss
-CREATE INDEX IF NOT EXISTS idx_ms_form_fields_tenant_id ON form_form_fields(tenant_id);
-CREATE INDEX IF NOT EXISTS idx_ms_form_fields_form_version_id ON form_form_fields(form_version_id);
+CREATE INDEX IF NOT EXISTS idx_forms_form_fields_tenant_id ON forms.form_form_fields(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_forms_form_fields_form_version_id ON forms.form_form_fields(form_version_id);
 
-CREATE TABLE IF NOT EXISTS form_transaction_extensions (
+CREATE TABLE IF NOT EXISTS forms.form_transaction_extensions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     reference_type SMALLINT NOT NULL,
@@ -61,6 +61,5 @@ CREATE TABLE IF NOT EXISTS form_transaction_extensions (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-
-CREATE INDEX IF NOT EXISTS idx_ms_forms_form_code ON ms_forms(form_code);
-CREATE INDEX IF NOT EXISTS idx_ms_forms_tenant_id ON ms_forms(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_forms_transaction_extensions_reference
+ON forms.form_transaction_extensions(tenant_id, reference_type, reference_id);

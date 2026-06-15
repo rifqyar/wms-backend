@@ -82,7 +82,9 @@ import (
 	wmsRepo "github.com/rifqyar/wms-backend/internal/wms/repository"
 	wmsUC "github.com/rifqyar/wms-backend/internal/wms/usecase"
 
+	formsHTTP "github.com/rifqyar/wms-backend/internal/forms/delivery/http"
 	"github.com/rifqyar/wms-backend/internal/forms/repository"
+	formsUC "github.com/rifqyar/wms-backend/internal/forms/usecase"
 	"github.com/rifqyar/wms-backend/internal/projection"
 	taskHTTP "github.com/rifqyar/wms-backend/internal/task/delivery/http"
 	taskRepoPkg "github.com/rifqyar/wms-backend/internal/task/repository"
@@ -344,6 +346,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	taskRepo := taskRepoPkg.NewTaskRepository(dbManager.Core())
 	formRepo := repository.NewFormRepository(dbManager.Core())
+	formService := formsUC.NewFormService(formRepo, coreTxManager, log)
+	formHandler := formsHTTP.NewHandler(formService)
 
 	// Batch 1 usecases
 	getInboundUC := wmsUC.NewGetInboundUseCase(inboundRepo)
@@ -879,6 +883,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	invHTTP.RegisterRoutes(v1, invHandler, authMw)
 	omsHTTP.RegisterRoutes(v1, omsHandler, authMw)
 	tmsHTTP.RegisterRoutes(v1, tmsHandler, authMw)
+	formsHTTP.RegisterRoutes(v1, formHandler, authMw)
 	wmsHTTP.RegisterRoutes(v1, wmsHandler, authMw)
 	taskHTTP.RegisterRoutes(v1, taskHandler, authMw)
 	obsHTTP.RegisterRoutes(v1, systemHandler, authMw)
