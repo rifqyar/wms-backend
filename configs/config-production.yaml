@@ -70,13 +70,13 @@ redis:
   pool_size: 10
 
 jwt:
-  access_secret: "2f60194070bdcdccb12f18456e5eedfc5b51bea98a187b2fa0e3a711ec3f5129"
-  refresh_secret: "cf00458f7ba31f071f87b5bcdf6b4653a4b114014d538b552d95aed75d6acce8"
+  access_secret: "IO33X8YpdVmtcBeBp4lTGM9OpoK43nHMcy9P+xE1Tq8="
+  refresh_secret: "CpyFKWkTQLxoZOrM/Kj5v09M0ntiTBKHfCLWy6orJF4="
   access_expiry: 15m
   refresh_expiry: 168h # 7 days
 
 csrf:
-  secret: "60b0e99dd7a4175d0826c1d1c974a1818dd7cfba9771140edb82562f60b52b9a"
+  secret: "vw+NJlKmci9PAqKEB0+Iw5eVgN4bAWrjhdocdyCJL+A="
   token_expiry: 1h
 
 rate_limit:

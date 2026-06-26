@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
     
     network_mode: bridge
-    
+
     ports:
       - "127.0.0.1:8080:8080"
     extra_hosts:
@@ -63,12 +63,12 @@ services:
       REDIS_PORT:     6379
       REDIS_PASSWORD: ""
       # JWT (CHANGE IN PRODUCTION)
-      JWT_ACCESS_SECRET:  2f60194070bdcdccb12f18456e5eedfc5b51bea98a187b2fa0e3a711ec3f5129
-      JWT_REFRESH_SECRET: cf00458f7ba31f071f87b5bcdf6b4653a4b114014d538b552d95aed75d6acce8
+      JWT_ACCESS_SECRET:  IO33X8YpdVmtcBeBp4lTGM9OpoK43nHMcy9P+xE1Tq8=
+      JWT_REFRESH_SECRET: CpyFKWkTQLxoZOrM/Kj5v09M0ntiTBKHfCLWy6orJF4=
       JWT_ACCESS_EXPIRY:  15m
       JWT_REFRESH_EXPIRY: 168h
       # CSRF
-      CSRF_SECRET: 60b0e99dd7a4175d0826c1d1c974a1818dd7cfba9771140edb82562f60b52b9a
+      CSRF_SECRET: vw+NJlKmci9PAqKEB0+Iw5eVgN4bAWrjhdocdyCJL+A=
       # Logging
       LOG_LEVEL:  info
       LOG_FORMAT: json
