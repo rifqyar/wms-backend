@@ -12,10 +12,6 @@
 
 version: "3.9"
 
-networks:
-  wms-net:
-    driver: bridge
-
 services:
   # ---- WMS Backend Application --------------------------------
   wms-backend:
@@ -25,6 +21,9 @@ services:
       target: production
     container_name: wms_backend
     restart: unless-stopped
+    
+    network_mode: bridge
+    
     ports:
       - "127.0.0.1:8080:8080"
     extra_hosts:
@@ -73,8 +72,6 @@ services:
       # Logging
       LOG_LEVEL:  info
       LOG_FORMAT: json
-    networks:
-      - wms-net
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health/live || exit 1"]
       interval: 30s
