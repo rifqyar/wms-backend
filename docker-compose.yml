@@ -16,113 +16,7 @@ networks:
   wms-net:
     driver: bridge
 
-volumes:
-  postgres-core-data:
-  postgres-iam-data:
-  postgres-platform-data:
-  postgres-audit-data:
-  redis-data:
-
 services:
-
-  # ---- PostgreSQL: WMS Core -----------------------------------
-  postgres-core:
-    image: postgres:16-alpine
-    container_name: wms_postgres_core
-    environment:
-      POSTGRES_DB:       wms_core
-      POSTGRES_USER:     postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres-core-data:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d
-    networks:
-      - wms-net
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d wms_core"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ---- PostgreSQL: WMS IAM ------------------------------------
-  postgres-iam:
-    image: postgres:16-alpine
-    container_name: wms_postgres_iam
-    environment:
-      POSTGRES_DB:       wms_iam
-      POSTGRES_USER:     postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5433:5432"
-    volumes:
-      - postgres-iam-data:/var/lib/postgresql/data
-    networks:
-      - wms-net
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d wms_iam"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ---- PostgreSQL: WMS Platform --------------------------------
-  postgres-platform:
-    image: postgres:16-alpine
-    container_name: wms_postgres_platform
-    environment:
-      POSTGRES_DB:       wms_platform
-      POSTGRES_USER:     postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5434:5432"
-    volumes:
-      - postgres-platform-data:/var/lib/postgresql/data
-    networks:
-      - wms-net
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d wms_platform"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ---- PostgreSQL: WMS Audit Log ------------------------------
-  postgres-audit:
-    image: postgres:16-alpine
-    container_name: wms_postgres_audit
-    environment:
-      POSTGRES_DB:       wms_auditlog
-      POSTGRES_USER:     postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5435:5432"
-    volumes:
-      - postgres-audit-data:/var/lib/postgresql/data
-    networks:
-      - wms-net
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d wms_auditlog"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ---- Redis --------------------------------------------------
-  redis:
-    image: redis:7-alpine
-    container_name: wms_redis
-    command: redis-server --appendonly yes --requirepass ""
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis-data:/data
-    networks:
-      - wms-net
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   # ---- WMS Backend Application --------------------------------
   wms-backend:
     build:
@@ -132,39 +26,41 @@ services:
     container_name: wms_backend
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       CONFIG_PATH: /configs
-      APP_ENV:     development
+      APP_ENV:     production
       # Server
       SERVER_PORT: 8080
       # Databases
-      DB_CORE_HOST:        postgres-core
+      DB_CORE_HOST:        host.docker.internal
       DB_CORE_PORT:        5432
       DB_CORE_NAME:        wms_core
-      DB_CORE_USER:        postgres
-      DB_CORE_PASSWORD:    postgres
+      DB_CORE_USER:        wms
+      DB_CORE_PASSWORD:    notimetodie@wms
       DB_CORE_SSLMODE:     disable
-      DB_PLATFORM_HOST:    postgres-platform
+      DB_PLATFORM_HOST:    host.docker.internal
       DB_PLATFORM_PORT:    5432
       DB_PLATFORM_NAME:    wms_platform
-      DB_PLATFORM_USER:    postgres
-      DB_PLATFORM_PASSWORD: postgres
+      DB_PLATFORM_USER:    wms
+      DB_PLATFORM_PASSWORD: notimetodie@wms
       DB_PLATFORM_SSLMODE: disable
-      DB_IAM_HOST:         postgres-iam
+      DB_IAM_HOST:         host.docker.internal
       DB_IAM_PORT:         5432
       DB_IAM_NAME:         wms_iam
-      DB_IAM_USER:         postgres
-      DB_IAM_PASSWORD:     postgres
+      DB_IAM_USER:         wms
+      DB_IAM_PASSWORD:     notimetodie@wms
       DB_IAM_SSLMODE:      disable
-      DB_AUDITLOG_HOST:    postgres-audit
+      DB_AUDITLOG_HOST:    host.docker.internal
       DB_AUDITLOG_PORT:    5432
       DB_AUDITLOG_NAME:    wms_auditlog
-      DB_AUDITLOG_USER:    postgres
-      DB_AUDITLOG_PASSWORD: postgres
+      DB_AUDITLOG_USER:    wms
+      DB_AUDITLOG_PASSWORD: notimetodie@wms
       DB_AUDITLOG_SSLMODE: disable
       # Redis
-      REDIS_HOST:     redis
+      REDIS_HOST:     host.docker.internal
       REDIS_PORT:     6379
       REDIS_PASSWORD: ""
       # JWT (CHANGE IN PRODUCTION)
@@ -175,19 +71,8 @@ services:
       # CSRF
       CSRF_SECRET: 60b0e99dd7a4175d0826c1d1c974a1818dd7cfba9771140edb82562f60b52b9a
       # Logging
-      LOG_LEVEL:  debug
-      LOG_FORMAT: console
-    depends_on:
-      postgres-core:
-        condition: service_healthy
-      postgres-iam:
-        condition: service_healthy
-      postgres-platform:
-        condition: service_healthy
-      postgres-audit:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      LOG_LEVEL:  info
+      LOG_FORMAT: json
     networks:
       - wms-net
     healthcheck:
