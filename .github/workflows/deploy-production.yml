@@ -14,9 +14,6 @@ jobs:
     name: Build and Push Docker Image
     runs-on: ubuntu-latest
 
-    permissions:
-      contents: read
-
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
@@ -58,16 +55,9 @@ jobs:
           script: |
             set -e
 
-            cd /var/www/apps/WMS/backend
+            cd "${{ secrets.VPS_APP_PATH }}"
 
-            echo "Pulling latest image..."
             docker compose pull
-
-            echo "Starting container..."
             docker compose up -d --remove-orphans
-
-            echo "Cleaning unused images..."
             docker image prune -f
-
-            echo "Container status:"
             docker compose ps
