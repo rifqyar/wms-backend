@@ -37,6 +37,7 @@ COPY --from=builder /build/wms-backend /wms-backend
 
 # Copy default configuration (environment variables override these at runtime).
 COPY --from=builder /build/configs /configs
+COPY --from=builder /build/configs /home/nonroot/configs
 
 # Run as nonroot user (UID 65532 in distroless/nonroot).
 USER nonroot:nonroot
