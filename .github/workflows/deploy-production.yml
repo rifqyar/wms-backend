@@ -14,6 +14,9 @@ jobs:
     name: Build and Push Docker Image
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: read
+
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
@@ -46,44 +49,26 @@ jobs:
     needs: build-and-push
 
     steps:
-      - name: Setup SSH key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.VPS_SSH_KEY64 }}" | base64 -d > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-
-          ssh-keyscan -H ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts
-
-      - name: Debug SSH key and test connection
-        run: |
-          echo "Checking decoded private key..."
-          ls -lah ~/.ssh/deploy_key
-          ssh-keygen -y -f ~/.ssh/deploy_key > ~/.ssh/deploy_key.pub
-
-          echo "Public key fingerprint from GitHub secret:"
-          ssh-keygen -lf ~/.ssh/deploy_key.pub
-
-          echo "Testing SSH with publickey only..."
-          ssh -vvv \
-            -i ~/.ssh/deploy_key \
-            -o IdentitiesOnly=yes \
-            -o PreferredAuthentications=publickey \
-            -o PubkeyAuthentication=yes \
-            -o PasswordAuthentication=no \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
-            "whoami && hostname"
-
       - name: Deploy with Docker Compose
-        run: |
-          ssh -i ~/.ssh/deploy_key \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
-            'set -e
-             cd /var/www/apps/WMS/backend
-             docker compose pull
-             docker compose up -d --remove-orphans
-             docker image prune -f
-             docker compose ps'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          script: |
+            set -e
+
+            cd "${{ secrets.VPS_APP_PATH }}"
+
+            echo "Pulling latest image..."
+            docker compose pull
+
+            echo "Starting container..."
+            docker compose up -d --remove-orphans
+
+            echo "Cleaning unused images..."
+            docker image prune -f
+
+            echo "Container status:"
+            docker compose ps
