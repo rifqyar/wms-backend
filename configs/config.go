@@ -4,6 +4,7 @@ package configs
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -32,11 +33,11 @@ type AppConfig struct {
 
 // ServerConfig holds HTTP server tuning parameters.
 type ServerConfig struct {
-	Port          int           `mapstructure:"port"`
-	ReadTimeout   time.Duration `mapstructure:"read_timeout"`
-	WriteTimeout  time.Duration `mapstructure:"write_timeout"`
-	IdleTimeout   time.Duration `mapstructure:"idle_timeout"`
-	MaxBodySize   int64         `mapstructure:"max_body_size"`
+	Port         int           `mapstructure:"port"`
+	ReadTimeout  time.Duration `mapstructure:"read_timeout"`
+	WriteTimeout time.Duration `mapstructure:"write_timeout"`
+	IdleTimeout  time.Duration `mapstructure:"idle_timeout"`
+	MaxBodySize  int64         `mapstructure:"max_body_size"`
 }
 
 // CORSConfig defines cross-origin resource sharing policy.
@@ -133,7 +134,22 @@ type LogViewerConfig struct {
 func Load(configPath string) (*Config, error) {
 	v := viper.New()
 
-	v.SetConfigName("config")
+	// Ambil env state dari environment variable.
+	// Sesuaikan nama env kalau di project kamu pakai nama lain.
+	envState := strings.ToLower(strings.TrimSpace(
+		firstNonEmpty(
+			os.Getenv("APP_ENV"),
+			os.Getenv("STATE"),
+			os.Getenv("ENV"),
+		),
+	))
+
+	configName := "config"
+	if envState == "production" {
+		configName = "config-production"
+	}
+
+	v.SetConfigName(configName)
 	v.SetConfigType("yaml")
 	v.AddConfigPath(configPath)
 	v.AddConfigPath(".")
@@ -143,7 +159,7 @@ func Load(configPath string) (*Config, error) {
 	v.AutomaticEnv()
 
 	if err := v.ReadInConfig(); err != nil {
-		return nil, fmt.Errorf("failed to read config file: %w", err)
+		return nil, fmt.Errorf("failed to read config file %s.yaml: %w", configName, err)
 	}
 
 	var cfg Config
@@ -152,6 +168,15 @@ func Load(configPath string) (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // IsDevelopment returns true when running in a development environment.
