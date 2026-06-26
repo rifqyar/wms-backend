@@ -17,6 +17,23 @@ type sqlMigration struct {
 	ID       string
 	Path     string
 	TargetDB DBKey
+	Module   string
+}
+
+var migrationModuleOrder = map[string]int{
+	"shared":     10,
+	"master":     20,
+	"rules":      30,
+	"forms":      40,
+	"oms":        50,
+	"wms":        60,
+	"inventory":  70,
+	"task":       80,
+	"tms":        90,
+	"projection": 100,
+	"dashboard":  110,
+	"reporting":  120,
+	"workflow":   130,
 }
 
 // RunMigrations discovers and applies all *.up.sql migrations.
@@ -99,6 +116,7 @@ func discoverSQLMigrations(root string) ([]sqlMigration, error) {
 			ID:       relSlash,
 			Path:     path,
 			TargetDB: resolveTargetDB(relSlash),
+			Module:   resolveMigrationModule(relSlash),
 		})
 		return nil
 	})
@@ -107,10 +125,33 @@ func discoverSQLMigrations(root string) ([]sqlMigration, error) {
 	}
 
 	sort.Slice(migrations, func(i, j int) bool {
+		if migrations[i].TargetDB != migrations[j].TargetDB {
+			return migrations[i].TargetDB < migrations[j].TargetDB
+		}
+		leftOrder := migrationOrder(migrations[i].Module)
+		rightOrder := migrationOrder(migrations[j].Module)
+		if leftOrder != rightOrder {
+			return leftOrder < rightOrder
+		}
 		return migrations[i].ID < migrations[j].ID
 	})
 
 	return migrations, nil
+}
+
+func resolveMigrationModule(relPath string) string {
+	parts := strings.Split(filepath.ToSlash(relPath), "/")
+	if len(parts) >= 2 && parts[0] == "internal" {
+		return parts[1]
+	}
+	return ""
+}
+
+func migrationOrder(module string) int {
+	if order, ok := migrationModuleOrder[module]; ok {
+		return order
+	}
+	return 1000
 }
 
 func resolveTargetDB(relPath string) DBKey {

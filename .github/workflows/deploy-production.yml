@@ -49,6 +49,20 @@ jobs:
     needs: build-and-push
 
     steps:
+      - name: Checkout deployment files
+        uses: actions/checkout@v4
+
+      - name: Upload Docker Compose file
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          source: docker-compose.yml
+          target: ${{ secrets.VPS_APP_PATH }}
+          overwrite: true
+
       - name: Deploy with Docker Compose
         uses: appleboy/ssh-action@v1.2.0
         with:

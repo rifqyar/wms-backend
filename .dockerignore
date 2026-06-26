@@ -1,0 +1,9 @@
+.git
+.github
+logs
+storage
+api.exe
+seeder.exe
+*.log
+*.out.log
+*.err.log
