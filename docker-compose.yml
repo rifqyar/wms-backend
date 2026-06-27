@@ -31,29 +31,52 @@ services:
       SERVER_PORT: 8080
       # Databases
       DB_CORE_HOST:        host.docker.internal
-      DB_CORE_PORT:        5432
+      DB_CORE_PORT:        6432
       DB_CORE_NAME:        wms_core
       DB_CORE_USER:        wms
       DB_CORE_PASSWORD:    notimetodie@wms
       DB_CORE_SSLMODE:     disable
+      DB_CORE_USE_PGBOUNCER: "true"
+      DB_CORE_MAX_OPEN_CONNS: 300
+      DB_CORE_MAX_IDLE_CONNS: 1
+      DB_CORE_CONN_MAX_LIFETIME: 30m
+      DB_CORE_CONN_MAX_IDLE_TIME: 5m
       DB_PLATFORM_HOST:    host.docker.internal
-      DB_PLATFORM_PORT:    5432
+      DB_PLATFORM_PORT:    6432
       DB_PLATFORM_NAME:    wms_platform
       DB_PLATFORM_USER:    wms
       DB_PLATFORM_PASSWORD: notimetodie@wms
       DB_PLATFORM_SSLMODE: disable
+      DB_PLATFORM_USE_PGBOUNCER: "true"
+      DB_PLATFORM_MAX_OPEN_CONNS: 
+      DB_CORE_MAX_OPEN_CONNS: 300
+      DB_PLATFORM_MAX_IDLE_CONNS: 1
+      DB_PLATFORM_CONN_MAX_LIFETIME: 30m
+      DB_PLATFORM_CONN_MAX_IDLE_TIME: 5m
       DB_IAM_HOST:         host.docker.internal
-      DB_IAM_PORT:         5432
+      DB_IAM_PORT:         6432
       DB_IAM_NAME:         wms_iam
       DB_IAM_USER:         wms
       DB_IAM_PASSWORD:     notimetodie@wms
       DB_IAM_SSLMODE:      disable
+      DB_IAM_USE_PGBOUNCER: "true"
+      DB_IAM_MAX_OPEN_CONNS: 
+      DB_CORE_MAX_OPEN_CONNS: 300
+      DB_IAM_MAX_IDLE_CONNS: 1
+      DB_IAM_CONN_MAX_LIFETIME: 30m
+      DB_IAM_CONN_MAX_IDLE_TIME: 5m
       DB_AUDITLOG_HOST:    host.docker.internal
-      DB_AUDITLOG_PORT:    5432
+      DB_AUDITLOG_PORT:    6432
       DB_AUDITLOG_NAME:    wms_auditlog
       DB_AUDITLOG_USER:    wms
       DB_AUDITLOG_PASSWORD: notimetodie@wms
       DB_AUDITLOG_SSLMODE: disable
+      DB_AUDITLOG_USE_PGBOUNCER: "true"
+      DB_AUDITLOG_MAX_OPEN_CONNS: 
+      DB_CORE_MAX_OPEN_CONNS: 300
+      DB_AUDITLOG_MAX_IDLE_CONNS: 1
+      DB_AUDITLOG_CONN_MAX_LIFETIME: 30m
+      DB_AUDITLOG_CONN_MAX_IDLE_TIME: 5m
       # Redis
       REDIS_HOST:     host.docker.internal
       REDIS_PORT:     6379

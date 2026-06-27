@@ -20,47 +20,55 @@ cors:
 databases:
   core:
     host: host.docker.internal
-    port: 5432
+    port: 6432
     name: wms_core
     user: wms
     password: notimetodie@wms
     sslmode: disable
-    max_open_conns: 25
-    max_idle_conns: 10
-    conn_max_lifetime: 5m
+    use_pgbouncer: true
+    max_open_conns: 300
+    max_idle_conns: 1
+    conn_max_lifetime: 30m
+    conn_max_idle_time: 5m
 
   platform:
     host: host.docker.internal
-    port: 5432
+    port: 6432
     name: wms_platform
     user: wms
     password: notimetodie@wms
     sslmode: disable
-    max_open_conns: 10
-    max_idle_conns: 5
-    conn_max_lifetime: 5m
+    use_pgbouncer: true
+    max_open_conns: 2
+    max_idle_conns: 1
+    conn_max_lifetime: 30m
+    conn_max_idle_time: 5m
 
   iam:
     host: host.docker.internal
-    port: 5432
+    port: 6432
     name: wms_iam
     user: wms
     password: notimetodie@wms
     sslmode: disable
-    max_open_conns: 10
-    max_idle_conns: 5
-    conn_max_lifetime: 5m
+    use_pgbouncer: true
+    max_open_conns: 2
+    max_idle_conns: 1
+    conn_max_lifetime: 30m
+    conn_max_idle_time: 5m
 
   auditlog:
     host: host.docker.internal
-    port: 5432
+    port: 6432
     name: wms_auditlog
     user: wms
     password: notimetodie@wms
     sslmode: disable
-    max_open_conns: 10
-    max_idle_conns: 5
-    conn_max_lifetime: 5m
+    use_pgbouncer: true
+    max_open_conns: 2
+    max_idle_conns: 1
+    conn_max_lifetime: 30m
+    conn_max_idle_time: 5m
 
 redis:
   host: host.docker.internal
