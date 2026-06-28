@@ -992,6 +992,11 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionSupplierDocumentDownload), "Unduh Dokumen Supplier", rbac.ModuleSupplierPortal},
 		{string(rbac.PermissionSupplierPerformanceView), "Lihat Performance Supplier", rbac.ModuleSupplierPortal},
 		{string(rbac.PermissionSupplierAlertView), "Lihat Alert Supplier", rbac.ModuleSupplierPortal},
+		{string(rbac.PermissionIAMTenantManage), "Kelola Tenant", rbac.ModuleIAM},
+		{string(rbac.PermissionIAMSubscriptionManage), "Kelola Subscription", rbac.ModuleIAM},
+		{string(rbac.PermissionIAMUserManage), "Kelola User", rbac.ModuleIAM},
+		{string(rbac.PermissionIAMRoleManage), "Kelola Role & Permission", rbac.ModuleIAM},
+		{string(rbac.PermissionIAMWarehouseManage), "Kelola Warehouse", rbac.ModuleIAM},
 	}
 }
 
@@ -1129,7 +1134,7 @@ func seedRoles(db *gorm.DB, data *seededData, permissions map[string]*iam_domain
 		{"SUPPLIER_USER", "Supplier Portal User", true, supplierPortalUserPermissionSet()},
 		{"WAREHOUSE_MANAGER", "Warehouse Manager", true, warehouseManagerPerms},
 		{"MANAGER_TENANT", "Manager Tenant", true, append(append(append(append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleOMS, rbac.ModuleInventory, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTask, rbac.ModuleTMS}, []string{rbac.ActionRead, rbac.ActionUpdate, rbac.ActionApprove, rbac.ActionExecute}), enterpriseReadAndApprovalPermissionSet()...), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), reportingOperatorPermissionSet()...), documentOperatorPermissionSet()...), controlTowerOperatorPermissionSet()...), yardDockOperatorPermissionSet()...)},
-		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTMS}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), operationalReportingPermissionSet()...), documentOperatorPermissionSet()...), controlTowerOperatorPermissionSet()...), yardDockOperatorPermissionSet()...)},
+		{"ADMIN_WAREHOUSE", "Admin Gudang", true, append(append(append(append(append(append(append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleForms, rbac.ModuleReports, rbac.ModuleTMS}, []string{rbac.ActionRead, rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionApprove, rbac.ActionExecute}), outboundPermissionSet()...), inventoryAdjustmentPermissionSet()...), inventoryHoldPermissionSet()...), operationalReportingPermissionSet()...), documentOperatorPermissionSet()...), controlTowerOperatorPermissionSet()...), yardDockOperatorPermissionSet()...), []string{string(rbac.PermissionIAMUserManage)}...)},
 		{"MANAGER_WAREHOUSE", "Manager / SPV Gudang", true, warehouseManagerPerms},
 		{"OPERATIONAL_WAREHOUSE", "Operasional Gudang", true, append(append(permissionSet([]string{rbac.ModuleWMS, rbac.ModuleInventory, rbac.ModuleTask, rbac.ModuleTMS}, []string{rbac.ActionRead, rbac.ActionExecute}), outboundOperationalPermissionSet()...), yardDockExecutionPermissionSet()...)},
 	}

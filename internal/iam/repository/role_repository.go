@@ -48,3 +48,19 @@ func (r *roleRepository) FindAllByTenant(ctx context.Context, tenantID uuid.UUID
 
 	return roles, err
 }
+
+func (r *roleRepository) FindAll(ctx context.Context) ([]domain.Role, error) {
+	var roles []domain.Role
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Permissions").
+		Find(&roles).Error
+	return roles, err
+}
+
+func (r *roleRepository) FindAllPermissions(ctx context.Context) ([]domain.Permission, error) {
+	var permissions []domain.Permission
+	err := r.db(ctx).WithContext(ctx).
+		Order("module_name ASC, permission_code ASC").
+		Find(&permissions).Error
+	return permissions, err
+}
