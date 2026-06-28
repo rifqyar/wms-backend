@@ -2033,62 +2033,101 @@ func seedDemoSalesOrder(db *gorm.DB, seed demoSalesOrderSeed) (*oms_domain.Sales
 		"country": "ID",
 	})
 
-	order := oms_domain.SalesOrder{
-		TenantID:           seed.tenantID,
-		WarehouseID:        &seed.warehouseID,
-		OrderNo:            seed.orderNo,
-		CustomerID:         seed.customer.ID,
-		CustomerCode:       seed.customer.CustomerCode,
-		OrderStatus:        seed.status,
-		OrderDate:          now,
-		RequestedShipDate:  &requestedShip,
-		PriorityLevel:      seed.priority,
-		DeliveryAddress:    delivery,
-		BillingAddress:     billing,
-		SLADeadline:        &sla,
-		SourceDocumentType: seed.sourceDocumentType,
-		SourceDocumentID:   seed.sourceDocumentID,
-		SourceDocumentNo:   seed.sourceDocumentNo,
-		LinkedDocumentType: seed.linkedDocumentType,
-		LinkedDocumentID:   seed.linkedDocumentID,
-		LinkedDocumentNo:   seed.linkedDocumentNo,
-		Intercompany:       seed.intercompany,
-		BuyingTenantID:     seed.buyingTenantID,
-		SellingTenantID:    seed.sellingTenantID,
-		ApprovalStatus:     seed.approval,
-		SubmittedAt:        ptrTime(now.Add(-2 * time.Hour)),
-		CreatedAt:          now,
-	}
+	submittedAt := ptrTime(now.Add(-2 * time.Hour))
+	var approvedAt *time.Time
 	if seed.approval == oms_domain.ApprovalStatusApproved {
-		order.ApprovedAt = ptrTime(now.Add(-1 * time.Hour))
+		approvedAt = ptrTime(now.Add(-1 * time.Hour))
 	}
 
-	if err := db.Omit("ID").Where("tenant_id = ? AND order_no = ?", seed.tenantID, seed.orderNo).
-		Assign(oms_domain.SalesOrder{
-			WarehouseID:        &seed.warehouseID,
-			CustomerID:         seed.customer.ID,
-			CustomerCode:       seed.customer.CustomerCode,
-			OrderStatus:        seed.status,
-			RequestedShipDate:  &requestedShip,
-			PriorityLevel:      seed.priority,
-			DeliveryAddress:    delivery,
-			BillingAddress:     billing,
-			SLADeadline:        &sla,
-			SourceDocumentType: seed.sourceDocumentType,
-			SourceDocumentID:   seed.sourceDocumentID,
-			SourceDocumentNo:   seed.sourceDocumentNo,
-			LinkedDocumentType: seed.linkedDocumentType,
-			LinkedDocumentID:   seed.linkedDocumentID,
-			LinkedDocumentNo:   seed.linkedDocumentNo,
-			Intercompany:       seed.intercompany,
-			BuyingTenantID:     seed.buyingTenantID,
-			SellingTenantID:    seed.sellingTenantID,
-			ApprovalStatus:     seed.approval,
-			SubmittedAt:        order.SubmittedAt,
-			ApprovedAt:         order.ApprovedAt,
-		}).
-		FirstOrCreate(&order).Error; err != nil {
-		return nil, err
+	var orderIDRaw string
+	if err := db.Raw(`
+		INSERT INTO oms.oms_sales_orders (
+			tenant_id,
+			warehouse_id,
+			order_no,
+			customer_id,
+			customer_code,
+			order_status,
+			order_date,
+			requested_ship_date,
+			priority_level,
+			delivery_address,
+			billing_address,
+			sla_deadline,
+			source_document_type,
+			source_document_id,
+			source_document_no,
+			linked_document_type,
+			linked_document_id,
+			linked_document_no,
+			intercompany,
+			buying_tenant_id,
+			selling_tenant_id,
+			approval_status,
+			submitted_at,
+			approved_at,
+			created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (tenant_id, order_no) DO UPDATE SET
+			warehouse_id = EXCLUDED.warehouse_id,
+			customer_id = EXCLUDED.customer_id,
+			customer_code = EXCLUDED.customer_code,
+			order_status = EXCLUDED.order_status,
+			requested_ship_date = EXCLUDED.requested_ship_date,
+			priority_level = EXCLUDED.priority_level,
+			delivery_address = EXCLUDED.delivery_address,
+			billing_address = EXCLUDED.billing_address,
+			sla_deadline = EXCLUDED.sla_deadline,
+			source_document_type = EXCLUDED.source_document_type,
+			source_document_id = EXCLUDED.source_document_id,
+			source_document_no = EXCLUDED.source_document_no,
+			linked_document_type = EXCLUDED.linked_document_type,
+			linked_document_id = EXCLUDED.linked_document_id,
+			linked_document_no = EXCLUDED.linked_document_no,
+			intercompany = EXCLUDED.intercompany,
+			buying_tenant_id = EXCLUDED.buying_tenant_id,
+			selling_tenant_id = EXCLUDED.selling_tenant_id,
+			approval_status = EXCLUDED.approval_status,
+			submitted_at = EXCLUDED.submitted_at,
+			approved_at = EXCLUDED.approved_at
+		RETURNING id
+	`,
+		seed.tenantID,
+		seed.warehouseID,
+		seed.orderNo,
+		seed.customer.ID,
+		seed.customer.CustomerCode,
+		seed.status,
+		now,
+		requestedShip,
+		seed.priority,
+		string(delivery),
+		string(billing),
+		sla,
+		seed.sourceDocumentType,
+		seed.sourceDocumentID,
+		seed.sourceDocumentNo,
+		seed.linkedDocumentType,
+		seed.linkedDocumentID,
+		seed.linkedDocumentNo,
+		seed.intercompany,
+		seed.buyingTenantID,
+		seed.sellingTenantID,
+		seed.approval,
+		submittedAt,
+		approvedAt,
+		now,
+	).Scan(&orderIDRaw).Error; err != nil {
+		return nil, fmt.Errorf("upsert sales order %s: %w", seed.orderNo, err)
+	}
+	orderID, err := uuid.Parse(orderIDRaw)
+	if err != nil {
+		return nil, fmt.Errorf("parse sales order id for %s: %w", seed.orderNo, err)
+	}
+	order := oms_domain.SalesOrder{
+		ID:       orderID,
+		TenantID: seed.tenantID,
+		OrderNo:  seed.orderNo,
 	}
 
 	for i, line := range seed.lines {
@@ -2097,32 +2136,57 @@ func seedDemoSalesOrder(db *gorm.DB, seed demoSalesOrderSeed) (*oms_domain.Sales
 			"sku_name": line.product.SKUName,
 			"uom":      line.product.UOM,
 		})
-		detail := oms_domain.SalesOrderDetail{
-			TenantID:        seed.tenantID,
-			SalesOrderID:    order.ID,
-			LineNo:          i + 1,
-			ProductID:       line.product.ID,
-			OrderedQty:      line.qty,
-			AllocatedQty:    0,
-			ShippedQty:      0,
-			BackorderQty:    0,
-			LineStatus:      line.status,
-			ProductSnapshot: snapshot,
-			UnitPrice:       line.price,
-		}
-		if err := db.Omit("ID").Where("tenant_id = ? AND sales_order_id = ? AND line_no = ?", seed.tenantID, order.ID, detail.LineNo).
-			Assign(oms_domain.SalesOrderDetail{
-				ProductID:       line.product.ID,
-				OrderedQty:      line.qty,
-				AllocatedQty:    0,
-				ShippedQty:      0,
-				BackorderQty:    0,
-				LineStatus:      line.status,
-				ProductSnapshot: snapshot,
-				UnitPrice:       line.price,
-			}).
-			FirstOrCreate(&detail).Error; err != nil {
-			return nil, err
+		lineNo := i + 1
+		if err := db.Exec(`
+			WITH updated AS (
+				UPDATE oms.oms_sales_order_details
+				SET product_id = ?,
+					ordered_qty = ?,
+					allocated_qty = 0,
+					shipped_qty = 0,
+					backorder_qty = 0,
+					line_status = ?,
+					product_snapshot = ?::jsonb,
+					unit_price = ?
+				WHERE tenant_id = ?
+					AND sales_order_id = ?
+					AND line_no = ?
+				RETURNING id
+			)
+			INSERT INTO oms.oms_sales_order_details (
+				tenant_id,
+				sales_order_id,
+				line_no,
+				product_id,
+				ordered_qty,
+				allocated_qty,
+				shipped_qty,
+				backorder_qty,
+				line_status,
+				product_snapshot,
+				unit_price
+			)
+			SELECT ?, ?, ?, ?, ?, 0, 0, 0, ?, ?::jsonb, ?
+			WHERE NOT EXISTS (SELECT 1 FROM updated)
+		`,
+			line.product.ID,
+			line.qty,
+			line.status,
+			string(snapshot),
+			line.price,
+			seed.tenantID,
+			order.ID,
+			lineNo,
+			seed.tenantID,
+			order.ID,
+			lineNo,
+			line.product.ID,
+			line.qty,
+			line.status,
+			string(snapshot),
+			line.price,
+		).Error; err != nil {
+			return nil, fmt.Errorf("upsert sales order line %s/%d: %w", seed.orderNo, lineNo, err)
 		}
 	}
 
@@ -2377,13 +2441,36 @@ func seedDemoLPN(db *gorm.DB, tenantID, warehouseID, productID, mixedProductID u
 	}
 
 	for _, hu := range []wms_domain.HandlingUnit{pallet, carton, innerPack} {
-		event := wms_domain.HUEvent{
-			ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID, HUID: hu.ID,
-			EventType: "SEEDED_AVAILABLE", NewStatus: statusPointer(wms_domain.HUStatusAvailable),
-			Payload: []byte(`{"source":"master_data_seeder"}`), CreatedAt: now,
-		}
-		if err := db.Where("tenant_id = ? AND hu_id = ? AND event_type = ?", tenantID, hu.ID, event.EventType).
-			FirstOrCreate(&event).Error; err != nil {
+		if err := db.Exec(`
+			INSERT INTO wms.wms_hu_events (
+				tenant_id,
+				warehouse_id,
+				hu_id,
+				event_type,
+				new_status,
+				payload,
+				created_at
+			)
+			SELECT ?, ?, ?, ?, ?, ?::jsonb, ?
+			WHERE NOT EXISTS (
+				SELECT 1
+				FROM wms.wms_hu_events
+				WHERE tenant_id = ?
+					AND hu_id = ?
+					AND event_type = ?
+			)
+		`,
+			tenantID,
+			warehouseID,
+			hu.ID,
+			"SEEDED_AVAILABLE",
+			wms_domain.HUStatusAvailable,
+			`{"source":"master_data_seeder"}`,
+			now,
+			tenantID,
+			hu.ID,
+			"SEEDED_AVAILABLE",
+		).Error; err != nil {
 			return err
 		}
 	}
@@ -2531,25 +2618,33 @@ func seedFormMaster(data *seededData) error {
 			return fmt.Errorf("form %s for tenant %s was not created", form.FormCode, tenantCode)
 		}
 
-		schemaJSON := []byte(`{"title":"Pemeriksaan Kualitas Inbound","type":"object"}`)
-		version := form_domain.FormVersion{TenantID: &tenantID, FormID: form.ID, VersionNo: 1, SchemaJSON: schemaJSON, IsActive: true}
-		if err := db.Omit("ID").Where("tenant_id = ? AND form_id = ? AND version_no = ?", tenant.ID, form.ID, 1).
-			Assign(form_domain.FormVersion{SchemaJSON: schemaJSON, IsActive: true}).
-			FirstOrCreate(&version).Error; err != nil {
-			return err
+		schemaJSON := `{"title":"Pemeriksaan Kualitas Inbound","type":"object"}`
+		var versionIDRaw string
+		if err := db.Raw(`
+			INSERT INTO forms.form_form_versions (
+				tenant_id,
+				form_id,
+				version_no,
+				schema_json,
+				is_active
+			) VALUES (?, ?, ?, ?::jsonb, TRUE)
+			ON CONFLICT (form_id, version_no) DO UPDATE SET
+				schema_json = EXCLUDED.schema_json,
+				is_active = TRUE
+			RETURNING id
+		`, tenantID, form.ID, 1, schemaJSON).Scan(&versionIDRaw).Error; err != nil {
+			return fmt.Errorf("upsert form version for %s/%s: %w", tenantCode, form.FormCode, err)
 		}
-		if version.ID == uuid.Nil {
-			if err := db.Where("tenant_id = ? AND form_id = ? AND version_no = ?", tenant.ID, form.ID, 1).
-				First(&version).Error; err != nil {
-				return err
-			}
+		versionID, err := uuid.Parse(versionIDRaw)
+		if err != nil {
+			return fmt.Errorf("parse form version id for %s/%s: %w", tenantCode, form.FormCode, err)
 		}
-		if version.ID == uuid.Nil {
+		if versionID == uuid.Nil {
 			return fmt.Errorf("form version %d for form %s was not created", 1, form.FormCode)
 		}
 		if err := db.Model(&form_domain.Form{}).
 			Where("id = ?", form.ID).
-			Updates(map[string]interface{}{"active_version_id": version.ID, "current_version": version.VersionNo}).Error; err != nil {
+			Updates(map[string]interface{}{"active_version_id": versionID, "current_version": 1}).Error; err != nil {
 			return err
 		}
 
@@ -2564,20 +2659,40 @@ func seedFormMaster(data *seededData) error {
 			{"notes", "Catatan", form_domain.FieldTypeTextarea, 3},
 		}
 		for _, field := range fields {
-			row := form_domain.FormField{
-				TenantID:      &tenantID,
-				FormID:        form.ID,
-				FormVersionID: version.ID,
-				FieldKey:      field.name,
-				FieldName:     field.name,
-				FieldLabel:    field.label,
-				FieldType:     field.typ,
-				SortOrder:     field.order,
-			}
-			if err := db.Omit("ID").Where("tenant_id = ? AND form_version_id = ? AND field_key = ?", tenant.ID, version.ID, field.name).
-				Assign(form_domain.FormField{FieldName: field.name, FieldLabel: field.label, FieldType: field.typ, SortOrder: field.order}).
-				FirstOrCreate(&row).Error; err != nil {
-				return err
+			if err := db.Exec(`
+				INSERT INTO forms.form_form_fields (
+					tenant_id,
+					form_id,
+					form_version_id,
+					field_key,
+					field_name,
+					field_label,
+					field_type,
+					sort_order,
+					options,
+					validation_rules,
+					visibility_rules
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]'::jsonb, '{}'::jsonb, '{}'::jsonb)
+				ON CONFLICT (form_version_id, field_key) DO UPDATE SET
+					field_name = EXCLUDED.field_name,
+					field_label = EXCLUDED.field_label,
+					field_type = EXCLUDED.field_type,
+					sort_order = EXCLUDED.sort_order,
+					options = COALESCE(forms.form_form_fields.options, '[]'::jsonb),
+					validation_rules = COALESCE(forms.form_form_fields.validation_rules, '{}'::jsonb),
+					visibility_rules = COALESCE(forms.form_form_fields.visibility_rules, '{}'::jsonb),
+					updated_at = NOW()
+			`,
+				tenantID,
+				form.ID,
+				versionID,
+				field.name,
+				field.name,
+				field.label,
+				field.typ,
+				field.order,
+			).Error; err != nil {
+				return fmt.Errorf("upsert form field %s for %s/%s: %w", field.name, tenantCode, form.FormCode, err)
 			}
 		}
 	}
