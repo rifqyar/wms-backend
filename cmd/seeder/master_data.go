@@ -582,22 +582,41 @@ func seedProductMaster(data *seededData) error {
 			}
 		}
 
-		attrs, _ := json.Marshal(seed.attrs)
-		product := master_domain.Product{
-			TenantID:          tenant.ID,
-			CategoryID:        categoryID,
-			SKUCode:           seed.sku,
-			SKUName:           seed.name,
-			UOM:               seed.uom,
-			TrackingType:      master_domain.TrackingType(seed.tracking),
-			InventoryStrategy: master_domain.InventoryStrategy(seed.strategy),
-			ProductAttributes: attrs,
-			IsActive:          true,
+		attrs, err := json.Marshal(seed.attrs)
+		if err != nil {
+			return fmt.Errorf("marshal product attributes for %s: %w", seed.sku, err)
 		}
-		if err := db.Omit("ID").Where("tenant_id = ? AND sku_code = ?", tenant.ID, seed.sku).
-			Assign(master_domain.Product{CategoryID: categoryID, SKUName: seed.name, UOM: seed.uom, TrackingType: product.TrackingType, InventoryStrategy: product.InventoryStrategy, ProductAttributes: attrs, IsActive: true}).
-			FirstOrCreate(&product).Error; err != nil {
-			return err
+		if err := db.Exec(`
+			INSERT INTO master.ms_products (
+				tenant_id,
+				category_id,
+				sku_code,
+				sku_name,
+				uom,
+				tracking_type,
+				inventory_strategy,
+				product_attributes,
+				is_active
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, TRUE)
+			ON CONFLICT (tenant_id, sku_code) DO UPDATE SET
+				category_id = EXCLUDED.category_id,
+				sku_name = EXCLUDED.sku_name,
+				uom = EXCLUDED.uom,
+				tracking_type = EXCLUDED.tracking_type,
+				inventory_strategy = EXCLUDED.inventory_strategy,
+				product_attributes = EXCLUDED.product_attributes,
+				is_active = TRUE
+		`,
+			tenant.ID,
+			categoryID,
+			seed.sku,
+			seed.name,
+			seed.uom,
+			seed.tracking,
+			seed.strategy,
+			string(attrs),
+		).Error; err != nil {
+			return fmt.Errorf("upsert product %s: %w", seed.sku, err)
 		}
 	}
 
