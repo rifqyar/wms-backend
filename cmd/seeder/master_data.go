@@ -2272,28 +2272,49 @@ func seedDemoStock(db *gorm.DB, tenantID, warehouseID, productID uuid.UUID, binC
 		return err
 	}
 
-	balance := inventory_domain.InventoryBalance{
-		TenantID:        tenantID,
-		WarehouseID:     warehouseID,
-		ProductID:       productID,
-		BinLocationID:   bin.ID,
-		InventoryStatus: inventory_domain.InventoryStatusAvailable,
-		BatchNo:         batchNo,
-		SerialNo:        "",
-		QtyOnHand:       qty,
-		QtyAvailable:    qty,
-		QtyAllocated:    0,
-		ExpiryDate:      expiry,
-		UpdatedAt:       time.Now().UTC(),
-	}
-	if err := db.Clauses(clause.OnConflict{
-		Columns: []clause.Column{
-			{Name: "tenant_id"}, {Name: "warehouse_id"}, {Name: "product_id"},
-			{Name: "bin_location_id"}, {Name: "inventory_status"}, {Name: "batch_no"}, {Name: "serial_no"},
-		},
-		DoUpdates: clause.AssignmentColumns([]string{"qty_on_hand", "qty_available", "qty_allocated", "expiry_date", "updated_at"}),
-	}).Create(&balance).Error; err != nil {
-		return err
+	now := time.Now().UTC()
+	if err := db.Exec(`
+		INSERT INTO inventory.inv_inventory_balance (
+			tenant_id,
+			warehouse_id,
+			product_id,
+			bin_location_id,
+			inventory_status,
+			batch_no,
+			serial_no,
+			qty_on_hand,
+			qty_allocated,
+			qty_available,
+			expiry_date,
+			updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, '', ?, 0, ?, ?, ?)
+		ON CONFLICT (
+			tenant_id,
+			warehouse_id,
+			product_id,
+			bin_location_id,
+			inventory_status,
+			batch_no,
+			serial_no
+		) DO UPDATE SET
+			qty_on_hand = EXCLUDED.qty_on_hand,
+			qty_allocated = EXCLUDED.qty_allocated,
+			qty_available = EXCLUDED.qty_available,
+			expiry_date = EXCLUDED.expiry_date,
+			updated_at = EXCLUDED.updated_at
+	`,
+		tenantID,
+		warehouseID,
+		productID,
+		bin.ID,
+		int16(inventory_domain.InventoryStatusAvailable),
+		batchNo,
+		qty,
+		qty,
+		expiry,
+		now,
+	).Error; err != nil {
+		return fmt.Errorf("upsert demo stock %s/%s: %w", binCode, batchNo, err)
 	}
 
 	summary := projection_domain.StockSummary{
@@ -2303,7 +2324,7 @@ func seedDemoStock(db *gorm.DB, tenantID, warehouseID, productID uuid.UUID, binC
 		QtyOnHand:    qty,
 		QtyAvailable: qty,
 		QtyAllocated: 0,
-		UpdatedAt:    time.Now().UTC(),
+		UpdatedAt:    now,
 	}
 	return db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "warehouse_id"}, {Name: "product_id"}},
@@ -2336,24 +2357,91 @@ func seedDemoCycleCount(db *gorm.DB, tenantID, warehouseID, productID uuid.UUID,
 	}
 	scheduled := time.Now().UTC().Truncate(24 * time.Hour)
 	nextDue := scheduled.AddDate(0, 0, 30)
-	count := inventory_domain.CycleCount{
-		TenantID: tenantID, WarehouseID: warehouseID, CycleCountNo: "CC-DEMO-BLIND-001",
-		CountStatus: inventory_domain.CycleCountStatusPlanned, CountType: "CYCLE", ABCClass: "A", FrequencyDays: 30,
-		NextCountDue: &nextDue, BlindCount: true, VarianceTolerance: 0, ScheduledDate: &scheduled,
-		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	now := time.Now().UTC()
+	var countIDRaw string
+	if err := db.Raw(`
+		INSERT INTO inventory.inv_cycle_counts (
+			tenant_id,
+			warehouse_id,
+			cycle_count_no,
+			count_status,
+			count_type,
+			abc_class,
+			frequency_days,
+			next_count_due,
+			blind_count,
+			variance_tolerance,
+			scheduled_date,
+			created_at,
+			updated_at
+		) VALUES (?, ?, ?, ?, 'CYCLE', 'A', 30, ?, TRUE, 0, ?, ?, ?)
+		ON CONFLICT (tenant_id, cycle_count_no) DO UPDATE SET
+			warehouse_id = EXCLUDED.warehouse_id,
+			count_status = EXCLUDED.count_status,
+			abc_class = EXCLUDED.abc_class,
+			frequency_days = EXCLUDED.frequency_days,
+			next_count_due = EXCLUDED.next_count_due,
+			blind_count = EXCLUDED.blind_count,
+			scheduled_date = EXCLUDED.scheduled_date,
+			updated_at = EXCLUDED.updated_at
+		RETURNING id
+	`,
+		tenantID,
+		warehouseID,
+		"CC-DEMO-BLIND-001",
+		int16(inventory_domain.CycleCountStatusPlanned),
+		nextDue,
+		scheduled,
+		now,
+		now,
+	).Scan(&countIDRaw).Error; err != nil {
+		return fmt.Errorf("upsert demo cycle count: %w", err)
 	}
-	if err := db.Omit("ID").Where("tenant_id = ? AND cycle_count_no = ?", tenantID, count.CycleCountNo).
-		Assign(inventory_domain.CycleCount{WarehouseID: warehouseID, CountStatus: inventory_domain.CycleCountStatusPlanned, ABCClass: "A", FrequencyDays: 30, NextCountDue: &nextDue, BlindCount: true, ScheduledDate: &scheduled, UpdatedAt: time.Now().UTC()}).
-		FirstOrCreate(&count).Error; err != nil {
-		return err
+	countID, err := uuid.Parse(countIDRaw)
+	if err != nil {
+		return fmt.Errorf("parse demo cycle count id: %w", err)
 	}
-	detail := inventory_domain.CycleCountDetail{
-		TenantID: tenantID, CycleCountID: count.ID, ProductID: productID, BinLocationID: bin.ID,
-		BatchNo: "FRZ-CHKN-PCK", SerialNo: "", InventoryStatus: inventory_domain.InventoryStatusAvailable,
-		ExpectedQty: 4, CountSequence: 1,
-	}
-	return db.Omit("ID").Where("tenant_id = ? AND cycle_count_id = ? AND product_id = ? AND bin_location_id = ? AND batch_no = ?", tenantID, count.ID, productID, bin.ID, detail.BatchNo).
-		Assign(detail).FirstOrCreate(&detail).Error
+	return db.Exec(`
+		WITH updated AS (
+			UPDATE inventory.inv_cycle_count_details
+			SET serial_no = '',
+				inventory_status = ?,
+				expected_qty = 4,
+				count_sequence = 1
+			WHERE tenant_id = ?
+				AND cycle_count_id = ?
+				AND product_id = ?
+				AND bin_location_id = ?
+				AND batch_no = ?
+			RETURNING id
+		)
+		INSERT INTO inventory.inv_cycle_count_details (
+			tenant_id,
+			cycle_count_id,
+			product_id,
+			bin_location_id,
+			batch_no,
+			serial_no,
+			inventory_status,
+			expected_qty,
+			count_sequence
+		)
+		SELECT ?, ?, ?, ?, ?, '', ?, 4, 1
+		WHERE NOT EXISTS (SELECT 1 FROM updated)
+	`,
+		int16(inventory_domain.InventoryStatusAvailable),
+		tenantID,
+		countID,
+		productID,
+		bin.ID,
+		"FRZ-CHKN-PCK",
+		tenantID,
+		countID,
+		productID,
+		bin.ID,
+		"FRZ-CHKN-PCK",
+		int16(inventory_domain.InventoryStatusAvailable),
+	).Error
 }
 
 func seedDemoLaborStandards(db *gorm.DB, tenantID, warehouseID uuid.UUID) error {
@@ -2378,45 +2466,66 @@ func seedDemoLaborStandards(db *gorm.DB, tenantID, warehouseID uuid.UUID) error 
 
 func seedDemoLPN(db *gorm.DB, tenantID, warehouseID, productID, mixedProductID uuid.UUID) error {
 	now := time.Now().UTC()
-	palletType, cartonType, innerPackType := wms_domain.HUTypePallet, wms_domain.HUTypeCarton, wms_domain.HUTypeInnerPack
-	pallet := wms_domain.HandlingUnit{
-		ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID,
-		HUNo: "LPN-PAL-DEMO-001", LPNCode: "LPN-PAL-DEMO-001", HUType: &palletType,
-		Status: wms_domain.HUStatusAvailable, CreatedAt: now, UpdatedAt: now,
-	}
-	if err := db.Where("tenant_id = ? AND lpn_code = ?", tenantID, pallet.LPNCode).
-		Assign(wms_domain.HandlingUnit{HUNo: pallet.HUNo, HUType: &palletType, Status: wms_domain.HUStatusAvailable, UpdatedAt: now}).
-		FirstOrCreate(&pallet).Error; err != nil {
-		return err
+	upsertHU := func(lpnCode string, huType wms_domain.HUType, parentID *uuid.UUID) (uuid.UUID, error) {
+		var huIDRaw string
+		if err := db.Raw(`
+			INSERT INTO wms.wms_handling_units (
+				tenant_id,
+				warehouse_id,
+				hu_no,
+				lpn_code,
+				hu_type,
+				status,
+				parent_hu_id,
+				created_at,
+				updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (tenant_id, lpn_code) DO UPDATE SET
+				warehouse_id = EXCLUDED.warehouse_id,
+				hu_no = EXCLUDED.hu_no,
+				hu_type = EXCLUDED.hu_type,
+				status = EXCLUDED.status,
+				parent_hu_id = EXCLUDED.parent_hu_id,
+				updated_at = EXCLUDED.updated_at
+			RETURNING id
+		`,
+			tenantID,
+			warehouseID,
+			lpnCode,
+			lpnCode,
+			int16(huType),
+			int16(wms_domain.HUStatusAvailable),
+			parentID,
+			now,
+			now,
+		).Scan(&huIDRaw).Error; err != nil {
+			return uuid.Nil, err
+		}
+		huID, err := uuid.Parse(huIDRaw)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		return huID, nil
 	}
 
-	carton := wms_domain.HandlingUnit{
-		ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID,
-		HUNo: "LPN-CTN-DEMO-001", LPNCode: "LPN-CTN-DEMO-001", HUType: &cartonType,
-		Status: wms_domain.HUStatusAvailable, ParentHUID: &pallet.ID, CreatedAt: now, UpdatedAt: now,
+	palletID, err := upsertHU("LPN-PAL-DEMO-001", wms_domain.HUTypePallet, nil)
+	if err != nil {
+		return fmt.Errorf("upsert pallet LPN: %w", err)
 	}
-	if err := db.Where("tenant_id = ? AND lpn_code = ?", tenantID, carton.LPNCode).
-		Assign(wms_domain.HandlingUnit{HUNo: carton.HUNo, HUType: &cartonType, Status: wms_domain.HUStatusAvailable, ParentHUID: &pallet.ID, UpdatedAt: now}).
-		FirstOrCreate(&carton).Error; err != nil {
-		return err
+	cartonID, err := upsertHU("LPN-CTN-DEMO-001", wms_domain.HUTypeCarton, &palletID)
+	if err != nil {
+		return fmt.Errorf("upsert carton LPN: %w", err)
 	}
-
-	innerPack := wms_domain.HandlingUnit{
-		ID: uuid.New(), TenantID: tenantID, WarehouseID: warehouseID,
-		HUNo: "LPN-IPK-DEMO-001", LPNCode: "LPN-IPK-DEMO-001", HUType: &innerPackType,
-		Status: wms_domain.HUStatusAvailable, ParentHUID: &carton.ID, CreatedAt: now, UpdatedAt: now,
-	}
-	if err := db.Where("tenant_id = ? AND lpn_code = ?", tenantID, innerPack.LPNCode).
-		Assign(wms_domain.HandlingUnit{HUNo: innerPack.HUNo, HUType: &innerPackType, Status: wms_domain.HUStatusAvailable, ParentHUID: &carton.ID, UpdatedAt: now}).
-		FirstOrCreate(&innerPack).Error; err != nil {
-		return err
+	innerPackID, err := upsertHU("LPN-IPK-DEMO-001", wms_domain.HUTypeInnerPack, &cartonID)
+	if err != nil {
+		return fmt.Errorf("upsert inner-pack LPN: %w", err)
 	}
 
 	content := wms_domain.HUContent{
-		ID: uuid.New(), TenantID: tenantID, HUID: carton.ID, ProductID: productID,
+		ID: uuid.New(), TenantID: tenantID, HUID: cartonID, ProductID: productID,
 		Qty: 2, CreatedAt: now,
 	}
-	if err := db.Where("tenant_id = ? AND hu_id = ? AND product_id = ?", tenantID, carton.ID, productID).
+	if err := db.Where("tenant_id = ? AND hu_id = ? AND product_id = ?", tenantID, cartonID, productID).
 		Assign(wms_domain.HUContent{Qty: content.Qty}).
 		FirstOrCreate(&content).Error; err != nil {
 		return err
@@ -2430,17 +2539,17 @@ func seedDemoLPN(db *gorm.DB, tenantID, warehouseID, productID, mixedProductID u
 		{mixedProductID, 4},
 	} {
 		innerContent := wms_domain.HUContent{
-			ID: uuid.New(), TenantID: tenantID, HUID: innerPack.ID, ProductID: item.productID,
+			ID: uuid.New(), TenantID: tenantID, HUID: innerPackID, ProductID: item.productID,
 			Qty: item.qty, CreatedAt: now,
 		}
-		if err := db.Where("tenant_id = ? AND hu_id = ? AND product_id = ?", tenantID, innerPack.ID, item.productID).
+		if err := db.Where("tenant_id = ? AND hu_id = ? AND product_id = ?", tenantID, innerPackID, item.productID).
 			Assign(wms_domain.HUContent{Qty: item.qty}).
 			FirstOrCreate(&innerContent).Error; err != nil {
 			return err
 		}
 	}
 
-	for _, hu := range []wms_domain.HandlingUnit{pallet, carton, innerPack} {
+	for _, huID := range []uuid.UUID{palletID, cartonID, innerPackID} {
 		if err := db.Exec(`
 			INSERT INTO wms.wms_hu_events (
 				tenant_id,
@@ -2462,13 +2571,13 @@ func seedDemoLPN(db *gorm.DB, tenantID, warehouseID, productID, mixedProductID u
 		`,
 			tenantID,
 			warehouseID,
-			hu.ID,
+			huID,
 			"SEEDED_AVAILABLE",
-			wms_domain.HUStatusAvailable,
+			int16(wms_domain.HUStatusAvailable),
 			`{"source":"master_data_seeder"}`,
 			now,
 			tenantID,
-			hu.ID,
+			huID,
 			"SEEDED_AVAILABLE",
 		).Error; err != nil {
 			return err
