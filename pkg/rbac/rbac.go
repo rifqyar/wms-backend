@@ -45,6 +45,7 @@ const (
 	ModuleTMS            = "tms"
 	ModuleCustomerPortal = "customer_portal"
 	ModuleSupplierPortal = "supplier_portal"
+	ModuleERP            = "erp"
 )
 
 // Enterprise document scopes.
@@ -153,6 +154,14 @@ const (
 	PermissionFormsVersionManage Permission = "forms.version.manage"
 	PermissionFormsActivate      Permission = "forms.activate"
 	PermissionFormsSubmit        Permission = "forms.submit"
+
+	PermissionERPView      Permission = "erp.view"
+	PermissionERPConfigure Permission = "erp.configure"
+	PermissionERPMapping   Permission = "erp.mapping"
+	PermissionERPScheduler Permission = "erp.scheduler"
+	PermissionERPRetry     Permission = "erp.retry"
+	PermissionERPLogs      Permission = "erp.logs"
+	PermissionERPHealth    Permission = "erp.health"
 
 	PermissionYardView          Permission = "yard.view"
 	PermissionYardManage        Permission = "yard.manage"
