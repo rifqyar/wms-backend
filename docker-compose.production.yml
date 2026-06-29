@@ -1,0 +1,76 @@
+version: "3.9"
+
+services:
+  wms-backend:
+    image: rifqyar/wms-backend:production
+    container_name: wms_backend
+    restart: unless-stopped
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      CONFIG_PATH: /configs
+      APP_ENV: production
+      SERVER_PORT: 8080
+      DB_CORE_HOST: host.docker.internal
+      DB_CORE_PORT: 6432
+      DB_CORE_NAME: wms_core
+      DB_CORE_USER: wms
+      DB_CORE_PASSWORD: notimetodie@wms
+      DB_CORE_SSLMODE: disable
+      DB_CORE_USE_PGBOUNCER: "true"
+      DB_CORE_MAX_OPEN_CONNS: 300
+      DB_CORE_MAX_IDLE_CONNS: 1
+      DB_CORE_CONN_MAX_LIFETIME: 30m
+      DB_CORE_CONN_MAX_IDLE_TIME: 5m
+      DB_PLATFORM_HOST: host.docker.internal
+      DB_PLATFORM_PORT: 6432
+      DB_PLATFORM_NAME: wms_platform
+      DB_PLATFORM_USER: wms
+      DB_PLATFORM_PASSWORD: notimetodie@wms
+      DB_PLATFORM_SSLMODE: disable
+      DB_PLATFORM_USE_PGBOUNCER: "true"
+      DB_PLATFORM_MAX_OPEN_CONNS: 300
+      DB_PLATFORM_MAX_IDLE_CONNS: 1
+      DB_PLATFORM_CONN_MAX_LIFETIME: 30m
+      DB_PLATFORM_CONN_MAX_IDLE_TIME: 5m
+      DB_IAM_HOST: host.docker.internal
+      DB_IAM_PORT: 6432
+      DB_IAM_NAME: wms_iam
+      DB_IAM_USER: wms
+      DB_IAM_PASSWORD: notimetodie@wms
+      DB_IAM_SSLMODE: disable
+      DB_IAM_USE_PGBOUNCER: "true"
+      DB_IAM_MAX_OPEN_CONNS: 300
+      DB_IAM_MAX_IDLE_CONNS: 1
+      DB_IAM_CONN_MAX_LIFETIME: 30m
+      DB_IAM_CONN_MAX_IDLE_TIME: 5m
+      DB_AUDITLOG_HOST: host.docker.internal
+      DB_AUDITLOG_PORT: 6432
+      DB_AUDITLOG_NAME: wms_auditlog
+      DB_AUDITLOG_USER: wms
+      DB_AUDITLOG_PASSWORD: notimetodie@wms
+      DB_AUDITLOG_SSLMODE: disable
+      DB_AUDITLOG_USE_PGBOUNCER: "true"
+      DB_AUDITLOG_MAX_OPEN_CONNS: 300
+      DB_AUDITLOG_MAX_IDLE_CONNS: 1
+      DB_AUDITLOG_CONN_MAX_LIFETIME: 30m
+      DB_AUDITLOG_CONN_MAX_IDLE_TIME: 5m
+      REDIS_HOST: host.docker.internal
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ""
+      JWT_ACCESS_SECRET: IO33X8YpdVmtcBeBp4lTGM9OpoK43nHMcy9P+xE1Tq8=
+      JWT_REFRESH_SECRET: CpyFKWkTQLxoZOrM/Kj5v09M0ntiTBKHfCLWy6orJF4=
+      JWT_ACCESS_EXPIRY: 15m
+      JWT_REFRESH_EXPIRY: 168h
+      CSRF_SECRET: vw+NJlKmci9PAqKEB0+Iw5eVgN4bAWrjhdocdyCJL+A=
+      LOG_LEVEL: info
+      LOG_FORMAT: json
+    healthcheck:
+      test: ["CMD", "/wms-backend", "-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3

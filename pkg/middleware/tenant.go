@@ -19,6 +19,20 @@ const (
 func TenantScope() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		principal := GetPrincipal(c)
+
+		// Superadmin may not be bound to a tenant — allow through without tenant scope.
+		if principal.IsSuperAdmin() {
+			c.Set("user_id", principal.UserID)
+			if principal.TenantID != "" {
+				c.Set(GinKeyTenantID, principal.TenantID)
+			}
+			if warehouseID := c.GetHeader(HeaderWarehouseID); warehouseID != "" {
+				c.Set(GinKeyWarehouseID, warehouseID)
+			}
+			c.Next()
+			return
+		}
+
 		if principal.TenantID == "" {
 			response.Abort(c, apperr.ErrTenantViolation())
 			return
@@ -27,7 +41,7 @@ func TenantScope() gin.HandlerFunc {
 		c.Set("user_id", principal.UserID)
 
 		if warehouseID := c.GetHeader(HeaderWarehouseID); warehouseID != "" {
-			if !principal.HasWarehouseAccess(warehouseID) && !principal.IsSuperAdmin() {
+			if !principal.HasWarehouseAccess(warehouseID) {
 				response.Abort(c, apperr.ErrForbidden("no access to warehouse: "+warehouseID))
 				return
 			}

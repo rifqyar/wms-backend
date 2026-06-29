@@ -5,12 +5,15 @@ package main
 import (
 	"fmt"
 	"log"
+	"net/http"
 	"os"
+	"strconv"
+	"time"
 
 	"github.com/rifqyar/wms-backend/configs"
+	_ "github.com/rifqyar/wms-backend/docs"
 	"github.com/rifqyar/wms-backend/internal/bootstrap"
 	"github.com/rifqyar/wms-backend/pkg/logger"
-	_ "github.com/rifqyar/wms-backend/docs"
 )
 
 // @title           WMS/OMS Backend API
@@ -31,6 +34,11 @@ import (
 // @in header
 // @name Authorization
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
+		runHealthcheck()
+		return
+	}
+
 	configPath := os.Getenv("CONFIG_PATH")
 	if configPath == "" {
 		configPath = "./configs"
@@ -57,5 +65,24 @@ func main() {
 
 	if err := app.Run(); err != nil {
 		log_.Fatal(fmt.Sprintf("application error: %v", err))
+	}
+}
+
+func runHealthcheck() {
+	port := 8080
+	if rawPort := os.Getenv("SERVER_PORT"); rawPort != "" {
+		if parsed, err := strconv.Atoi(rawPort); err == nil {
+			port = parsed
+		}
+	}
+
+	client := http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/health/live", port))
+	if err != nil {
+		os.Exit(1)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		os.Exit(1)
 	}
 }

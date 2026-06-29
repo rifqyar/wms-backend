@@ -190,6 +190,13 @@ const (
 	PermissionSupplierDocumentDownload  Permission = "supplier.document.download"
 	PermissionSupplierPerformanceView   Permission = "supplier.performance.view"
 	PermissionSupplierAlertView         Permission = "supplier.alert.view"
+
+	// IAM Admin permissions — platform & tenant administration.
+	PermissionIAMTenantManage       Permission = "iam:tenant.manage"
+	PermissionIAMSubscriptionManage Permission = "iam:subscription.manage"
+	PermissionIAMUserManage         Permission = "iam:user.manage"
+	PermissionIAMRoleManage         Permission = "iam:role.manage"
+	PermissionIAMWarehouseManage    Permission = "iam:warehouse.manage"
 )
 
 // Of constructs a Permission string from module and action.
@@ -246,10 +253,10 @@ func (p *Principal) HasPermission(perm Permission) bool {
 	return false
 }
 
-// HasRole checks if the principal holds the given role.
+// HasRole checks if the principal holds the given role (case-insensitive).
 func (p *Principal) HasRole(role string) bool {
 	for _, r := range p.Roles {
-		if r == role || r == "superadmin" {
+		if strings.EqualFold(r, role) {
 			return true
 		}
 	}
@@ -271,9 +278,14 @@ func (p *Principal) HasTenantAccess(tenantID string) bool {
 	return p.TenantID == tenantID
 }
 
-// IsSuperAdmin checks if the principal has the superadmin role.
+// IsSuperAdmin checks if the principal has any superadmin role variant.
 func (p *Principal) IsSuperAdmin() bool {
-	return p.HasRole("superadmin")
+	for _, r := range p.Roles {
+		if strings.EqualFold(r, "superadmin") || strings.EqualFold(r, "super_admin") {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- Checker -----------------------------------------------------------

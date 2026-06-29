@@ -62,7 +62,7 @@ ALTER TABLE wms.wms_handling_units
 ADD COLUMN IF NOT EXISTS lpn_code VARCHAR(50) NOT NULL;
 
 ALTER TABLE wms.wms_handling_units
-ADD COLUMN status SMALLINT NOT NULL DEFAULT 0;
+ADD COLUMN IF NOT EXISTS status SMALLINT NOT NULL DEFAULT 0;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_wms_handling_units_lpn ON wms.wms_handling_units (tenant_id, lpn_code);
 

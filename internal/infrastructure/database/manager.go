@@ -118,19 +118,53 @@ func openWithRetry(cfg configs.DatabaseConfig, log *zap.Logger, maxAttempts int)
 
 	wait := 500 * time.Millisecond
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		db, err = gorm.Open(postgres.Open(cfg.DSN()), gormCfg)
+		db, err = gorm.Open(postgres.New(postgres.Config{
+			DSN:                  cfg.DSN(),
+			PreferSimpleProtocol: cfg.UsePgBouncer,
+		}), gormCfg)
 		if err == nil {
 			sqlDB, sqlErr := db.DB()
 			if sqlErr != nil {
 				return nil, sqlErr
 			}
 			// Connection pool settings.
-			sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
-			sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
-			sqlDB.SetConnMaxLifetime(cfg.ConnMaxLifetime)
+			maxOpenConns := cfg.MaxOpenConns
+			if maxOpenConns <= 0 {
+				maxOpenConns = 2
+			}
+			maxIdleConns := cfg.MaxIdleConns
+			if maxIdleConns < 0 {
+				maxIdleConns = 0
+			}
+			if maxIdleConns > maxOpenConns {
+				maxIdleConns = maxOpenConns
+			}
+			connMaxLifetime := cfg.ConnMaxLifetime
+			if connMaxLifetime <= 0 {
+				connMaxLifetime = 30 * time.Minute
+			}
+			connMaxIdleTime := cfg.ConnMaxIdleTime
+			if connMaxIdleTime <= 0 {
+				connMaxIdleTime = 5 * time.Minute
+			}
+
+			sqlDB.SetMaxOpenConns(maxOpenConns)
+			sqlDB.SetMaxIdleConns(maxIdleConns)
+			sqlDB.SetConnMaxLifetime(connMaxLifetime)
+			sqlDB.SetConnMaxIdleTime(connMaxIdleTime)
 
 			if pingErr := sqlDB.Ping(); pingErr == nil {
+				log.Info("database pool configured",
+					zap.String("database", cfg.Name),
+					zap.Bool("pgbouncer", cfg.UsePgBouncer),
+					zap.Int("max_open_conns", maxOpenConns),
+					zap.Int("max_idle_conns", maxIdleConns),
+					zap.Duration("conn_max_lifetime", connMaxLifetime),
+					zap.Duration("conn_max_idle_time", connMaxIdleTime),
+				)
 				return db, nil
+			} else {
+				err = pingErr
 			}
 		}
 

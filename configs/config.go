@@ -4,6 +4,7 @@ package configs
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -32,11 +33,11 @@ type AppConfig struct {
 
 // ServerConfig holds HTTP server tuning parameters.
 type ServerConfig struct {
-	Port          int           `mapstructure:"port"`
-	ReadTimeout   time.Duration `mapstructure:"read_timeout"`
-	WriteTimeout  time.Duration `mapstructure:"write_timeout"`
-	IdleTimeout   time.Duration `mapstructure:"idle_timeout"`
-	MaxBodySize   int64         `mapstructure:"max_body_size"`
+	Port         int           `mapstructure:"port"`
+	ReadTimeout  time.Duration `mapstructure:"read_timeout"`
+	WriteTimeout time.Duration `mapstructure:"write_timeout"`
+	IdleTimeout  time.Duration `mapstructure:"idle_timeout"`
+	MaxBodySize  int64         `mapstructure:"max_body_size"`
 }
 
 // CORSConfig defines cross-origin resource sharing policy.
@@ -61,9 +62,11 @@ type DatabaseConfig struct {
 	User            string        `mapstructure:"user"`
 	Password        string        `mapstructure:"password"`
 	SSLMode         string        `mapstructure:"sslmode"`
+	UsePgBouncer    bool          `mapstructure:"use_pgbouncer"`
 	MaxOpenConns    int           `mapstructure:"max_open_conns"`
 	MaxIdleConns    int           `mapstructure:"max_idle_conns"`
 	ConnMaxLifetime time.Duration `mapstructure:"conn_max_lifetime"`
+	ConnMaxIdleTime time.Duration `mapstructure:"conn_max_idle_time"`
 }
 
 // DSN returns a PostgreSQL connection string.
@@ -133,7 +136,22 @@ type LogViewerConfig struct {
 func Load(configPath string) (*Config, error) {
 	v := viper.New()
 
-	v.SetConfigName("config")
+	// Ambil env state dari environment variable.
+	// Sesuaikan nama env kalau di project kamu pakai nama lain.
+	envState := strings.ToLower(strings.TrimSpace(
+		firstNonEmpty(
+			os.Getenv("APP_ENV"),
+			os.Getenv("STATE"),
+			os.Getenv("ENV"),
+		),
+	))
+
+	configName := "config"
+	if envState == "production" {
+		configName = "config-production"
+	}
+
+	v.SetConfigName(configName)
 	v.SetConfigType("yaml")
 	v.AddConfigPath(configPath)
 	v.AddConfigPath(".")
@@ -141,9 +159,10 @@ func Load(configPath string) (*Config, error) {
 	// Allow env vars to override: e.g. SERVER_PORT overrides server.port
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
+	bindEnvAliases(v)
 
 	if err := v.ReadInConfig(); err != nil {
-		return nil, fmt.Errorf("failed to read config file: %w", err)
+		return nil, fmt.Errorf("failed to read config file %s.yaml: %w", configName, err)
 	}
 
 	var cfg Config
@@ -152,6 +171,68 @@ func Load(configPath string) (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+func bindEnvAliases(v *viper.Viper) {
+	_ = v.BindEnv("app.env", "APP_ENV", "STATE", "ENV")
+	_ = v.BindEnv("server.port", "SERVER_PORT")
+	_ = v.BindEnv("server.read_timeout", "SERVER_READ_TIMEOUT")
+	_ = v.BindEnv("server.write_timeout", "SERVER_WRITE_TIMEOUT")
+	_ = v.BindEnv("server.idle_timeout", "SERVER_IDLE_TIMEOUT")
+	_ = v.BindEnv("server.max_body_size", "SERVER_MAX_BODY_SIZE")
+	_ = v.BindEnv("cors.allowed_origins", "CORS_ALLOWED_ORIGINS")
+	_ = v.BindEnv("cors.allow_credentials", "CORS_ALLOW_CREDENTIALS")
+
+	bindDatabaseEnv(v, "core", "DB_CORE")
+	bindDatabaseEnv(v, "platform", "DB_PLATFORM")
+	bindDatabaseEnv(v, "iam", "DB_IAM")
+	bindDatabaseEnv(v, "auditlog", "DB_AUDITLOG")
+
+	_ = v.BindEnv("redis.host", "REDIS_HOST")
+	_ = v.BindEnv("redis.port", "REDIS_PORT")
+	_ = v.BindEnv("redis.password", "REDIS_PASSWORD")
+	_ = v.BindEnv("redis.db", "REDIS_DB")
+	_ = v.BindEnv("redis.pool_size", "REDIS_POOL_SIZE")
+	_ = v.BindEnv("jwt.access_secret", "JWT_ACCESS_SECRET")
+	_ = v.BindEnv("jwt.refresh_secret", "JWT_REFRESH_SECRET")
+	_ = v.BindEnv("jwt.access_expiry", "JWT_ACCESS_EXPIRY")
+	_ = v.BindEnv("jwt.refresh_expiry", "JWT_REFRESH_EXPIRY")
+	_ = v.BindEnv("csrf.secret", "CSRF_SECRET")
+	_ = v.BindEnv("csrf.token_expiry", "CSRF_TOKEN_EXPIRY")
+	_ = v.BindEnv("rate_limit.rps", "RATE_LIMIT_RPS")
+	_ = v.BindEnv("rate_limit.burst", "RATE_LIMIT_BURST")
+	_ = v.BindEnv("observability.service_name", "OTEL_SERVICE_NAME", "OBSERVABILITY_SERVICE_NAME")
+	_ = v.BindEnv("observability.otel_endpoint", "OTEL_EXPORTER_ENDPOINT", "OBSERVABILITY_OTEL_ENDPOINT")
+	_ = v.BindEnv("observability.metrics_enabled", "METRICS_ENABLED", "OBSERVABILITY_METRICS_ENABLED")
+	_ = v.BindEnv("logging.level", "LOG_LEVEL")
+	_ = v.BindEnv("logging.format", "LOG_FORMAT")
+	_ = v.BindEnv("logging.enable_file", "LOG_ENABLE_FILE")
+	_ = v.BindEnv("logging.file_path", "LOG_FILE_PATH")
+	_ = v.BindEnv("log_viewer.token", "LOG_VIEWER_TOKEN")
+}
+
+func bindDatabaseEnv(v *viper.Viper, key, envPrefix string) {
+	prefix := "databases." + key + "."
+	_ = v.BindEnv(prefix+"host", envPrefix+"_HOST")
+	_ = v.BindEnv(prefix+"port", envPrefix+"_PORT")
+	_ = v.BindEnv(prefix+"name", envPrefix+"_NAME")
+	_ = v.BindEnv(prefix+"user", envPrefix+"_USER")
+	_ = v.BindEnv(prefix+"password", envPrefix+"_PASSWORD")
+	_ = v.BindEnv(prefix+"sslmode", envPrefix+"_SSLMODE")
+	_ = v.BindEnv(prefix+"use_pgbouncer", envPrefix+"_USE_PGBOUNCER")
+	_ = v.BindEnv(prefix+"max_open_conns", envPrefix+"_MAX_OPEN_CONNS")
+	_ = v.BindEnv(prefix+"max_idle_conns", envPrefix+"_MAX_IDLE_CONNS")
+	_ = v.BindEnv(prefix+"conn_max_lifetime", envPrefix+"_CONN_MAX_LIFETIME")
+	_ = v.BindEnv(prefix+"conn_max_idle_time", envPrefix+"_CONN_MAX_IDLE_TIME")
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // IsDevelopment returns true when running in a development environment.

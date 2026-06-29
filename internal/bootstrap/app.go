@@ -169,9 +169,10 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	credRepo := iamRepo.NewCredentialRepository(dbManager.IAM())
 	warehouseAccessRepo := iamRepo.NewWarehouseAccessRepository(dbManager.IAM())
 	portalAccountBindingRepo := iamRepo.NewPortalAccountBindingRepository(dbManager.IAM())
-	_ = iamRepo.NewRoleRepository(dbManager.IAM())
+	roleRepo := iamRepo.NewRoleRepository(dbManager.IAM())
 	tenantRepo := iamRepo.NewTenantRepository(dbManager.Core())
 	iamWarehouseRepo := iamRepo.NewWarehouseRepository(dbManager.Core())
+	orgTenantRepo := iamRepo.NewOrganizationTenantRepository(dbManager.IAM())
 
 	loginUC := iamUC.NewLoginUseCase(userRepo, credRepo, warehouseAccessRepo, portalAccountBindingRepo, sessionRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
 	refreshUC := iamUC.NewRefreshTokenUseCase(sessionRepo, userRepo, warehouseAccessRepo, portalAccountBindingRepo, jwtManager, log, cfg.JWT.RefreshExpiry)
@@ -181,6 +182,13 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	iamWarehouseUC := iamUC.NewWarehouseUseCase(iamWarehouseRepo, log)
 	listTenantUsersUC := iamUC.NewListTenantUsersUseCase(userRepo)
 	iamHandler := iamHTTP.NewHandler(loginUC, refreshUC, logoutUC, sessionUC, tenantUC, iamWarehouseUC, listTenantUsersUC)
+
+	// ---- IAM Admin Module ---------------------------------------------
+	adminTenantUC := iamUC.NewAdminTenantUseCase(orgTenantRepo, tenantRepo, log)
+	adminUserUC := iamUC.NewAdminUserUseCase(userRepo, credRepo, roleRepo, warehouseAccessRepo, iamWarehouseRepo, log)
+	adminRoleUC := iamUC.NewAdminRoleUseCase(roleRepo, log)
+	adminWarehouseUC := iamUC.NewAdminWarehouseUseCase(iamWarehouseRepo, log)
+	adminHandler := iamHTTP.NewAdminHandler(adminTenantUC, adminUserUC, adminRoleUC, adminWarehouseUC)
 
 	// ---- Master Module -------------------------------------------------
 
@@ -879,6 +887,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	logviewer.RegisterRoutes(v1, logViewerHandler)
 
 	iamHTTP.RegisterRoutes(v1, iamHandler, authMw)
+	iamHTTP.RegisterAdminRoutes(v1, adminHandler, authMw)
 	masterHTTP.RegisterRoutes(v1, masterHandler, authMw)
 	invHTTP.RegisterRoutes(v1, invHandler, authMw)
 	omsHTTP.RegisterRoutes(v1, omsHandler, authMw)

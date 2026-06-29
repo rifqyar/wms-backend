@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
@@ -30,4 +32,28 @@ func (r *tenantRepository) FindAll(ctx context.Context) ([]*shared_domain.Tenant
 		return nil, err
 	}
 	return tenants, nil
+}
+
+func (r *tenantRepository) FindByID(ctx context.Context, tenantID uuid.UUID) (*shared_domain.Tenant, error) {
+	var tenant shared_domain.Tenant
+	err := r.db(ctx).WithContext(ctx).
+		Where("id = ?", tenantID).
+		First(&tenant).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &tenant, nil
+}
+
+func (r *tenantRepository) Save(ctx context.Context, tenant *shared_domain.Tenant) error {
+	return r.db(ctx).WithContext(ctx).Create(tenant).Error
+}
+
+func (r *tenantRepository) Update(ctx context.Context, tenant *shared_domain.Tenant) error {
+	return r.db(ctx).WithContext(ctx).
+		Where("id = ?", tenant.ID).
+		Save(tenant).Error
 }
