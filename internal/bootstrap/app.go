@@ -40,6 +40,9 @@ import (
 	documentRepo "github.com/rifqyar/wms-backend/internal/document/repository"
 	documentStorage "github.com/rifqyar/wms-backend/internal/document/storage"
 	documentUC "github.com/rifqyar/wms-backend/internal/document/usecase"
+	erpHTTP "github.com/rifqyar/wms-backend/internal/erp/delivery/http"
+	erpRepo "github.com/rifqyar/wms-backend/internal/erp/repository"
+	erpUC "github.com/rifqyar/wms-backend/internal/erp/usecase"
 
 	dashboardHTTP "github.com/rifqyar/wms-backend/internal/dashboard/delivery/http"
 	dashboardRepo "github.com/rifqyar/wms-backend/internal/dashboard/repository"
@@ -260,6 +263,11 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		outboxRepo,
 		log,
 	)
+
+	// ---- ERP Integration Adapter Layer ---------------------------------
+	erpRepository := erpRepo.NewRepository(dbManager.Core())
+	erpService := erpUC.NewService(erpRepository, log)
+	erpHandler := erpHTTP.NewHandler(erpService)
 
 	// ---- OMS Module ----------------------------------------------------
 
@@ -902,6 +910,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	controlTowerHTTP.RegisterRoutes(v1, controlTowerHandler, authMw)
 	alertHTTP.RegisterRoutes(v1, alertHandler, authMw)
 	documentHTTP.RegisterRoutes(v1, documentHTTP.NewHandler(documentService), authMw)
+	erpHTTP.RegisterRoutes(v1, erpHandler, authMw)
 
 	// ---- Reporting Module ----------------------------------------------
 	reportingRepo := reportingRepo.NewReportingRepository(dbManager.Core())
