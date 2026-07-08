@@ -29,6 +29,11 @@ const (
 	AlertTypeWorkerOffline         AlertType = "WORKER_OFFLINE"
 	AlertTypeInvoiceOverdue        AlertType = "INVOICE_OVERDUE"
 	AlertTypePaymentOverdue        AlertType = "PAYMENT_OVERDUE"
+	AlertTypeERPConnectionDown     AlertType = "ERP_CONNECTION_DOWN"
+	AlertTypeERPAuthFailed         AlertType = "ERP_AUTH_FAILED"
+	AlertTypeERPSchedulerStopped   AlertType = "ERP_SCHEDULER_STOPPED"
+	AlertTypeERPSyncFailed         AlertType = "ERP_SYNC_FAILED"
+	AlertTypeERPRetryOverLimit     AlertType = "ERP_RETRY_OVER_LIMIT"
 )
 
 type AlertSeverity string

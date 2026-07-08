@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -29,43 +28,43 @@ func NewHandler(service *usecase.Service) *Handler {
 }
 
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
-	erpPerm := rbac.Permission("erp.view")
+	viewPerm := rbac.Permission("erp.view")
 	writePerm := rbac.Permission("erp.configure")
 
 	legacy := rg.Group("/erp")
 	legacy.Use(authMw, middleware.TenantScope())
 	{
-		legacy.GET("/types", middleware.RequirePermission(erpPerm), h.Types)
-		legacy.GET("/feature-flag", middleware.RequirePermission(erpPerm), h.FeatureFlag)
+		legacy.GET("/types", middleware.RequirePermission(viewPerm), h.Types)
+		legacy.GET("/feature-flag", middleware.RequirePermission(viewPerm), h.FeatureFlag)
 		legacy.PUT("/feature-flag", middleware.RequirePermission(writePerm), h.SaveFeatureFlag)
-		legacy.GET("/connections", middleware.RequirePermission(erpPerm), h.Connections)
+		legacy.GET("/connections", middleware.RequirePermission(viewPerm), h.Connections)
 		legacy.POST("/connections", middleware.RequirePermission(writePerm), h.SaveConnection)
 		legacy.PUT("/connections/:id", middleware.RequirePermission(writePerm), h.SaveConnection)
 		legacy.POST("/connections/:id/test", middleware.RequirePermission(writePerm), h.TestConnection)
-		legacy.GET("/mappings", middleware.RequirePermission(erpPerm), h.Mappings)
+		legacy.GET("/mappings", middleware.RequirePermission(viewPerm), h.Mappings)
 		legacy.PUT("/mappings", middleware.RequirePermission(writePerm), h.SaveMapping)
-		legacy.GET("/scheduler", middleware.RequirePermission(erpPerm), h.Schedulers)
+		legacy.GET("/scheduler", middleware.RequirePermission(viewPerm), h.Schedulers)
 		legacy.PUT("/scheduler", middleware.RequirePermission(writePerm), h.SaveScheduler)
-		legacy.GET("/logs/sync", middleware.RequirePermission(erpPerm), h.SyncLogs)
-		legacy.GET("/logs/payloads", middleware.RequirePermission(erpPerm), h.PayloadLogs)
-		legacy.GET("/logs/errors", middleware.RequirePermission(erpPerm), h.Errors)
-		legacy.GET("/retry-queue", middleware.RequirePermission(erpPerm), h.RetryQueue)
-		legacy.POST("/retry-queue/:id/retry", middleware.RequirePermission(writePerm), h.RetryError)
-		legacy.GET("/health", middleware.RequirePermission(erpPerm), h.Health)
+		legacy.GET("/logs/sync", middleware.RequirePermission(viewPerm), h.SyncLogs)
+		legacy.GET("/logs/payloads", middleware.RequirePermission(viewPerm), h.PayloadLogs)
+		legacy.GET("/logs/errors", middleware.RequirePermission(viewPerm), h.Errors)
+		legacy.GET("/retry-queue", middleware.RequirePermission(viewPerm), h.RetryQueue)
+		legacy.POST("/retry-queue/:id/retry", middleware.RequirePermission(writePerm), h.RetryJob)
+		legacy.GET("/health", middleware.RequirePermission(viewPerm), h.Health)
 	}
 
 	integration := rg.Group("/integration/erp")
 	integration.Use(authMw, middleware.TenantScope())
 	{
-		integration.GET("/adapters", middleware.RequirePermission(erpPerm), h.Types)
+		integration.GET("/adapters", middleware.RequirePermission(viewPerm), h.Types)
 		integration.POST("/test-connection", middleware.RequirePermission(writePerm), h.TestConnection)
 		integration.POST("/purchase-orders/pull", middleware.RequirePermission(writePerm), h.PullPurchaseOrders)
 		integration.POST("/delivery-orders/pull", middleware.RequirePermission(writePerm), h.PullDeliveryOrders)
 		integration.POST("/goods-receipts/push", middleware.RequirePermission(writePerm), h.PushGoodsReceipt)
 		integration.POST("/pod/push", middleware.RequirePermission(writePerm), h.PushPOD)
-		integration.GET("/sync-logs", middleware.RequirePermission(erpPerm), h.SyncLogs)
-		integration.GET("/payload-logs", middleware.RequirePermission(erpPerm), h.PayloadLogs)
-		integration.GET("/errors", middleware.RequirePermission(erpPerm), h.Errors)
+		integration.GET("/sync-logs", middleware.RequirePermission(viewPerm), h.SyncLogs)
+		integration.GET("/payload-logs", middleware.RequirePermission(viewPerm), h.PayloadLogs)
+		integration.GET("/errors", middleware.RequirePermission(viewPerm), h.Errors)
 		integration.POST("/errors/:id/retry", middleware.RequirePermission(writePerm), h.RetryError)
 	}
 }
@@ -88,7 +87,6 @@ type connectionRequest struct {
 	SSLEnabled         *bool             `json:"ssl"`
 	TimeoutSeconds     int               `json:"timeout_seconds"`
 	RetryPolicy        map[string]any    `json:"retry_policy"`
-	SyncMode           string            `json:"sync_mode"`
 	Enabled            bool              `json:"enabled"`
 	MockMode           bool              `json:"mock_mode"`
 	EndpointMapping    map[string]string `json:"endpoint_mapping"`
@@ -118,35 +116,6 @@ type schedulerRequest struct {
 	Enabled        bool   `json:"enabled"`
 }
 
-type connectionResponse struct {
-	ID                 uuid.UUID               `json:"id"`
-	TenantID           uuid.UUID               `json:"tenant_id"`
-	ERPType            domain.ERPType          `json:"erp_type"`
-	ConnectionName     string                  `json:"connection_name"`
-	BaseURL            string                  `json:"base_url"`
-	CompanyDatabase    string                  `json:"company_database"`
-	Username           string                  `json:"username"`
-	AuthenticationMode string                  `json:"authentication_mode"`
-	SSLEnabled         bool                    `json:"ssl"`
-	SSLCompat          bool                    `json:"ssl_enabled"`
-	TimeoutSeconds     int                     `json:"timeout_seconds"`
-	RetryPolicy        map[string]any          `json:"retry_policy"`
-	SyncMode           string                  `json:"sync_mode"`
-	Enabled            bool                    `json:"enabled"`
-	MockMode           bool                    `json:"mock_mode"`
-	EndpointMapping    map[string]string       `json:"endpoint_mapping"`
-	FieldMapping       map[string]any          `json:"field_mapping"`
-	PayloadTemplate    map[string]any          `json:"payload_template"`
-	ObjectMapping      map[string]string       `json:"object_mapping"`
-	LastTestResult     map[string]any          `json:"last_test_result"`
-	ConnectionStatus   domain.ConnectionStatus `json:"connection_status"`
-	LastSuccess        *time.Time              `json:"last_success,omitempty"`
-	LastFailure        *time.Time              `json:"last_failure,omitempty"`
-	LastError          string                  `json:"last_failure_reason,omitempty"`
-	CreatedAt          time.Time               `json:"created_at"`
-	UpdatedAt          time.Time               `json:"updated_at"`
-}
-
 func (h *Handler) Types(c *gin.Context) {
 	rows, err := h.service.ListERPTypes(shared.ContextFromGin(c))
 	if err != nil {
@@ -155,7 +124,11 @@ func (h *Handler) Types(c *gin.Context) {
 	}
 	out := make([]gin.H, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, gin.H{"id": row.ID, "type_code": row.ERPCode, "erp_code": row.ERPCode, "type_name": row.ERPName, "erp_name": row.ERPName, "adapter_key": row.AdapterKey, "is_active": row.IsActive})
+		out = append(out, gin.H{
+			"id": row.ID, "type_code": row.ERPCode, "erp_code": row.ERPCode,
+			"type_name": row.ERPName, "erp_name": row.ERPName,
+			"adapter_key": row.AdapterKey, "is_active": row.IsActive,
+		})
 	}
 	response.OK(c, "ERP adapters retrieved", out)
 }
@@ -185,8 +158,7 @@ func (h *Handler) SaveFeatureFlag(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	erpType := normalizeERPType(req.ERPType)
-	flag, err := h.service.SaveFeatureFlag(shared.ContextFromGin(c), tenantID, req.Enabled, erpType, currentUserID(c))
+	flag, err := h.service.SaveFeatureFlag(shared.ContextFromGin(c), tenantID, req.Enabled, normalizeERPType(req.ERPType), currentUserID(c))
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -205,9 +177,9 @@ func (h *Handler) Connections(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	out := make([]connectionResponse, 0, len(rows))
+	out := make([]gin.H, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, newConnectionResponse(row))
+		out = append(out, connectionResponse(row))
 	}
 	response.OK(c, "ERP connections retrieved", out)
 }
@@ -231,15 +203,15 @@ func (h *Handler) SaveConnection(c *gin.Context) {
 		TenantID: tenantID, ERPType: normalizeERPType(req.ERPType), ConnectionName: req.ConnectionName,
 		BaseURL: req.BaseURL, CompanyDatabase: req.CompanyDatabase, Username: req.Username,
 		PasswordSecret: req.PasswordSecret, AuthenticationMode: normalizeAuth(req.AuthenticationMode),
-		SSLEnabled: ssl, TimeoutSeconds: req.TimeoutSeconds, RetryPolicy: req.RetryPolicy, MockMode: req.MockMode,
-		EndpointMapping: req.EndpointMapping, FieldMapping: req.FieldMapping, PayloadTemplate: req.PayloadTemplate,
-		ObjectMapping: req.ObjectMapping, Enabled: req.Enabled, UserID: currentUserID(c),
+		SSLEnabled: ssl, TimeoutSeconds: req.TimeoutSeconds, RetryPolicy: req.RetryPolicy,
+		MockMode: req.MockMode, EndpointMapping: req.EndpointMapping, FieldMapping: req.FieldMapping,
+		PayloadTemplate: req.PayloadTemplate, ObjectMapping: req.ObjectMapping, Enabled: req.Enabled, UserID: currentUserID(c),
 	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "ERP connection saved", newConnectionResponse(*conn))
+	response.OK(c, "ERP connection saved", connectionResponse(*conn))
 }
 
 func (h *Handler) TestConnection(c *gin.Context) {
@@ -248,18 +220,64 @@ func (h *Handler) TestConnection(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	erpType := erpTypeFromQuery(c)
-	if erpType == domain.ERPTypeMock {
-		if v := c.Query("connection_erp_type"); v != "" {
-			erpType = normalizeERPType(v)
-		}
-	}
-	result, err := h.service.TestConnection(shared.ContextFromGin(c), tenantID, erpType)
+	result, err := h.service.TestConnection(shared.ContextFromGin(c), tenantID, erpTypeFromQuery(c))
 	if err != nil && result == nil {
 		response.Error(c, err)
 		return
 	}
 	response.OK(c, "ERP connection tested", result)
+}
+
+func (h *Handler) PullPurchaseOrders(c *gin.Context) {
+	tenantID, erpType, ok := operationScope(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.PullPurchaseOrders(shared.ContextFromGin(c), tenantID, erpType)
+	respondOperation(c, result, err)
+}
+
+func (h *Handler) PullDeliveryOrders(c *gin.Context) {
+	tenantID, erpType, ok := operationScope(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.PullDeliveryOrders(shared.ContextFromGin(c), tenantID, erpType)
+	respondOperation(c, result, err)
+}
+
+func (h *Handler) PushGoodsReceipt(c *gin.Context) {
+	var req adapter.GoodsReceipt
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid goods receipt payload"))
+		return
+	}
+	if req.PostingDate.IsZero() {
+		req.PostingDate = time.Now().UTC()
+	}
+	tenantID, erpType, ok := operationScope(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.PushGoodsReceipt(shared.ContextFromGin(c), tenantID, erpType, req)
+	respondOperation(c, result, err)
+}
+
+func (h *Handler) PushPOD(c *gin.Context) {
+	var req adapter.ProofOfDelivery
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid proof of delivery payload"))
+		return
+	}
+	if req.DeliveredAt.IsZero() {
+		req.DeliveredAt = time.Now().UTC()
+	}
+	tenantID, erpType, ok := operationScope(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.PushProofOfDelivery(shared.ContextFromGin(c), tenantID, erpType, req)
+	respondOperation(c, result, err)
 }
 
 func (h *Handler) Mappings(c *gin.Context) {
@@ -275,7 +293,7 @@ func (h *Handler) Mappings(c *gin.Context) {
 	}
 	out := make([]gin.H, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, gin.H{"id": row.ID, "tenant_id": row.TenantID, "erp_type": row.ERPType, "object_type": row.ObjectType, "local_object": row.LocalObjectType, "erp_object": row.ERPObjectType, "field_mapping": rawObject(row.FieldMapping), "transform_rules": rawObject(row.TransformRules), "enabled": row.Enabled})
+		out = append(out, mappingResponse(row))
 	}
 	response.OK(c, "ERP mappings retrieved", out)
 }
@@ -291,12 +309,16 @@ func (h *Handler) SaveMapping(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	row, err := h.service.SaveMapping(shared.ContextFromGin(c), &domain.ObjectMapping{TenantID: tenantID, ERPType: normalizeERPType(req.ERPType), ObjectType: req.ObjectType, LocalObjectType: req.LocalObject, ERPObjectType: req.ERPObject, FieldMapping: mustRaw(req.FieldMapping), TransformRules: mustRaw(req.TransformRules), Enabled: req.Enabled})
+	row, err := h.service.SaveMapping(shared.ContextFromGin(c), &domain.ObjectMapping{
+		TenantID: tenantID, ERPType: normalizeERPType(req.ERPType), ObjectType: req.ObjectType,
+		LocalObjectType: req.LocalObject, ERPObjectType: req.ERPObject, FieldMapping: mustRaw(req.FieldMapping),
+		TransformRules: mustRaw(req.TransformRules), Enabled: req.Enabled,
+	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "ERP mapping saved", gin.H{"id": row.ID, "tenant_id": row.TenantID, "erp_type": row.ERPType, "object_type": row.ObjectType, "local_object": row.LocalObjectType, "erp_object": row.ERPObjectType, "field_mapping": rawObject(row.FieldMapping), "transform_rules": rawObject(row.TransformRules), "enabled": row.Enabled})
+	response.OK(c, "ERP mapping saved", mappingResponse(*row))
 }
 
 func (h *Handler) Schedulers(c *gin.Context) {
@@ -312,7 +334,7 @@ func (h *Handler) Schedulers(c *gin.Context) {
 	}
 	out := make([]gin.H, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, gin.H{"id": row.ID, "tenant_id": row.TenantID, "erp_type": row.ERPType, "job_code": row.JobName, "object_type": row.ObjectType, "sync_mode": strings.ToUpper(string(row.SyncMode)), "cron_expression": row.CronExpression, "enabled": row.Enabled, "status": row.LastStatus, "last_run_at": row.LastRunAt, "next_run_at": row.NextRunAt})
+		out = append(out, schedulerResponse(row))
 	}
 	response.OK(c, "ERP schedulers retrieved", out)
 }
@@ -328,67 +350,16 @@ func (h *Handler) SaveScheduler(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	row, err := h.service.SaveScheduler(shared.ContextFromGin(c), &domain.Scheduler{TenantID: tenantID, ERPType: normalizeERPType(req.ERPType), JobName: req.JobCode, ObjectType: req.ObjectType, SyncDirection: "inbound", SyncMode: domain.SyncMode(strings.ToLower(req.SyncMode)), CronExpression: req.CronExpression, Enabled: req.Enabled, LastStatus: "IDLE"})
+	row, err := h.service.SaveScheduler(shared.ContextFromGin(c), &domain.Scheduler{
+		TenantID: tenantID, ERPType: normalizeERPType(req.ERPType), JobName: req.JobCode,
+		ObjectType: req.ObjectType, SyncDirection: "inbound", SyncMode: domain.SyncMode(strings.ToLower(req.SyncMode)),
+		CronExpression: req.CronExpression, Enabled: req.Enabled, LastStatus: "IDLE",
+	})
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.OK(c, "ERP scheduler saved", gin.H{"id": row.ID, "tenant_id": row.TenantID, "erp_type": row.ERPType, "job_code": row.JobName, "object_type": row.ObjectType, "sync_mode": strings.ToUpper(string(row.SyncMode)), "cron_expression": row.CronExpression, "enabled": row.Enabled, "status": row.LastStatus})
-}
-
-func (h *Handler) PullPurchaseOrders(c *gin.Context) {
-	h.operation(c, func(ctx context.Context, tenant uuid.UUID, erp domain.ERPType) (any, error) {
-		return h.service.PullPurchaseOrders(ctx, tenant, erp)
-	})
-}
-
-func (h *Handler) PullDeliveryOrders(c *gin.Context) {
-	h.operation(c, func(ctx context.Context, tenant uuid.UUID, erp domain.ERPType) (any, error) {
-		return h.service.PullDeliveryOrders(ctx, tenant, erp)
-	})
-}
-
-func (h *Handler) PushGoodsReceipt(c *gin.Context) {
-	var req adapter.GoodsReceipt
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, apperr.ErrBadRequest("invalid goods receipt payload"))
-		return
-	}
-	if req.PostingDate.IsZero() {
-		req.PostingDate = time.Now().UTC()
-	}
-	h.operation(c, func(ctx context.Context, tenant uuid.UUID, erp domain.ERPType) (any, error) {
-		return h.service.PushGoodsReceipt(ctx, tenant, erp, req)
-	})
-}
-
-func (h *Handler) PushPOD(c *gin.Context) {
-	var req adapter.ProofOfDelivery
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, apperr.ErrBadRequest("invalid proof of delivery payload"))
-		return
-	}
-	if req.DeliveredAt.IsZero() {
-		req.DeliveredAt = time.Now().UTC()
-	}
-	h.operation(c, func(ctx context.Context, tenant uuid.UUID, erp domain.ERPType) (any, error) {
-		return h.service.PushProofOfDelivery(ctx, tenant, erp, req)
-	})
-}
-
-func (h *Handler) operation(c *gin.Context, fn func(context.Context, uuid.UUID, domain.ERPType) (any, error)) {
-	tenantID, err := tenantID(c)
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-	ctx := shared.ContextFromGin(c)
-	result, err := fn(ctx, tenantID, erpTypeFromQuery(c))
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-	response.OK(c, "ERP operation completed", result)
+	response.OK(c, "ERP scheduler saved", schedulerResponse(*row))
 }
 
 func (h *Handler) SyncLogs(c *gin.Context) {
@@ -447,7 +418,10 @@ func (h *Handler) RetryQueue(c *gin.Context) {
 	response.OK(c, "ERP retry queue retrieved", rows)
 }
 
-func (h *Handler) RetryError(c *gin.Context) {
+func (h *Handler) RetryJob(c *gin.Context)   { h.retry(c, false) }
+func (h *Handler) RetryError(c *gin.Context) { h.retry(c, true) }
+
+func (h *Handler) retry(c *gin.Context, fromError bool) {
 	tenantID, err := tenantID(c)
 	if err != nil {
 		response.Error(c, err)
@@ -458,7 +432,12 @@ func (h *Handler) RetryError(c *gin.Context) {
 		response.Error(c, apperr.ErrBadRequest("invalid retry id"))
 		return
 	}
-	if err := h.service.RetryError(shared.ContextFromGin(c), tenantID, id); err != nil {
+	if fromError {
+		err = h.service.RetryError(shared.ContextFromGin(c), tenantID, id)
+	} else {
+		err = h.service.RetryError(shared.ContextFromGin(c), tenantID, id)
+	}
+	if err != nil {
 		response.Error(c, err)
 		return
 	}
@@ -477,6 +456,23 @@ func (h *Handler) Health(c *gin.Context) {
 		return
 	}
 	response.OK(c, "ERP health retrieved", health)
+}
+
+func operationScope(c *gin.Context) (uuid.UUID, domain.ERPType, bool) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return uuid.Nil, "", false
+	}
+	return tenantID, erpTypeFromQuery(c), true
+}
+
+func respondOperation(c *gin.Context, result any, err error) {
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP operation completed", result)
 }
 
 func tenantID(c *gin.Context) (uuid.UUID, error) {
@@ -515,16 +511,6 @@ func erpTypeFromQuery(c *gin.Context) domain.ERPType {
 	}
 	if v := c.Query("erp_type"); v != "" {
 		return normalizeERPType(v)
-	}
-	var body struct {
-		AdapterType string `json:"adapter_type"`
-		ERPType     string `json:"erp_type"`
-	}
-	if c.Request.Body != nil && c.Request.ContentLength == 0 {
-		_ = json.NewDecoder(c.Request.Body).Decode(&body)
-	}
-	if body.AdapterType != "" {
-		return normalizeERPType(body.AdapterType)
 	}
 	return domain.ERPTypeMock
 }
@@ -581,21 +567,34 @@ func rawObject(raw []byte) map[string]any {
 	return out
 }
 
-func newConnectionResponse(conn domain.Connection) connectionResponse {
-	return connectionResponse{
-		ID: conn.ID, TenantID: conn.TenantID, ERPType: conn.ERPType, ConnectionName: conn.ConnectionName,
-		BaseURL: conn.BaseURL, CompanyDatabase: conn.CompanyDatabase, Username: conn.Username,
-		AuthenticationMode: strings.ToUpper(string(conn.AuthenticationMode)), SSLEnabled: conn.SSLEnabled, SSLCompat: conn.SSLEnabled,
-		TimeoutSeconds: conn.TimeoutSeconds, RetryPolicy: rawObject(conn.RetryPolicy), SyncMode: strings.ToUpper(string(domain.SyncModeManual)),
-		Enabled: conn.Enabled, MockMode: conn.MockMode, EndpointMapping: decodeStringMap(conn.EndpointMapping),
-		FieldMapping: rawObject(conn.FieldMapping), PayloadTemplate: rawObject(conn.PayloadTemplate), ObjectMapping: decodeStringMap(conn.ObjectMapping),
-		LastTestResult: rawObject(conn.LastTestResult), ConnectionStatus: conn.ConnectionStatus, LastSuccess: conn.LastSuccess,
-		LastFailure: conn.LastFailure, LastError: conn.LastError, CreatedAt: conn.CreatedAt, UpdatedAt: conn.UpdatedAt,
+func mappingResponse(row domain.ObjectMapping) gin.H {
+	return gin.H{
+		"id": row.ID, "tenant_id": row.TenantID, "erp_type": row.ERPType, "object_type": row.ObjectType,
+		"local_object": row.LocalObjectType, "erp_object": row.ERPObjectType,
+		"field_mapping": rawObject(row.FieldMapping), "transform_rules": rawObject(row.TransformRules), "enabled": row.Enabled,
 	}
 }
 
-func decodeStringMap(raw []byte) map[string]string {
-	out := map[string]string{}
-	_ = json.Unmarshal(raw, &out)
-	return out
+func connectionResponse(row domain.Connection) gin.H {
+	return gin.H{
+		"id": row.ID, "tenant_id": row.TenantID, "erp_type": row.ERPType,
+		"connection_name": row.ConnectionName, "base_url": row.BaseURL, "company_database": row.CompanyDatabase,
+		"username": row.Username, "authentication_mode": strings.ToUpper(string(row.AuthenticationMode)),
+		"ssl": row.SSLEnabled, "ssl_enabled": row.SSLEnabled, "timeout_seconds": row.TimeoutSeconds,
+		"retry_policy": rawObject(row.RetryPolicy), "sync_mode": "MANUAL", "enabled": row.Enabled,
+		"mock_mode": row.MockMode, "endpoint_mapping": rawObject(row.EndpointMapping), "field_mapping": rawObject(row.FieldMapping),
+		"payload_template": rawObject(row.PayloadTemplate), "object_mapping": rawObject(row.ObjectMapping),
+		"last_test_result": rawObject(row.LastTestResult), "connection_status": row.ConnectionStatus,
+		"last_success": row.LastSuccess, "last_failure": row.LastFailure, "last_failure_reason": row.LastError,
+		"last_error": row.LastError, "created_at": row.CreatedAt, "updated_at": row.UpdatedAt,
+	}
+}
+
+func schedulerResponse(row domain.Scheduler) gin.H {
+	return gin.H{
+		"id": row.ID, "tenant_id": row.TenantID, "erp_type": row.ERPType, "job_code": row.JobName,
+		"object_type": row.ObjectType, "sync_mode": strings.ToUpper(string(row.SyncMode)),
+		"cron_expression": row.CronExpression, "enabled": row.Enabled, "status": row.LastStatus,
+		"last_run_at": row.LastRunAt, "next_run_at": row.NextRunAt,
+	}
 }

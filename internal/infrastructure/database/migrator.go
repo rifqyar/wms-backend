@@ -25,6 +25,7 @@ var migrationModuleOrder = map[string]int{
 	"master":     20,
 	"rules":      30,
 	"forms":      40,
+	"erp":        45,
 	"oms":        50,
 	"wms":        60,
 	"inventory":  70,
