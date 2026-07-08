@@ -9,7 +9,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE SCHEMA IF NOT EXISTS master;
 
 -- ---- master -------------------------------------------------
-CREATE TABLE IF NOT EXISTS ms_product_categories (
+CREATE TABLE IF NOT EXISTS master.ms_product_categories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     category_code VARCHAR(50) NOT NULL,
@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS ms_product_categories (
     UNIQUE(tenant_id, category_code)
 );
 
-CREATE TABLE IF NOT EXISTS ms_category_attributes (
+CREATE TABLE IF NOT EXISTS master.ms_category_attributes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     category_id UUID NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS ms_category_attributes (
     sort_order INT DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS ms_products (
+CREATE TABLE IF NOT EXISTS master.ms_products (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     category_id UUID NOT NULL,
@@ -47,11 +47,11 @@ CREATE TABLE IF NOT EXISTS ms_products (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ms_products_attributes
-ON ms_products
+ON master.ms_products
 USING GIN(product_attributes);
 
 CREATE INDEX IF NOT EXISTS idx_ms_products_search
-ON ms_products
+ON master.ms_products
 USING GIN(searchable_data);
 
 CREATE TABLE IF NOT EXISTS master.ms_customers (

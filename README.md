@@ -206,10 +206,24 @@ This starts:
 - **Redis** for caching and sessions
 - **WMS Backend** API on `http://localhost:8080`
 
-### 3. Run Migrations
+### 3. Run Migrations And Base Seed
 
 ```bash
-make migrate-up
+make seed-base
+```
+
+`seed-base` applies all pending SQL migrations and then upserts production-safe base data: reference tables, demo tenants, warehouses, roles, permissions, forms, and workflow data. It does not create users.
+
+Seed login users only when you intentionally need demo accounts:
+
+```bash
+make seed-users
+```
+
+Seed transactional demo data only when needed:
+
+```bash
+make seed-demo
 ```
 
 ### 4. Verify Health
@@ -249,7 +263,7 @@ make run-air
 ```json
 POST /api/v1/iam/login
 {
-  "email": "admin@example.com",
+  "email": "superadmin@wms.rekayasadigital.com",
   "password": "securepassword",
   "tenant_id": "550e8400-e29b-41d4-a716-446655440000"
 }
@@ -264,7 +278,7 @@ POST /api/v1/iam/login
     "access_token": "eyJhbGci...",
     "refresh_token": "a3f8b2c1...",
     "expires_at": "2026-05-08T16:15:00Z",
-    "user": { "id": "...", "email": "admin@example.com" }
+    "user": { "id": "...", "email": "superadmin@wms.rekayasadigital.com" }
   },
   "trace_id": "req-uuid-here"
 }
@@ -500,6 +514,41 @@ make docker-up      # Start full stack
 make docker-logs    # Follow app logs
 make docker-down    # Stop stack
 make docker-clean   # Remove volumes (DESTRUCTIVE)
+```
+
+### Migrations And Seeders
+
+The API runs all pending migrations automatically during startup. The production GitHub Action also runs `/wms-seeder` with `SEED_MODE=base` before restarting the API, so new migration files and new role/permission seed data are applied on every deployment.
+
+Seeder modes:
+
+| Mode | Command | Includes Users | Includes Transactional Demo Data |
+|---|---|---:|---:|
+| `base` | `make seed-base` | No | No |
+| `users` | `make seed-users` | Yes | No |
+| `demo` | `make seed-demo` | No | Yes |
+| `all` | `make seed-master` | Yes | Yes |
+
+Production base seed keeps only these demo tenants:
+
+| Tenant | Purpose |
+|---|---|
+| `PLATFORM` | Platform administration tenant |
+| `FROZEN` | Cold-chain / frozen goods demo tenant |
+| `STEEL` | Manufacturing / steel demo tenant |
+
+All seeders are idempotent. Permissions, roles, tenants, warehouses, products, forms, and workflow rows use natural keys plus upserts, so rerunning the same seed does not duplicate existing data.
+
+For a one-time cleanup of a database that still contains development rows, run this manually before production cutover:
+
+```bash
+SEED_RESET=true SEED_MODE=base go run ./cmd/seeder/
+```
+
+Then create only the demo login accounts you want:
+
+```bash
+SEED_MODE=users go run ./cmd/seeder/
 ```
 
 ### Kubernetes (Production)

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,6 +24,7 @@ import (
 )
 
 const defaultSeedPassword = "Password123!"
+const seedEmailDomain = "wms.rekayasadigital.com"
 
 type seededData struct {
 	Tenants    map[string]*shared_domain.Tenant
@@ -32,6 +34,21 @@ type seededData struct {
 }
 
 func SeedMasterData() (*seededData, error) {
+	data, err := SeedBaseData()
+	if err != nil {
+		return nil, err
+	}
+	if err := SeedUserData(data); err != nil {
+		return nil, fmt.Errorf("seed users: %w", err)
+	}
+	if err := SeedDemoData(data); err != nil {
+		return nil, fmt.Errorf("seed demo data: %w", err)
+	}
+
+	return data, nil
+}
+
+func SeedBaseData() (*seededData, error) {
 	data := &seededData{
 		Tenants:    map[string]*shared_domain.Tenant{},
 		Warehouses: map[string]map[string]*shared_domain.Warehouse{},
@@ -39,8 +56,8 @@ func SeedMasterData() (*seededData, error) {
 		Users:      map[string]*iam_domain.User{},
 	}
 
-	if err := ensureSeedTables(); err != nil {
-		return nil, fmt.Errorf("ensure seed tables: %w", err)
+	if err := ensureSeedConstraints(); err != nil {
+		return nil, fmt.Errorf("ensure seed constraints: %w", err)
 	}
 	if err := seedReferenceData(); err != nil {
 		return nil, fmt.Errorf("seed reference data: %w", err)
@@ -60,7 +77,7 @@ func SeedMasterData() (*seededData, error) {
 	if err := seedIntercompanyMaster(data); err != nil {
 		return nil, fmt.Errorf("seed intercompany master: %w", err)
 	}
-	if err := seedIAMMaster(data); err != nil {
+	if err := seedIAMMaster(data, false); err != nil {
 		return nil, fmt.Errorf("seed iam master: %w", err)
 	}
 	if err := seedFormMaster(data); err != nil {
@@ -69,172 +86,34 @@ func SeedMasterData() (*seededData, error) {
 	if err := seedWorkflowMaster(data); err != nil {
 		return nil, fmt.Errorf("seed workflow master: %w", err)
 	}
-	if err := seedOMSDemoData(data); err != nil {
-		return nil, fmt.Errorf("seed oms demo data: %w", err)
-	}
 
 	return data, nil
 }
 
-func ensureSeedTables() error {
+func SeedUserData(data *seededData) error {
+	return seedUsers(dbManager.IAM(), data)
+}
+
+func SeedDemoData(data *seededData) error {
+	return seedOMSDemoData(data)
+}
+
+func ensureSeedConstraints() error {
 	core := dbManager.Core()
 	iam := dbManager.IAM()
 
 	for _, stmt := range []string{
-		"CREATE SCHEMA IF NOT EXISTS shared",
-		"CREATE SCHEMA IF NOT EXISTS master",
-		"CREATE SCHEMA IF NOT EXISTS forms",
-		"CREATE SCHEMA IF NOT EXISTS wms",
-	} {
-		if err := core.Exec(stmt).Error; err != nil {
-			return err
-		}
-	}
-	for _, stmt := range []string{
-		"CREATE SCHEMA IF NOT EXISTS identity",
-		"CREATE SCHEMA IF NOT EXISTS authentication",
-		"CREATE SCHEMA IF NOT EXISTS auth",
-		"CREATE SCHEMA IF NOT EXISTS organization",
-	} {
-		if err := iam.Exec(stmt).Error; err != nil {
-			return err
-		}
-	}
-
-	for _, stmt := range []string{
-		`CREATE TABLE IF NOT EXISTS shared.shared_tenants (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_code VARCHAR(30) NOT NULL,
-			tenant_name VARCHAR(100) NOT NULL,
-			tenant_type SMALLINT NOT NULL DEFAULT 1,
-			is_active BOOLEAN NOT NULL DEFAULT TRUE,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_shared_tenants_tenant_code ON shared.shared_tenants(tenant_code)`,
-		`CREATE TABLE IF NOT EXISTS shared.shared_warehouses (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_id UUID NOT NULL,
-			warehouse_code VARCHAR(30) NOT NULL,
-			warehouse_name VARCHAR(100) NOT NULL,
-			timezone VARCHAR(50) NOT NULL DEFAULT 'UTC',
-			warehouse_type SMALLINT NOT NULL DEFAULT 1,
-			is_active BOOLEAN NOT NULL DEFAULT TRUE,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_shared_warehouses_tenant_code ON shared.shared_warehouses(tenant_id, warehouse_code)`,
-		`CREATE TABLE IF NOT EXISTS shared.shared_bin_locations (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_id UUID NOT NULL,
-			warehouse_id UUID NOT NULL,
-			bin_code VARCHAR(50) NOT NULL,
-			aisle VARCHAR(20),
-			rack VARCHAR(20),
-			level_no VARCHAR(20),
-			position_no VARCHAR(20),
-			bin_type SMALLINT NOT NULL,
-			capacity_volume NUMERIC(18,4),
-			capacity_weight NUMERIC(18,4),
-			is_pickable BOOLEAN DEFAULT TRUE,
-			is_active BOOLEAN DEFAULT TRUE,
-			pick_sequence INT,
-			putaway_priority INT,
-			replenishment_priority INT,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_shared_bin_locations_tenant_wh_code ON shared.shared_bin_locations(tenant_id, warehouse_id, bin_code)`,
-		`CREATE TABLE IF NOT EXISTS shared.shared_uoms (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			uom_code VARCHAR(20) NOT NULL,
-			uom_name VARCHAR(50) NOT NULL,
-			is_active BOOLEAN NOT NULL DEFAULT TRUE,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_shared_uoms_code ON shared.shared_uoms(uom_code)`,
-		`CREATE TABLE IF NOT EXISTS master.ms_product_categories (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_id UUID NOT NULL,
-			category_code VARCHAR(50) NOT NULL,
-			category_name VARCHAR(100) NOT NULL,
-			industry_module_code VARCHAR(50),
-			created_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_ms_product_categories_tenant_code ON master.ms_product_categories(tenant_id, category_code)`,
-		`CREATE TABLE IF NOT EXISTS master.ms_category_attributes (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_id UUID NOT NULL,
-			category_id UUID NOT NULL,
-			attribute_name VARCHAR(100) NOT NULL,
-			field_type SMALLINT NOT NULL,
-			is_required BOOLEAN DEFAULT FALSE,
-			validation_rules JSONB,
-			sort_order INT DEFAULT 0
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_ms_category_attributes_tenant_category_name ON master.ms_category_attributes(tenant_id, category_id, attribute_name)`,
-		`CREATE TABLE IF NOT EXISTS master.ms_products (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_id UUID NOT NULL,
-			category_id UUID NOT NULL,
-			sku_code VARCHAR(50) NOT NULL,
-			sku_name VARCHAR(200) NOT NULL,
-			uom VARCHAR(20) NOT NULL,
-			tracking_type SMALLINT NOT NULL DEFAULT 0,
-			inventory_strategy SMALLINT NOT NULL DEFAULT 1,
-			product_attributes JSONB,
-			searchable_data TSVECTOR,
-			is_active BOOLEAN DEFAULT TRUE,
-			created_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_ms_products_tenant_sku ON master.ms_products(tenant_id, sku_code)`,
-		`CREATE TABLE IF NOT EXISTS forms.form_forms (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_id UUID NOT NULL,
-			form_code VARCHAR(50) NOT NULL,
-			form_name VARCHAR(100) NOT NULL,
-			module_code VARCHAR(50),
-			current_version INT NOT NULL DEFAULT 1,
-			is_active BOOLEAN DEFAULT TRUE,
-			created_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_forms_form_forms_tenant_code ON forms.form_forms(tenant_id, form_code)`,
-		`CREATE TABLE IF NOT EXISTS forms.form_form_versions (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_id UUID NOT NULL,
-			form_id UUID NOT NULL,
-			version_no INT NOT NULL,
-			schema_json JSONB NOT NULL,
-			created_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_forms_form_versions_tenant_form_version ON forms.form_form_versions(tenant_id, form_id, version_no)`,
-		`CREATE TABLE IF NOT EXISTS forms.form_form_fields (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_id UUID NOT NULL,
-			form_version_id UUID NOT NULL,
-			field_name VARCHAR(50) NOT NULL,
-			field_label VARCHAR(100) NOT NULL,
-			field_type SMALLINT NOT NULL,
-			validation_rules JSONB,
-			field_options JSONB,
-			sort_order INT DEFAULT 0
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_forms_form_fields_tenant_version_name ON forms.form_form_fields(tenant_id, form_version_id, field_name)`,
-		`CREATE TABLE IF NOT EXISTS wms.wms_docks (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			tenant_id UUID NOT NULL,
-			warehouse_id UUID NOT NULL,
-			dock_code VARCHAR(50) NOT NULL,
-			dock_type SMALLINT,
-			is_active BOOLEAN NOT NULL DEFAULT TRUE
-		)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_wms_docks_tenant_wh_code ON wms.wms_docks(tenant_id, warehouse_id, dock_code)`,
-		`CREATE TABLE IF NOT EXISTS modules_registry (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			module_code VARCHAR(50) NOT NULL,
-			module_name VARCHAR(100) NOT NULL,
-			module_type SMALLINT NOT NULL,
-			module_config JSONB,
-			is_active BOOLEAN DEFAULT TRUE,
-			created_at TIMESTAMPTZ DEFAULT NOW()
-		)`,
 		`ALTER TABLE master.ms_suppliers ADD COLUMN IF NOT EXISTS internal_tenant_id UUID`,
 		`ALTER TABLE master.ms_customers ADD COLUMN IF NOT EXISTS internal_tenant_id UUID`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_modules_registry_module_code ON modules_registry(module_code)`,
@@ -355,10 +234,6 @@ func seedTenantsMaster(data *seededData) error {
 		{TenantCode: "PLATFORM", TenantName: "WMS Nusantara Platform", TenantType: 0, IsActive: true},
 		{TenantCode: "FROZEN", TenantName: "PT Segar Beku Nusantara", TenantType: 1, IsActive: true},
 		{TenantCode: "STEEL", TenantName: "PT Baja Perkasa Indonesia", TenantType: 1, IsActive: true},
-		{TenantCode: "INDOFOOD", TenantName: "PT Indofood Sukses Makmur Tbk", TenantType: 1, IsActive: true},
-		{TenantCode: "UNILEVER", TenantName: "PT Unilever Indonesia Tbk", TenantType: 1, IsActive: true},
-		{TenantCode: "KALBE", TenantName: "PT Kalbe Farma Tbk", TenantType: 1, IsActive: true},
-		{TenantCode: "GGRM", TenantName: "PT Gudang Garam Tbk", TenantType: 1, IsActive: true},
 	}
 
 	for _, tenant := range tenants {
@@ -411,12 +286,7 @@ func seedWarehouseMaster(data *seededData) error {
 	}
 	warehouses := []warehouseSeed{
 		{"FROZEN", "WH-FROZEN-JKT", "Gudang Beku Cakung", []string{"RCV-01", "QC-01", "A1-R1-L1", "A1-R1-L2", "RSV-A1-01", "PCK-A1-01", "STG-01", "SHP-01"}},
-		{"FROZEN", "WH-FROZEN-SBY", "Gudang Beku Rungkut", []string{"RCV-01", "A1-R1-L1", "STG-01", "SHP-01"}},
 		{"STEEL", "WH-STEEL-CKR", "Lapangan Baja Cikarang", []string{"YARD-RCV", "YARD-A1", "YARD-B1", "YARD-SHP"}},
-		{"INDOFOOD", "WH-INDO-CBT", "Gudang Distribusi Cibitung", []string{"RCV-01", "QC-01", "IND-A1-R1", "IND-A1-R2", "STG-01", "SHP-01"}},
-		{"UNILEVER", "WH-UNI-SBY", "Pusat Distribusi Surabaya", []string{"RCV-01", "UNI-B1-R1", "UNI-B1-R2", "STG-01", "SHP-01"}},
-		{"KALBE", "WH-KLB-CKR", "Gudang Farmasi Cikarang", []string{"RCV-01", "QC-01", "KLB-C1-R1", "KLB-C1-R2", "STG-01", "SHP-01"}},
-		{"GGRM", "WH-GGRM-KDR", "Gudang Sentral Kediri", []string{"RCV-01", "GGRM-D1-R1", "GGRM-D1-R2", "STG-01", "SHP-01"}},
 	}
 
 	for _, seed := range warehouses {
@@ -540,10 +410,6 @@ func seedProductMaster(data *seededData) error {
 		{"FROZEN", "CAT-BEKU", "Makanan Beku", "FRZ-AYAM-UTUH-001", "Ayam Utuh Beku 1kg", "PCS", 2, 1, map[string]any{"temperature_celsius": -18, "shelf_life_days": 180}},
 		{"FROZEN", "CAT-BEKU", "Makanan Beku", "FRZ-DAGING-SAPI-001", "Daging Sapi Beku 500g", "PCS", 2, 1, map[string]any{"temperature_celsius": -20, "shelf_life_days": 360}},
 		{"STEEL", "CAT-BAJA", "Bahan Baja", "BJ-HBEAM-500", "Baja H-Beam 500x200", "PCS", 3, 2, map[string]any{"weight_kg": 500, "length_mm": 6000}},
-		{"INDOFOOD", "CAT-MIE", "Mi Instan", "IND-MIE-GORENG", "Indomie Mi Goreng", "CTN", 2, 1, map[string]any{"flavor": "Mi Goreng", "shelf_life_days": 365}},
-		{"UNILEVER", "CAT-PERAWATAN", "Perawatan Diri", "UNI-SABUN-LIFEBUOY", "Lifebuoy Sabun Cair 400ml", "BOX", 2, 1, map[string]any{"variant": "Total 10", "volume_ml": 400}},
-		{"KALBE", "CAT-FARMASI", "Farmasi", "KLB-PROMAG-BOX", "Promag Tablet Box", "BOX", 2, 1, map[string]any{"dosage_form": "tablet", "bpom_required": true}},
-		{"GGRM", "CAT-ROKOK", "Produk Tembakau", "GGRM-SURYA-12", "Gudang Garam Surya 12", "CTN", 2, 2, map[string]any{"tar_mg": 30, "nicotine_mg": 1.8}},
 	}
 
 	seenCategories := map[string]uuid.UUID{}
@@ -697,8 +563,7 @@ func seedIntercompanyMaster(data *seededData) error {
 		name   string
 	}
 	seeds := []intercompanySeed{
-		{buyer: "FROZEN", seller: "INDOFOOD", sku: "FRZ-AYAM-UTUH-001", name: "Ayam Utuh Beku 1kg"},
-		{buyer: "KALBE", seller: "UNILEVER", sku: "KLB-PROMAG-BOX", name: "Promag Tablet Box"},
+		{buyer: "STEEL", seller: "FROZEN", sku: "FRZ-AYAM-UTUH-001", name: "Ayam Utuh Beku 1kg"},
 	}
 
 	for _, seed := range seeds {
@@ -776,12 +641,8 @@ func seedIntercompanyMaster(data *seededData) error {
 
 func supplierNames(tenantCode string) []string {
 	names := map[string][]string{
-		"FROZEN":   {"PT Japfa Comfeed Indonesia Tbk", "PT Charoen Pokphand Indonesia Tbk"},
-		"STEEL":    {"PT Krakatau Steel Tbk", "PT Gunung Raja Paksi Tbk"},
-		"INDOFOOD": {"PT Bogasari Flour Mills", "PT Salim Ivomas Pratama Tbk"},
-		"UNILEVER": {"PT Unilever Oleochemical Indonesia", "PT Lautan Luas Tbk"},
-		"KALBE":    {"PT Kimia Farma Tbk", "PT Dexa Medica"},
-		"GGRM":     {"PT Bukit Muria Jaya", "PT Nojorono Tobacco International"},
+		"FROZEN": {"PT Japfa Comfeed Indonesia Tbk", "PT Charoen Pokphand Indonesia Tbk"},
+		"STEEL":  {"PT Krakatau Steel Tbk", "PT Gunung Raja Paksi Tbk"},
 	}
 	if v, ok := names[tenantCode]; ok {
 		return v
@@ -791,12 +652,8 @@ func supplierNames(tenantCode string) []string {
 
 func customerNames(tenantCode string) []string {
 	names := map[string][]string{
-		"FROZEN":   {"PT Sumber Alfaria Trijaya Tbk", "PT Matahari Putra Prima Tbk"},
-		"STEEL":    {"PT Wijaya Karya Beton Tbk", "PT Adhi Karya Tbk"},
-		"INDOFOOD": {"PT Indomarco Prismatama", "PT Midi Utama Indonesia Tbk"},
-		"UNILEVER": {"PT Hero Supermarket Tbk", "PT Trans Retail Indonesia"},
-		"KALBE":    {"PT Enseval Putera Megatrading Tbk", "PT Century Franchisindo Utama"},
-		"GGRM":     {"PT Sumber Cipta Multiniaga", "PT Surya Madistrindo"},
+		"FROZEN": {"PT Sumber Alfaria Trijaya Tbk", "PT Matahari Putra Prima Tbk"},
+		"STEEL":  {"PT Wijaya Karya Beton Tbk", "PT Adhi Karya Tbk"},
 	}
 	if v, ok := names[tenantCode]; ok {
 		return v
@@ -804,7 +661,7 @@ func customerNames(tenantCode string) []string {
 	return []string{"PT Pelanggan Nusantara", "PT Ritel Indonesia Sejahtera"}
 }
 
-func seedIAMMaster(data *seededData) error {
+func seedIAMMaster(data *seededData, includeUsers bool) error {
 	db := dbManager.IAM()
 
 	permissions, err := seedPermissions(db)
@@ -813,6 +670,9 @@ func seedIAMMaster(data *seededData) error {
 	}
 	if err := seedRoles(db, data, permissions); err != nil {
 		return fmt.Errorf("roles: %w", err)
+	}
+	if !includeUsers {
+		return nil
 	}
 	if err := seedUsers(db, data); err != nil {
 		return fmt.Errorf("users: %w", err)
@@ -1516,7 +1376,7 @@ func seedUsers(db *gorm.DB, data *seededData) error {
 
 	for tenantCode, tenant := range data.Tenants {
 		if tenantCode == "PLATFORM" {
-			user, err := seedUser(db, tenant.ID, "superadmin", "superadmin@wms.local", "Budi Santoso", hash, true, data.Roles[tenantCode]["SUPER_ADMIN"].ID)
+			user, err := seedUser(db, tenant.ID, "superadmin", seedEmail("superadmin", ""), "Budi Santoso", hash, true, data.Roles[tenantCode]["SUPER_ADMIN"].ID)
 			if err != nil {
 				return err
 			}
@@ -1535,18 +1395,18 @@ func seedUsers(db *gorm.DB, data *seededData) error {
 			whCode   string
 			access   int16
 		}{
-			{fmt.Sprintf("%s_admin_tenant", tenantCode), fmt.Sprintf("admin.tenant@%s.wms.local", tenantCode), userNames(tenantCode)[0], "ADMIN_TENANT", "", 0},
-			{fmt.Sprintf("%s_manager_tenant", tenantCode), fmt.Sprintf("manager.tenant@%s.wms.local", tenantCode), userNames(tenantCode)[1], "MANAGER_TENANT", "", 0},
-			{fmt.Sprintf("%s_admin_wh", tenantCode), fmt.Sprintf("admin.wh@%s.wms.local", tenantCode), userNames(tenantCode)[2], "ADMIN_WAREHOUSE", firstWarehouseCode(data, tenantCode), 3},
-			{fmt.Sprintf("%s_spv_wh", tenantCode), fmt.Sprintf("spv.wh@%s.wms.local", tenantCode), userNames(tenantCode)[3], "MANAGER_WAREHOUSE", firstWarehouseCode(data, tenantCode), 2},
-			{fmt.Sprintf("%s_operator_wh", tenantCode), fmt.Sprintf("operator.wh@%s.wms.local", tenantCode), userNames(tenantCode)[4], "OPERATIONAL_WAREHOUSE", firstWarehouseCode(data, tenantCode), 1},
-			{fmt.Sprintf("%s_finance_admin", tenantCode), fmt.Sprintf("finance.admin@%s.wms.local", tenantCode), billingUserNames(tenantCode)[0], "FINANCE_ADMIN", "", 0},
-			{fmt.Sprintf("%s_ar_staff", tenantCode), fmt.Sprintf("ar.staff@%s.wms.local", tenantCode), billingUserNames(tenantCode)[1], "AR_STAFF", "", 0},
-			{fmt.Sprintf("%s_ap_staff", tenantCode), fmt.Sprintf("ap.staff@%s.wms.local", tenantCode), billingUserNames(tenantCode)[2], "AP_STAFF", "", 0},
-			{fmt.Sprintf("%s_sales_admin", tenantCode), fmt.Sprintf("sales.admin@%s.wms.local", tenantCode), orderUserNames(tenantCode)[0], "SALES_ADMIN", firstWarehouseCode(data, tenantCode), 3},
-			{fmt.Sprintf("%s_sales_user", tenantCode), fmt.Sprintf("sales.user@%s.wms.local", tenantCode), orderUserNames(tenantCode)[1], "SALES_USER", firstWarehouseCode(data, tenantCode), 1},
-			{fmt.Sprintf("%s_procurement_admin", tenantCode), fmt.Sprintf("procurement.admin@%s.wms.local", tenantCode), orderUserNames(tenantCode)[2], "PROCUREMENT_ADMIN", firstWarehouseCode(data, tenantCode), 3},
-			{fmt.Sprintf("%s_procurement_user", tenantCode), fmt.Sprintf("procurement.user@%s.wms.local", tenantCode), orderUserNames(tenantCode)[3], "PROCUREMENT_USER", firstWarehouseCode(data, tenantCode), 1},
+			{fmt.Sprintf("%s_admin_tenant", tenantCode), seedEmail("admin.tenant", tenantCode), userNames(tenantCode)[0], "ADMIN_TENANT", "", 0},
+			{fmt.Sprintf("%s_manager_tenant", tenantCode), seedEmail("manager.tenant", tenantCode), userNames(tenantCode)[1], "MANAGER_TENANT", "", 0},
+			{fmt.Sprintf("%s_admin_wh", tenantCode), seedEmail("admin.wh", tenantCode), userNames(tenantCode)[2], "ADMIN_WAREHOUSE", firstWarehouseCode(data, tenantCode), 3},
+			{fmt.Sprintf("%s_spv_wh", tenantCode), seedEmail("spv.wh", tenantCode), userNames(tenantCode)[3], "MANAGER_WAREHOUSE", firstWarehouseCode(data, tenantCode), 2},
+			{fmt.Sprintf("%s_operator_wh", tenantCode), seedEmail("operator.wh", tenantCode), userNames(tenantCode)[4], "OPERATIONAL_WAREHOUSE", firstWarehouseCode(data, tenantCode), 1},
+			{fmt.Sprintf("%s_finance_admin", tenantCode), seedEmail("finance.admin", tenantCode), billingUserNames(tenantCode)[0], "FINANCE_ADMIN", "", 0},
+			{fmt.Sprintf("%s_ar_staff", tenantCode), seedEmail("ar.staff", tenantCode), billingUserNames(tenantCode)[1], "AR_STAFF", "", 0},
+			{fmt.Sprintf("%s_ap_staff", tenantCode), seedEmail("ap.staff", tenantCode), billingUserNames(tenantCode)[2], "AP_STAFF", "", 0},
+			{fmt.Sprintf("%s_sales_admin", tenantCode), seedEmail("sales.admin", tenantCode), orderUserNames(tenantCode)[0], "SALES_ADMIN", firstWarehouseCode(data, tenantCode), 3},
+			{fmt.Sprintf("%s_sales_user", tenantCode), seedEmail("sales.user", tenantCode), orderUserNames(tenantCode)[1], "SALES_USER", firstWarehouseCode(data, tenantCode), 1},
+			{fmt.Sprintf("%s_procurement_admin", tenantCode), seedEmail("procurement.admin", tenantCode), orderUserNames(tenantCode)[2], "PROCUREMENT_ADMIN", firstWarehouseCode(data, tenantCode), 3},
+			{fmt.Sprintf("%s_procurement_user", tenantCode), seedEmail("procurement.user", tenantCode), orderUserNames(tenantCode)[3], "PROCUREMENT_USER", firstWarehouseCode(data, tenantCode), 1},
 		}
 
 		for _, row := range roleUsers {
@@ -1570,14 +1430,17 @@ func seedUsers(db *gorm.DB, data *seededData) error {
 	return nil
 }
 
+func seedEmail(localPart, tenantCode string) string {
+	if tenantCode == "" {
+		return fmt.Sprintf("%s@%s", localPart, seedEmailDomain)
+	}
+	return fmt.Sprintf("%s.%s@%s", localPart, strings.ToLower(tenantCode), seedEmailDomain)
+}
+
 func userNames(tenantCode string) []string {
 	names := map[string][]string{
-		"FROZEN":   {"Andi Saputra", "Rina Wulandari", "Dedi Kurniawan", "Siti Rahmawati", "Agus Prasetyo"},
-		"STEEL":    {"Hendra Wijaya", "Maya Kartika", "Fajar Nugroho", "Lukman Hakim", "Yusuf Maulana"},
-		"INDOFOOD": {"Teguh Pramono", "Dian Puspita", "Arief Hidayat", "Novi Lestari", "Rizky Ramadhan"},
-		"UNILEVER": {"Ratna Sari", "Bambang Setiawan", "Yoga Permana", "Fitri Handayani", "Ilham Akbar"},
-		"KALBE":    {"Nadia Maharani", "Eko Susanto", "Bayu Laksono", "Wulan Anggraini", "Reza Fahlevi"},
-		"GGRM":     {"Slamet Riyadi", "Ayu Wibowo", "Joko Purnomo", "Nanik Herawati", "Bagus Santoso"},
+		"FROZEN": {"Andi Saputra", "Rina Wulandari", "Dedi Kurniawan", "Siti Rahmawati", "Agus Prasetyo"},
+		"STEEL":  {"Hendra Wijaya", "Maya Kartika", "Fajar Nugroho", "Lukman Hakim", "Yusuf Maulana"},
 	}
 	if v, ok := names[tenantCode]; ok {
 		return v
@@ -1587,12 +1450,8 @@ func userNames(tenantCode string) []string {
 
 func billingUserNames(tenantCode string) []string {
 	names := map[string][]string{
-		"FROZEN":   {"Lestari Finance", "Mira AR", "Rafi AP"},
-		"STEEL":    {"Satria Finance", "Nanda AR", "Putra AP"},
-		"INDOFOOD": {"Melati Finance", "Tari AR", "Rangga AP"},
-		"UNILEVER": {"Citra Finance", "Vina AR", "Aditya AP"},
-		"KALBE":    {"Damar Finance", "Intan AR", "Galih AP"},
-		"GGRM":     {"Surya Finance", "Dewi AR", "Bima AP"},
+		"FROZEN": {"Lestari Finance", "Mira AR", "Rafi AP"},
+		"STEEL":  {"Satria Finance", "Nanda AR", "Putra AP"},
 	}
 	if v, ok := names[tenantCode]; ok {
 		return v
@@ -1602,12 +1461,8 @@ func billingUserNames(tenantCode string) []string {
 
 func orderUserNames(tenantCode string) []string {
 	names := map[string][]string{
-		"FROZEN":   {"Nadia Sales Admin", "Dimas Sales User", "Putri Procurement Admin", "Reno Procurement User"},
-		"STEEL":    {"Surya Sales Admin", "Adit Sales User", "Mega Procurement Admin", "Tama Procurement User"},
-		"INDOFOOD": {"Kirana Sales Admin", "Bimo Sales User", "Salsa Procurement Admin", "Raka Procurement User"},
-		"UNILEVER": {"Vera Sales Admin", "Dion Sales User", "Nina Procurement Admin", "Farhan Procurement User"},
-		"KALBE":    {"Tasya Sales Admin", "Iqbal Sales User", "Melly Procurement Admin", "Yoga Procurement User"},
-		"GGRM":     {"Ratri Sales Admin", "Dika Sales User", "Seno Procurement Admin", "Ira Procurement User"},
+		"FROZEN": {"Nadia Sales Admin", "Dimas Sales User", "Putri Procurement Admin", "Reno Procurement User"},
+		"STEEL":  {"Surya Sales Admin", "Adit Sales User", "Mega Procurement Admin", "Tama Procurement User"},
 	}
 	if v, ok := names[tenantCode]; ok {
 		return v
@@ -1703,14 +1558,12 @@ func seedOMSDemoData(data *seededData) error {
 	db := dbManager.Core()
 
 	frozen := data.Tenants["FROZEN"]
-	indofood := data.Tenants["INDOFOOD"]
-	if frozen == nil || indofood == nil {
+	if frozen == nil {
 		return nil
 	}
 
 	frozenWH := data.Warehouses["FROZEN"]["WH-FROZEN-JKT"]
-	indoWH := data.Warehouses["INDOFOOD"]["WH-INDO-CBT"]
-	if frozenWH == nil || indoWH == nil {
+	if frozenWH == nil {
 		return nil
 	}
 
@@ -1722,19 +1575,7 @@ func seedOMSDemoData(data *seededData) error {
 	if err != nil {
 		return err
 	}
-	indoChicken, err := findProduct(db, indofood.ID, "FRZ-AYAM-UTUH-001")
-	if err != nil {
-		return err
-	}
 	frozenCustomer, err := findCustomer(db, frozen.ID, "CUST-FROZEN-01")
-	if err != nil {
-		return err
-	}
-	frozenIntercoSupplier, err := findSupplier(db, frozen.ID, "INT-INDOFOOD")
-	if err != nil {
-		return err
-	}
-	indoIntercoCustomer, err := findCustomer(db, indofood.ID, "INT-FROZEN")
 	if err != nil {
 		return err
 	}
@@ -1758,9 +1599,6 @@ func seedOMSDemoData(data *seededData) error {
 		return err
 	}
 	if err := seedDemoLaborStandards(db, frozen.ID, frozenWH.ID); err != nil {
-		return err
-	}
-	if err := seedDemoStock(db, indofood.ID, indoWH.ID, indoChicken.ID, "IND-A1-R1", "IND-CHKN-B2405", 250, ptrDate(time.Now().UTC().AddDate(0, 5, 0))); err != nil {
 		return err
 	}
 	if err := seedDemoLPN(db, frozen.ID, frozenWH.ID, chicken.ID, beef.ID); err != nil {
@@ -1809,51 +1647,6 @@ func seedOMSDemoData(data *seededData) error {
 		return err
 	}
 
-	po, err := seedDemoPurchaseOrder(db, demoPurchaseOrderSeed{
-		tenantID:    frozen.ID,
-		warehouseID: frozenWH.ID,
-		poNo:        "PO-DEMO-FROZEN-INTERCO",
-		supplier:    frozenIntercoSupplier,
-		status:      oms_domain.POStatusApproved,
-		approval:    oms_domain.ApprovalStatusApproved,
-		lines: []demoPurchaseLineSeed{
-			{product: chicken, qty: 60, status: oms_domain.LineStatusOpen},
-		},
-	})
-	if err != nil {
-		return err
-	}
-
-	intercoOrder, err := seedDemoSalesOrder(db, demoSalesOrderSeed{
-		tenantID:           indofood.ID,
-		warehouseID:        indoWH.ID,
-		orderNo:            "SO-DEMO-INDO-INTERCO",
-		customer:           indoIntercoCustomer,
-		status:             oms_domain.OrderStatusSubmitted,
-		approval:           oms_domain.ApprovalStatusPending,
-		priority:           oms_domain.PriorityHigh,
-		slaHours:           48,
-		deliveryLabel:      "Buyer tenant inbound dock",
-		sourceDocumentType: "PURCHASE_ORDER",
-		sourceDocumentID:   &po.ID,
-		sourceDocumentNo:   po.PONo,
-		linkedDocumentType: "PURCHASE_ORDER",
-		linkedDocumentID:   &po.ID,
-		linkedDocumentNo:   po.PONo,
-		intercompany:       true,
-		buyingTenantID:     &frozen.ID,
-		sellingTenantID:    &indofood.ID,
-		lines: []demoSalesLineSeed{
-			{product: indoChicken, qty: 60, price: 40500, status: oms_domain.LineStatusOpen},
-		},
-		remarks: "Demo seller-side intercompany SO linked to buyer PO",
-	})
-	if err != nil {
-		return err
-	}
-	if err := linkDemoIntercompanyPO(db, frozen.ID, po.ID, intercoOrder.ID, intercoOrder.OrderNo, indofood.ID); err != nil {
-		return err
-	}
 	if err := seedDemoBillingRules(db, data); err != nil {
 		return err
 	}

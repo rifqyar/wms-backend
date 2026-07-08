@@ -46,11 +46,14 @@ type ConnectionResult struct {
 }
 
 type DocumentLine struct {
-	LineNo        int     `json:"line_no"`
-	ItemCode      string  `json:"item_code"`
-	WarehouseCode string  `json:"warehouse_code"`
-	Quantity      float64 `json:"qty"`
-	UOM           string  `json:"uom,omitempty"`
+	LineNo        int      `json:"line_no"`
+	BaseLine      int      `json:"base_line,omitempty"`
+	ItemCode      string   `json:"item_code"`
+	WarehouseCode string   `json:"warehouse_code"`
+	Quantity      float64  `json:"qty"`
+	UOM           string   `json:"uom,omitempty"`
+	BatchNumbers  []string `json:"batch_numbers,omitempty"`
+	SerialNumbers []string `json:"serial_numbers,omitempty"`
 }
 
 type PurchaseOrder struct {
@@ -72,10 +75,12 @@ type DeliveryOrder struct {
 }
 
 type GoodsReceipt struct {
-	ExternalDocNo string         `json:"external_doc_no"`
-	ReceiptNo     string         `json:"receipt_no"`
-	PostingDate   time.Time      `json:"posting_date"`
-	Lines         []DocumentLine `json:"lines"`
+	ExternalDocEntry string         `json:"external_doc_entry,omitempty"`
+	ExternalDocNo    string         `json:"external_doc_no"`
+	ReceiptNo        string         `json:"receipt_no"`
+	PostingDate      time.Time      `json:"posting_date"`
+	Lines            []DocumentLine `json:"lines"`
+	Reference        string         `json:"reference,omitempty"`
 }
 
 type ProofOfDelivery struct {
