@@ -43,7 +43,6 @@ import (
 	erpHTTP "github.com/rifqyar/wms-backend/internal/erp/delivery/http"
 	erpRepo "github.com/rifqyar/wms-backend/internal/erp/repository"
 	erpUC "github.com/rifqyar/wms-backend/internal/erp/usecase"
-	erpWorker "github.com/rifqyar/wms-backend/internal/erp/worker"
 
 	dashboardHTTP "github.com/rifqyar/wms-backend/internal/dashboard/delivery/http"
 	dashboardRepo "github.com/rifqyar/wms-backend/internal/dashboard/repository"
@@ -365,14 +364,6 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	formRepo := repository.NewFormRepository(dbManager.Core())
 	formService := formsUC.NewFormService(formRepo, coreTxManager, log)
 	formHandler := formsHTTP.NewHandler(formService)
-
-	erpRepository := erpRepo.NewRepository(dbManager.Core())
-	erpService := erpUC.NewService(erpRepository, log)
-	erpHandler := erpHTTP.NewHandler(erpService)
-	erpMainWorker := erpWorker.NewERPWorker(erpRepository, log)
-	erpRetryWorker := erpWorker.NewRetryWorker(erpRepository, log)
-	erpSchedulerWorker := erpWorker.NewSchedulerWorker(erpRepository, log)
-	erpHealthWorker := erpWorker.NewHealthWorker(erpRepository, log, alertRepository)
 
 	// Batch 1 usecases
 	getInboundUC := wmsUC.NewGetInboundUseCase(inboundRepo)
@@ -910,7 +901,6 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	omsHTTP.RegisterRoutes(v1, omsHandler, authMw)
 	tmsHTTP.RegisterRoutes(v1, tmsHandler, authMw)
 	formsHTTP.RegisterRoutes(v1, formHandler, authMw)
-	erpHTTP.RegisterRoutes(v1, erpHandler, authMw)
 	wmsHTTP.RegisterRoutes(v1, wmsHandler, authMw)
 	taskHTTP.RegisterRoutes(v1, taskHandler, authMw)
 	obsHTTP.RegisterRoutes(v1, systemHandler, authMw)
@@ -951,7 +941,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		httpServer: srv,
 		dbManager:  dbManager,
 		redisCache: redisCache,
-		workers:    []Worker{projWorker, expiryWorker, outboxWorker, analyticsBatchWorker, alertScheduler, documentService, reportingExportService, erpMainWorker, erpRetryWorker, erpSchedulerWorker, erpHealthWorker},
+		workers:    []Worker{projWorker, expiryWorker, outboxWorker, analyticsBatchWorker, alertScheduler, documentService, reportingExportService},
 	}, nil
 }
 
