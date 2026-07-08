@@ -296,7 +296,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	receiveRMAUC := omsUC.NewReceiveRMAUseCase(coreTxManager, orderRepo, log)
 	inspectRMAUC := omsUC.NewInspectRMAUseCase(coreTxManager, orderRepo, log)
 	applyDispositionUC := omsUC.NewApplyDispositionUseCase(coreTxManager, orderRepo, invRepo.NewStockRepository(dbManager.Core()), invRepo.NewMovementRepository(dbManager.Core()), log)
-	billingUC := omsUC.NewBillingUseCase(coreTxManager, billingRepo, log)
+	billingUC := omsUC.NewBillingUseCase(coreTxManager, billingRepo, log).WithDocumentService(documentService)
 	generateCreditMemoUC := omsUC.NewGenerateCreditMemoFromRMAUseCase(coreTxManager, orderRepo, billingRepo, log)
 	creditMemoStatusUC := omsUC.NewCreditMemoStatusUpdateUseCase(coreTxManager, billingRepo, log)
 	getCreditMemoUC := omsUC.NewGetCreditMemoUseCase(billingRepo)

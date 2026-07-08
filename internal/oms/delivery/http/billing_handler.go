@@ -27,6 +27,21 @@ type InvoiceActionRequest struct {
 	Reason string `json:"reason" validate:"omitempty"`
 }
 
+type EditARInvoiceLineRequest struct {
+	ID             string  `json:"id" validate:"required,uuid"`
+	InvoicedQty    float64 `json:"invoiced_qty" validate:"min=0"`
+	UnitPrice      float64 `json:"unit_price" validate:"min=0"`
+	DiscountAmount float64 `json:"discount_amount" validate:"min=0"`
+	TaxAmount      float64 `json:"tax_amount" validate:"min=0"`
+}
+
+type EditARInvoiceRequest struct {
+	DueAt        *time.Time                 `json:"due_at"`
+	PaymentTerms *string                    `json:"payment_terms"`
+	Notes        *string                    `json:"notes"`
+	Lines        []EditARInvoiceLineRequest `json:"lines" validate:"required,min=1,dive"`
+}
+
 type CreateVendorBillLineRequest struct {
 	POLineNo         int     `json:"po_line_no" validate:"required,min=1"`
 	ProductCode      string  `json:"product_code" validate:"omitempty"`
@@ -150,15 +165,76 @@ func (h *Handler) GetARInvoice(c *gin.Context) {
 }
 
 func (h *Handler) ExportARInvoicePDF(c *gin.Context) {
+	h.DownloadARInvoicePDF(c)
+}
+
+func (h *Handler) DownloadARInvoicePDF(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	userID := uuid.UUID(shared.UserIDFrom(ctx))
-	file, err := h.billingUC.ExportARInvoicePDF(ctx, tenantID, c.Param("id"), &userID)
+	file, err := h.billingUC.DownloadARInvoicePDF(ctx, tenantID, c.Param("id"), userID)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	writePDF(c, file)
+	c.Header("Content-Type", file.MimeType)
+	c.FileAttachment(file.FilePath, file.FileName)
+}
+
+func (h *Handler) RegenerateARInvoicePDF(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	invoice, err := h.billingUC.RegenerateARInvoicePDF(ctx, tenantID, c.Param("id"), &userID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "AR invoice PDF regenerated", invoice)
+}
+
+func (h *Handler) EditARInvoice(c *gin.Context) {
+	var req EditARInvoiceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, map[string]string{"body": "invalid request body"})
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	lines := make([]usecase.EditARInvoiceLineInput, 0, len(req.Lines))
+	for _, line := range req.Lines {
+		id, err := uuid.Parse(line.ID)
+		if err != nil {
+			response.ValidationError(c, map[string]string{"lines.id": "invalid uuid"})
+			return
+		}
+		lines = append(lines, usecase.EditARInvoiceLineInput{
+			ID:             id,
+			InvoicedQty:    line.InvoicedQty,
+			UnitPrice:      line.UnitPrice,
+			DiscountAmount: line.DiscountAmount,
+			TaxAmount:      line.TaxAmount,
+		})
+	}
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	invoice, err := h.billingUC.EditARInvoice(ctx, usecase.EditARInvoiceInput{
+		TenantID:     tenantID,
+		Ref:          c.Param("id"),
+		DueAt:        req.DueAt,
+		PaymentTerms: req.PaymentTerms,
+		Notes:        req.Notes,
+		Lines:        lines,
+		UserID:       &userID,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "AR invoice updated", invoice)
 }
 
 func (h *Handler) ApproveARInvoice(c *gin.Context) {

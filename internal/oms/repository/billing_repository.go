@@ -28,6 +28,7 @@ type BillingRepository interface {
 	ListARInvoices(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.ARInvoiceStatus) ([]*domain.ARInvoice, int64, error)
 	FindARInvoiceByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.ARInvoice, error)
 	UpdateARInvoice(ctx context.Context, invoice *domain.ARInvoice) error
+	UpdateARInvoiceLine(ctx context.Context, line *domain.ARInvoiceLine) error
 	UpdateSalesOrderBillingStatus(ctx context.Context, tenantID, salesOrderID uuid.UUID, invoiceStatus domain.InvoiceStatus, paymentStatus domain.PaymentStatus) error
 
 	FindPurchaseOrderForBill(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.PurchaseOrder, error)
@@ -210,6 +211,10 @@ func (r *billingRepository) FindARInvoiceByRef(ctx context.Context, tenantID uui
 
 func (r *billingRepository) UpdateARInvoice(ctx context.Context, invoice *domain.ARInvoice) error {
 	return r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", invoice.TenantID, invoice.ID).Save(invoice).Error
+}
+
+func (r *billingRepository) UpdateARInvoiceLine(ctx context.Context, line *domain.ARInvoiceLine) error {
+	return r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", line.TenantID, line.ID).Save(line).Error
 }
 
 func (r *billingRepository) UpdateSalesOrderBillingStatus(ctx context.Context, tenantID, salesOrderID uuid.UUID, invoiceStatus domain.InvoiceStatus, paymentStatus domain.PaymentStatus) error {

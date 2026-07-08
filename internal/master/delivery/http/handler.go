@@ -7,10 +7,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/rifqyar/wms-backend/internal/master/domain"
 	"github.com/rifqyar/wms-backend/internal/master/usecase"
 	"github.com/rifqyar/wms-backend/internal/shared"
 	"github.com/rifqyar/wms-backend/pkg/middleware"
+	"github.com/rifqyar/wms-backend/pkg/rbac"
 	"github.com/rifqyar/wms-backend/pkg/response"
+	"github.com/rifqyar/wms-backend/pkg/validator"
 )
 
 type Handler struct {
@@ -31,6 +34,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 	{
 		masterRoutes.GET("/warehouses", h.GetWarehouses)
 		masterRoutes.GET("/products", h.GetProducts)
+		masterRoutes.POST("/products", middleware.RequireAnyPermission(
+			rbac.Of(rbac.ModuleInventory, rbac.ActionCreate),
+			rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate),
+		), h.CreateProduct)
 		masterRoutes.GET("/suppliers", h.GetSuppliers)
 		masterRoutes.GET("/customers", h.GetCustomers)
 	}
@@ -54,6 +61,18 @@ type ProductOptionResponse struct {
 	SKUCode string    `json:"sku_code"`
 	SKUName string    `json:"sku_name"`
 	UOM     string    `json:"uom"`
+}
+
+type CreateProductRequest struct {
+	CategoryID        *uuid.UUID     `json:"category_id,omitempty"`
+	CategoryCode      string         `json:"category_code,omitempty" validate:"omitempty,max=50"`
+	CategoryName      string         `json:"category_name,omitempty" validate:"omitempty,max=100"`
+	SKUCode           string         `json:"sku_code" validate:"required,min=2,max=50"`
+	SKUName           string         `json:"sku_name" validate:"required,min=2,max=200"`
+	UOM               string         `json:"uom" validate:"required,min=1,max=20"`
+	TrackingType      int16          `json:"tracking_type"`
+	InventoryStrategy int16          `json:"inventory_strategy"`
+	ProductAttributes map[string]any `json:"product_attributes,omitempty"`
 }
 
 type SupplierOptionResponse struct {
@@ -134,6 +153,60 @@ func (h *Handler) GetProducts(c *gin.Context) {
 		})
 	}
 	response.OK(c, "Products retrieved successfully", dtos)
+}
+
+func (h *Handler) CreateProduct(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+
+	var req CreateProductRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, map[string]string{"body": "invalid request body"})
+		return
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return
+	}
+	if req.TrackingType < 0 || req.TrackingType > 2 {
+		response.ValidationError(c, map[string]string{"tracking_type": "must be 0 (none), 1 (batch), or 2 (serial)"})
+		return
+	}
+	if req.InventoryStrategy == 0 {
+		req.InventoryStrategy = 1
+	}
+	if req.InventoryStrategy < 1 || req.InventoryStrategy > 3 {
+		response.ValidationError(c, map[string]string{"inventory_strategy": "must be 1 (FEFO), 2 (FIFO), or 3 (LIFO)"})
+		return
+	}
+
+	product, err := h.referenceUC.CreateProduct(ctx, usecase.CreateProductInput{
+		TenantID:          tenantID,
+		CategoryID:        req.CategoryID,
+		CategoryCode:      req.CategoryCode,
+		CategoryName:      req.CategoryName,
+		SKUCode:           req.SKUCode,
+		SKUName:           req.SKUName,
+		UOM:               req.UOM,
+		TrackingType:      domain.TrackingType(req.TrackingType),
+		InventoryStrategy: domain.InventoryStrategy(req.InventoryStrategy),
+		ProductAttributes: req.ProductAttributes,
+	})
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "sku_code already exists") {
+			response.ValidationError(c, map[string]string{"sku_code": "SKU code already exists"})
+			return
+		}
+		response.Error(c, err)
+		return
+	}
+
+	response.Created(c, "Product created successfully", ProductOptionResponse{
+		ID:      product.ID,
+		SKUCode: product.SKUCode,
+		SKUName: product.SKUName,
+		UOM:     product.UOM,
+	})
 }
 
 func (h *Handler) GetSuppliers(c *gin.Context) {

@@ -101,6 +101,44 @@ func (s *DocumentService) Generate(ctx context.Context, req domain.GenerateDocum
 	}, nil
 }
 
+func (s *DocumentService) GenerateSync(ctx context.Context, req domain.GenerateDocumentRequest) (domain.GenerateDocumentResult, error) {
+	if req.TenantID == uuid.Nil || req.ReferenceID == uuid.Nil {
+		return domain.GenerateDocumentResult{}, apperr.ErrBadRequest("tenant_id and reference id are required")
+	}
+	if !supportedDocumentType(req.DocumentType) {
+		return domain.GenerateDocumentResult{}, apperr.ErrBadRequest("unsupported document type")
+	}
+
+	documentID := uuid.New()
+	jobID := uuid.New()
+	now := time.Now().UTC()
+	documentNo := repository.NewDocumentNo(req.DocumentType, now, documentID)
+	if err := s.repo.CreateQueued(ctx, req, documentID, jobID, documentNo); err != nil {
+		return domain.GenerateDocumentResult{}, err
+	}
+	_ = s.repo.Audit(ctx, req.TenantID, req.WarehouseID, documentID, req.DocumentType, documentNo, "DocumentGenerateQueued", req.GeneratedBy)
+
+	job := documentJob{Request: req, DocumentID: documentID, JobID: jobID, DocumentNo: documentNo}
+	s.process(ctx, job)
+
+	file, err := s.repo.GetDownload(ctx, req.TenantID, documentID)
+	if err != nil {
+		return domain.GenerateDocumentResult{}, err
+	}
+	status := file.Document.GenerationStatus
+	if status != domain.StatusCompleted {
+		return domain.GenerateDocumentResult{}, apperr.ErrConflict("document generation failed")
+	}
+	return domain.GenerateDocumentResult{
+		JobID:        jobID,
+		DocumentID:   documentID,
+		DocumentType: req.DocumentType,
+		DocumentNo:   documentNo,
+		Status:       status,
+		QueuedAt:     now,
+	}, nil
+}
+
 func (s *DocumentService) List(ctx context.Context, q domain.DocumentListQuery, page pagination.Request) ([]domain.GeneratedDocument, int64, error) {
 	q.Limit = page.Limit
 	q.Offset = page.Offset()
