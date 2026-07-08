@@ -22,9 +22,15 @@ import (
 )
 
 type BillingUseCase struct {
-	uow  transaction.UnitOfWork
-	repo repository.BillingRepository
-	log  *zap.Logger
+	uow       transaction.UnitOfWork
+	repo      repository.BillingRepository
+	documents billingDocumentService
+	log       *zap.Logger
+}
+
+type billingDocumentService interface {
+	GenerateSync(context.Context, documentdomain.GenerateDocumentRequest) (documentdomain.GenerateDocumentResult, error)
+	Download(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (*documentdomain.DownloadFile, error)
 }
 
 type BillingPDFExport struct {
@@ -35,6 +41,11 @@ type BillingPDFExport struct {
 
 func NewBillingUseCase(uow transaction.UnitOfWork, repo repository.BillingRepository, log *zap.Logger) *BillingUseCase {
 	return &BillingUseCase{uow: uow, repo: repo, log: log}
+}
+
+func (uc *BillingUseCase) WithDocumentService(service billingDocumentService) *BillingUseCase {
+	uc.documents = service
+	return uc
 }
 
 type GenerateARInvoiceInput struct {
@@ -286,7 +297,14 @@ func (uc *BillingUseCase) GetARInvoice(ctx context.Context, tenantID uuid.UUID, 
 }
 
 func (uc *BillingUseCase) ApproveARInvoice(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID) (*domain.ARInvoice, error) {
-	return uc.updateARStatus(ctx, tenantID, ref, userID, domain.ARInvoiceStatusApproved, "ARInvoiceApproved", "")
+	invoice, err := uc.updateARStatus(ctx, tenantID, ref, userID, domain.ARInvoiceStatusApproved, "ARInvoiceApproved", "")
+	if err != nil {
+		return nil, err
+	}
+	if uc.documents == nil || invoice.PDFDocumentID != nil {
+		return invoice, nil
+	}
+	return uc.generateApprovedARInvoicePDF(ctx, tenantID, invoice.InvoiceNo, userID, false)
 }
 
 func (uc *BillingUseCase) CancelARInvoice(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID, reason string) (*domain.ARInvoice, error) {
@@ -295,6 +313,87 @@ func (uc *BillingUseCase) CancelARInvoice(ctx context.Context, tenantID uuid.UUI
 
 func (uc *BillingUseCase) MarkARInvoicePaid(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID) (*domain.ARInvoice, error) {
 	return uc.updateARStatus(ctx, tenantID, ref, userID, domain.ARInvoiceStatusPaid, "ARInvoicePaid", "")
+}
+
+func (uc *BillingUseCase) GenerateARInvoicePDF(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID) (*domain.ARInvoice, error) {
+	return uc.generateApprovedARInvoicePDF(ctx, tenantID, ref, userID, false)
+}
+
+func (uc *BillingUseCase) RegenerateARInvoicePDF(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID) (*domain.ARInvoice, error) {
+	return uc.generateApprovedARInvoicePDF(ctx, tenantID, ref, userID, true)
+}
+
+func (uc *BillingUseCase) DownloadARInvoicePDF(ctx context.Context, tenantID uuid.UUID, ref string, userID uuid.UUID) (*documentdomain.DownloadFile, error) {
+	invoice, err := uc.repo.FindARInvoiceByRef(ctx, tenantID, ref)
+	if err != nil {
+		return nil, err
+	}
+	if invoice.PDFDocumentID == nil {
+		return nil, apperr.ErrConflict("invoice PDF has not been generated")
+	}
+	if uc.documents == nil {
+		return nil, apperr.ErrConflict("document service is not available")
+	}
+	return uc.documents.Download(ctx, tenantID, *invoice.PDFDocumentID, userID)
+}
+
+func (uc *BillingUseCase) generateApprovedARInvoicePDF(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID, force bool) (*domain.ARInvoice, error) {
+	if uc.documents == nil {
+		return nil, apperr.ErrConflict("document service is not available")
+	}
+	invoice, err := uc.repo.FindARInvoiceByRef(ctx, tenantID, ref)
+	if err != nil {
+		return nil, err
+	}
+	if invoice.InvoiceStatus != domain.ARInvoiceStatusApproved {
+		return nil, apperr.ErrBadRequest("invoice PDF can only be generated after approval")
+	}
+	if invoice.PDFDocumentID != nil && !force {
+		return invoice, nil
+	}
+	if userID == nil || *userID == uuid.Nil {
+		return nil, apperr.ErrBadRequest("user id is required")
+	}
+
+	now := time.Now().UTC()
+	invoice.PDFStatus = documentdomain.StatusRunning
+	invoice.PDFError = ""
+	invoice.UpdatedAt = now
+	if err := uc.repo.UpdateARInvoice(ctx, invoice); err != nil {
+		return nil, err
+	}
+
+	result, err := uc.documents.GenerateSync(ctx, documentdomain.GenerateDocumentRequest{
+		TenantID:      tenantID,
+		ReferenceID:   invoice.ID,
+		ReferenceType: "AR_INVOICE",
+		DocumentType:  documentdomain.TypeSalesInvoice,
+		GeneratedBy:   *userID,
+	})
+	if err != nil {
+		invoice.PDFStatus = documentdomain.StatusFailed
+		invoice.PDFError = err.Error()
+		invoice.UpdatedAt = time.Now().UTC()
+		_ = uc.repo.UpdateARInvoice(ctx, invoice)
+		_ = uc.saveInvoiceEvent(ctx, tenantID, "AR", invoice.ID, "ARInvoicePDFGenerationFailed", userID, map[string]any{"invoice_no": invoice.InvoiceNo, "error": err.Error()})
+		return nil, err
+	}
+
+	completedAt := time.Now().UTC()
+	invoice.PDFDocumentID = &result.DocumentID
+	invoice.PDFStatus = documentdomain.StatusCompleted
+	invoice.PDFGeneratedAt = &completedAt
+	invoice.PDFError = ""
+	invoice.UpdatedAt = completedAt
+	if err := uc.repo.UpdateARInvoice(ctx, invoice); err != nil {
+		return nil, err
+	}
+	eventType := "ARInvoicePDFGenerated"
+	if force {
+		eventType = "ARInvoicePDFRegenerated"
+	}
+	_ = uc.saveInvoiceEvent(ctx, tenantID, "AR", invoice.ID, eventType, userID, map[string]any{"invoice_no": invoice.InvoiceNo, "document_id": result.DocumentID, "document_no": result.DocumentNo})
+	return invoice, nil
 }
 
 func (uc *BillingUseCase) updateARStatus(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID, status domain.ARInvoiceStatus, eventType, reason string) (*domain.ARInvoice, error) {
@@ -967,11 +1066,21 @@ func firstNonBlank(values ...string) string {
 }
 
 type EditARInvoiceInput struct {
-	TenantID       uuid.UUID
-	Ref            string
+	TenantID     uuid.UUID
+	Ref          string
+	DueAt        *time.Time
+	PaymentTerms *string
+	Notes        *string
+	Lines        []EditARInvoiceLineInput
+	UserID       *uuid.UUID
+}
+
+type EditARInvoiceLineInput struct {
+	ID             uuid.UUID
+	InvoicedQty    float64
+	UnitPrice      float64
 	DiscountAmount float64
 	TaxAmount      float64
-	UserID         *uuid.UUID
 }
 
 func (uc *BillingUseCase) EditARInvoice(ctx context.Context, input EditARInvoiceInput) (*domain.ARInvoice, error) {
@@ -984,14 +1093,56 @@ func (uc *BillingUseCase) EditARInvoice(ctx context.Context, input EditARInvoice
 		if inv.InvoiceStatus != domain.ARInvoiceStatusGenerated && inv.InvoiceStatus != domain.ARInvoiceStatusDraft {
 			return apperr.ErrBadRequest("only draft/generated invoices can be edited")
 		}
-		inv.DiscountAmount = input.DiscountAmount
-		inv.TaxAmount = input.TaxAmount
-		inv.TotalAmount = inv.SubtotalAmount - inv.DiscountAmount + inv.TaxAmount
+		lineByID := make(map[uuid.UUID]*domain.ARInvoiceLine, len(inv.Lines))
+		for i := range inv.Lines {
+			lineByID[inv.Lines[i].ID] = &inv.Lines[i]
+		}
+
+		for _, edited := range input.Lines {
+			line, ok := lineByID[edited.ID]
+			if !ok {
+				return apperr.ErrBadRequest("invoice line does not belong to invoice")
+			}
+			if edited.InvoicedQty < 0 || edited.UnitPrice < 0 || edited.DiscountAmount < 0 || edited.TaxAmount < 0 {
+				return apperr.ErrBadRequest("invoice line amounts cannot be negative")
+			}
+			line.InvoicedQty = edited.InvoicedQty
+			line.UnitPrice = edited.UnitPrice
+			line.DiscountAmount = edited.DiscountAmount
+			line.TaxAmount = edited.TaxAmount
+			line.LineTotal = edited.InvoicedQty*edited.UnitPrice - edited.DiscountAmount + edited.TaxAmount
+			if line.LineTotal < 0 {
+				return apperr.ErrBadRequest("invoice line total cannot be negative")
+			}
+			if err := uc.repo.UpdateARInvoiceLine(txCtx, line); err != nil {
+				return err
+			}
+		}
+
+		var subtotal, discount, tax float64
+		for _, line := range inv.Lines {
+			subtotal += line.InvoicedQty * line.UnitPrice
+			discount += line.DiscountAmount
+			tax += line.TaxAmount
+		}
+		inv.SubtotalAmount = subtotal
+		inv.DiscountAmount = discount
+		inv.TaxAmount = tax
+		inv.TotalAmount = subtotal - discount + tax
+		if input.DueAt != nil {
+			inv.DueAt = input.DueAt
+		}
+		if input.PaymentTerms != nil {
+			inv.PaymentTerms = strings.TrimSpace(*input.PaymentTerms)
+		}
+		if input.Notes != nil {
+			inv.Notes = strings.TrimSpace(*input.Notes)
+		}
 		inv.UpdatedAt = time.Now().UTC()
 		if err := uc.repo.UpdateARInvoice(txCtx, inv); err != nil {
 			return err
 		}
-		_ = uc.saveInvoiceEvent(txCtx, input.TenantID, "AR", inv.ID, "ARInvoiceEdited", input.UserID, map[string]any{"invoice_no": inv.InvoiceNo, "discount_amount": input.DiscountAmount, "tax_amount": input.TaxAmount})
+		_ = uc.saveInvoiceEvent(txCtx, input.TenantID, "AR", inv.ID, "ARInvoiceEdited", input.UserID, map[string]any{"invoice_no": inv.InvoiceNo, "discount_amount": inv.DiscountAmount, "tax_amount": inv.TaxAmount, "total_amount": inv.TotalAmount})
 		invoice = inv
 		return nil
 	})
@@ -1020,10 +1171,21 @@ func arInvoiceDocumentData(invoice *domain.ARInvoice) documentdomain.DocumentDat
 		TotalAmount:  invoice.TotalAmount,
 		Header: map[string]any{
 			"invoice_status": invoice.InvoiceStatus,
+			"tenant_id":      invoice.TenantID,
+			"customer_code":  invoice.CustomerCode,
+			"bill_to":        firstNonBlank(invoice.BillToCode, invoice.CustomerCode),
+			"sales_order":    invoice.OrderNo,
 			"shipment_no":    emptyDash(invoice.ShipmentNo),
 			"subtotal":       invoice.SubtotalAmount,
 			"discount":       invoice.DiscountAmount,
 			"tax":            invoice.TaxAmount,
+			"grand_total":    invoice.TotalAmount,
+			"amount_words":   amountWords(invoice.CurrencyCode, invoice.TotalAmount),
+			"payment_terms":  emptyDash(invoice.PaymentTerms),
+			"due_at":         dateValue(invoice.DueAt),
+			"notes":          emptyDash(invoice.Notes),
+			"signature":      "Prepared by Finance / Approved signatory",
+			"qr_reference":   invoice.InvoiceNo,
 			"paid":           invoice.PaidAmount,
 			"issued_at":      invoice.IssuedAt,
 		},
@@ -1080,4 +1242,65 @@ func emptyDash(value string) string {
 		return "-"
 	}
 	return value
+}
+
+func dateValue(value *time.Time) string {
+	if value == nil {
+		return "-"
+	}
+	return value.UTC().Format("2006-01-02")
+}
+
+func amountWords(currency string, amount float64) string {
+	whole := int64(math.Floor(amount + 0.00001))
+	cents := int64(math.Round((amount - float64(whole)) * 100))
+	if cents > 0 {
+		return fmt.Sprintf("%s %s and %02d/100", strings.TrimSpace(currency), numberWords(whole), cents)
+	}
+	return fmt.Sprintf("%s %s only", strings.TrimSpace(currency), numberWords(whole))
+}
+
+func numberWords(n int64) string {
+	if n == 0 {
+		return "zero"
+	}
+	units := []string{"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"}
+	tens := []string{"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"}
+	var chunk func(int64) string
+	chunk = func(v int64) string {
+		parts := []string{}
+		if v >= 100 {
+			parts = append(parts, units[v/100]+" hundred")
+			v %= 100
+		}
+		if v >= 20 {
+			word := tens[v/10]
+			if v%10 > 0 {
+				word += "-" + units[v%10]
+			}
+			parts = append(parts, word)
+		} else if v > 0 {
+			parts = append(parts, units[v])
+		}
+		return strings.Join(parts, " ")
+	}
+	scales := []struct {
+		value int64
+		name  string
+	}{
+		{1_000_000_000, "billion"},
+		{1_000_000, "million"},
+		{1_000, "thousand"},
+	}
+	parts := []string{}
+	for _, scale := range scales {
+		if n >= scale.value {
+			parts = append(parts, chunk(n/scale.value)+" "+scale.name)
+			n %= scale.value
+		}
+	}
+	if n > 0 {
+		parts = append(parts, chunk(n))
+	}
+	return strings.Join(parts, " ")
 }

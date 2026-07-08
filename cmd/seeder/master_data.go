@@ -927,6 +927,9 @@ func enterprisePermissionDefs() []enterprisePermissionDef {
 		{string(rbac.PermissionInventoryHoldCreate), "Buat Hold Persediaan", rbac.ModuleInventory},
 		{string(rbac.PermissionInventoryHoldRelease), "Lepas Hold Persediaan", rbac.ModuleInventory},
 		{string(rbac.PermissionBillingARInvoiceView), "Lihat AR Invoice", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingARInvoiceEdit), "Ubah AR Invoice", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingARInvoiceTaxEdit), "Ubah Pajak AR Invoice", rbac.ScopeBilling},
+		{string(rbac.PermissionBillingARInvoiceDiscountEdit), "Ubah Diskon AR Invoice", rbac.ScopeBilling},
 		{string(rbac.PermissionBillingARInvoiceGenerate), "Generate AR Invoice", rbac.ScopeBilling},
 		{string(rbac.PermissionBillingARInvoiceApprove), "Setujui AR Invoice", rbac.ScopeBilling},
 		{string(rbac.PermissionBillingARInvoiceCancel), "Batalkan AR Invoice", rbac.ScopeBilling},
@@ -1272,6 +1275,9 @@ func arBillingPermissionSet() []string {
 	return []string{
 		string(rbac.PermissionSalesOrderView),
 		string(rbac.PermissionBillingARInvoiceView),
+		string(rbac.PermissionBillingARInvoiceEdit),
+		string(rbac.PermissionBillingARInvoiceTaxEdit),
+		string(rbac.PermissionBillingARInvoiceDiscountEdit),
 		string(rbac.PermissionBillingARInvoiceGenerate),
 		string(rbac.PermissionBillingARInvoiceApprove),
 		string(rbac.PermissionBillingARInvoiceCancel),
@@ -2217,23 +2223,16 @@ type demoPurchaseOrderSeed struct {
 func seedDemoPurchaseOrder(db *gorm.DB, seed demoPurchaseOrderSeed) (*oms_domain.PurchaseOrder, error) {
 	now := time.Now().UTC()
 	expected := now.AddDate(0, 0, 3)
-	po := oms_domain.PurchaseOrder{
-		TenantID:            seed.tenantID,
-		WarehouseID:         &seed.warehouseID,
-		PONo:                seed.poNo,
-		SupplierID:          seed.supplier.ID,
-		SupplierCode:        seed.supplier.SupplierCode,
-		POStatus:            seed.status,
-		OrderDate:           now,
-		ExpectedArrivalDate: &expected,
-		Intercompany:        true,
-		BuyingTenantID:      &seed.tenantID,
-		SellingTenantID:     seed.supplier.InternalTenantID,
-		ApprovalStatus:      seed.approval,
-		SubmittedAt:         ptrTime(now.Add(-2 * time.Hour)),
-		ApprovedAt:          ptrTime(now.Add(-1 * time.Hour)),
-	}
-	if err := db.Omit("ID").Where("tenant_id = ? AND po_no = ?", seed.tenantID, seed.poNo).
+	submittedAt := ptrTime(now.Add(-2 * time.Hour))
+	approvedAt := ptrTime(now.Add(-1 * time.Hour))
+	var po oms_domain.PurchaseOrder
+	if err := db.Where("tenant_id = ? AND po_no = ?", seed.tenantID, seed.poNo).
+		Attrs(oms_domain.PurchaseOrder{
+			ID:        uuid.New(),
+			TenantID:  seed.tenantID,
+			PONo:      seed.poNo,
+			OrderDate: now,
+		}).
 		Assign(oms_domain.PurchaseOrder{
 			WarehouseID:         &seed.warehouseID,
 			SupplierID:          seed.supplier.ID,
@@ -2244,24 +2243,23 @@ func seedDemoPurchaseOrder(db *gorm.DB, seed demoPurchaseOrderSeed) (*oms_domain
 			BuyingTenantID:      &seed.tenantID,
 			SellingTenantID:     seed.supplier.InternalTenantID,
 			ApprovalStatus:      seed.approval,
-			SubmittedAt:         po.SubmittedAt,
-			ApprovedAt:          po.ApprovedAt,
+			SubmittedAt:         submittedAt,
+			ApprovedAt:          approvedAt,
 		}).
 		FirstOrCreate(&po).Error; err != nil {
 		return nil, err
 	}
 
 	for i, line := range seed.lines {
-		detail := oms_domain.PurchaseOrderDetail{
-			TenantID:        seed.tenantID,
-			PurchaseOrderID: po.ID,
-			LineNo:          i + 1,
-			ProductID:       line.product.ID,
-			OrderedQty:      line.qty,
-			ReceivedQty:     0,
-			LineStatus:      line.status,
-		}
-		if err := db.Omit("ID").Where("tenant_id = ? AND purchase_order_id = ? AND line_no = ?", seed.tenantID, po.ID, detail.LineNo).
+		lineNo := i + 1
+		var detail oms_domain.PurchaseOrderDetail
+		if err := db.Where("tenant_id = ? AND purchase_order_id = ? AND line_no = ?", seed.tenantID, po.ID, lineNo).
+			Attrs(oms_domain.PurchaseOrderDetail{
+				ID:              uuid.New(),
+				TenantID:        seed.tenantID,
+				PurchaseOrderID: po.ID,
+				LineNo:          lineNo,
+			}).
 			Assign(oms_domain.PurchaseOrderDetail{ProductID: line.product.ID, OrderedQty: line.qty, ReceivedQty: 0, LineStatus: line.status}).
 			FirstOrCreate(&detail).Error; err != nil {
 			return nil, err

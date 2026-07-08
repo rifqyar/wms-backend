@@ -265,6 +265,11 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		log,
 	)
 
+	// ---- ERP Integration Adapter Layer ---------------------------------
+	erpRepository := erpRepo.NewRepository(dbManager.Core())
+	erpService := erpUC.NewService(erpRepository, log)
+	erpHandler := erpHTTP.NewHandler(erpService)
+
 	// ---- OMS Module ----------------------------------------------------
 
 	orderRepo := omsRepo.NewOrderRepository(dbManager.Core())
@@ -292,7 +297,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	receiveRMAUC := omsUC.NewReceiveRMAUseCase(coreTxManager, orderRepo, log)
 	inspectRMAUC := omsUC.NewInspectRMAUseCase(coreTxManager, orderRepo, log)
 	applyDispositionUC := omsUC.NewApplyDispositionUseCase(coreTxManager, orderRepo, invRepo.NewStockRepository(dbManager.Core()), invRepo.NewMovementRepository(dbManager.Core()), log)
-	billingUC := omsUC.NewBillingUseCase(coreTxManager, billingRepo, log)
+	billingUC := omsUC.NewBillingUseCase(coreTxManager, billingRepo, log).WithDocumentService(documentService)
 	generateCreditMemoUC := omsUC.NewGenerateCreditMemoFromRMAUseCase(coreTxManager, orderRepo, billingRepo, log)
 	creditMemoStatusUC := omsUC.NewCreditMemoStatusUpdateUseCase(coreTxManager, billingRepo, log)
 	getCreditMemoUC := omsUC.NewGetCreditMemoUseCase(billingRepo)
@@ -915,6 +920,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	controlTowerHTTP.RegisterRoutes(v1, controlTowerHandler, authMw)
 	alertHTTP.RegisterRoutes(v1, alertHandler, authMw)
 	documentHTTP.RegisterRoutes(v1, documentHTTP.NewHandler(documentService), authMw)
+	erpHTTP.RegisterRoutes(v1, erpHandler, authMw)
 
 	// ---- Reporting Module ----------------------------------------------
 	reportingRepo := reportingRepo.NewReportingRepository(dbManager.Core())

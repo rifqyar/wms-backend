@@ -23,34 +23,34 @@ import (
 
 // Handler holds all OMS HTTP handlers.
 type Handler struct {
-	getOrdersUC            *usecase.GetOrdersUseCase
-	getOrderByIDUC         *usecase.GetOrderByIDUseCase
-	createOrderUC          *usecase.CreateSalesOrderUseCase
-	updateOrderUC          *usecase.UpdateSalesOrderUseCase
-	orderWorkflowUC        *usecase.SalesOrderWorkflowUseCase
-	allocateOrderUC        *usecase.AllocateSalesOrderUseCase
-	getPurchaseOrdersUC    *usecase.GetPurchaseOrdersUseCase
-	getPurchaseOrderByIDUC *usecase.GetPurchaseOrderByIDUseCase
-	createPurchaseOrderUC  *usecase.CreatePurchaseOrderUseCase
-	confirmPurchaseOrderUC *usecase.ConfirmPurchaseOrderUseCase
-	listAllocationsUC      *usecase.ListAllocationsUseCase
-	listStatusHistoryUC    *usecase.ListOrderStatusHistoryUseCase
-	listReturnOrdersUC     *usecase.ListReturnOrdersUseCase
-	getReturnOrderByIDUC   *usecase.GetReturnOrderByIDUseCase
-	createRMAUC            *usecase.CreateRMAUseCase
-	approveRMAUC           *usecase.ApproveRMAUseCase
-	rejectRMAUC            *usecase.RejectRMAUseCase
-	cancelRMAUC            *usecase.CancelRMAUseCase
-	receiveRMAUC           *usecase.ReceiveRMAUseCase
-	inspectRMAUC           *usecase.InspectRMAUseCase
-	applyDispositionUC     *usecase.ApplyDispositionUseCase
-	billingUC              *usecase.BillingUseCase
-	generateCreditMemoUC  *usecase.GenerateCreditMemoFromRMAUseCase
-	creditMemoStatusUC     *usecase.CreditMemoStatusUpdateUseCase
-	getCreditMemoUC       *usecase.GetCreditMemoUseCase
+	getOrdersUC             *usecase.GetOrdersUseCase
+	getOrderByIDUC          *usecase.GetOrderByIDUseCase
+	createOrderUC           *usecase.CreateSalesOrderUseCase
+	updateOrderUC           *usecase.UpdateSalesOrderUseCase
+	orderWorkflowUC         *usecase.SalesOrderWorkflowUseCase
+	allocateOrderUC         *usecase.AllocateSalesOrderUseCase
+	getPurchaseOrdersUC     *usecase.GetPurchaseOrdersUseCase
+	getPurchaseOrderByIDUC  *usecase.GetPurchaseOrderByIDUseCase
+	createPurchaseOrderUC   *usecase.CreatePurchaseOrderUseCase
+	confirmPurchaseOrderUC  *usecase.ConfirmPurchaseOrderUseCase
+	listAllocationsUC       *usecase.ListAllocationsUseCase
+	listStatusHistoryUC     *usecase.ListOrderStatusHistoryUseCase
+	listReturnOrdersUC      *usecase.ListReturnOrdersUseCase
+	getReturnOrderByIDUC    *usecase.GetReturnOrderByIDUseCase
+	createRMAUC             *usecase.CreateRMAUseCase
+	approveRMAUC            *usecase.ApproveRMAUseCase
+	rejectRMAUC             *usecase.RejectRMAUseCase
+	cancelRMAUC             *usecase.CancelRMAUseCase
+	receiveRMAUC            *usecase.ReceiveRMAUseCase
+	inspectRMAUC            *usecase.InspectRMAUseCase
+	applyDispositionUC      *usecase.ApplyDispositionUseCase
+	billingUC               *usecase.BillingUseCase
+	generateCreditMemoUC    *usecase.GenerateCreditMemoFromRMAUseCase
+	creditMemoStatusUC      *usecase.CreditMemoStatusUpdateUseCase
+	getCreditMemoUC         *usecase.GetCreditMemoUseCase
 	generateReplacementSOUC *usecase.GenerateReplacementSOUseCase
-	submitRMAForApprovalUC *usecase.SubmitRMAForApprovalUseCase
-	shipRMAUC              *usecase.ShipRMAUseCase
+	submitRMAForApprovalUC  *usecase.SubmitRMAForApprovalUseCase
+	shipRMAUC               *usecase.ShipRMAUseCase
 	addRMANoteUC            *usecase.AddRMANoteUseCase
 	listRMANotesUC          *usecase.ListRMANotesUseCase
 	listRMAStatusHistoryUC  *usecase.ListRMAStatusHistoryUseCase
@@ -173,15 +173,15 @@ type OrderStatusHistoryResponse struct {
 }
 
 type ReturnOrderDetailResponse struct {
-	ID                  uuid.UUID  `json:"id"`
-	TenantID            uuid.UUID  `json:"tenant_id"`
-	ReturnOrderID       uuid.UUID  `json:"return_order_id"`
-	SalesOrderDetailID *uuid.UUID  `json:"sales_order_detail_id,omitempty"`
+	ID                 uuid.UUID  `json:"id"`
+	TenantID           uuid.UUID  `json:"tenant_id"`
+	ReturnOrderID      uuid.UUID  `json:"return_order_id"`
+	SalesOrderDetailID *uuid.UUID `json:"sales_order_detail_id,omitempty"`
 	ProductID          uuid.UUID  `json:"product_id"`
 	OrderedQty         float64    `json:"ordered_qty"`
 	ShippedQty         float64    `json:"shipped_qty"`
-	ReturnedQty         float64    `json:"returned_qty"`
-	ReceivedQty         float64    `json:"received_qty"`
+	ReturnedQty        float64    `json:"returned_qty"`
+	ReceivedQty        float64    `json:"received_qty"`
 	AcceptedQty        float64    `json:"accepted_qty"`
 	RejectedQty        float64    `json:"rejected_qty"`
 	DispositionCode    *int16     `json:"disposition_code,omitempty"`
@@ -205,7 +205,7 @@ type ReturnOrderResponse struct {
 	RequestedAt    *time.Time                  `json:"requested_at,omitempty"`
 	ApprovedAt     *time.Time                  `json:"approved_at,omitempty"`
 	ShippedAt      *time.Time                  `json:"shipped_at,omitempty"`
-	ReceivedAt    *time.Time                  `json:"received_at,omitempty"`
+	ReceivedAt     *time.Time                  `json:"received_at,omitempty"`
 	CompletedAt    *time.Time                  `json:"completed_at,omitempty"`
 	ReturnReason   string                      `json:"return_reason"`
 	CreatedBy      *uuid.UUID                  `json:"created_by,omitempty"`
@@ -248,34 +248,34 @@ func NewHandler(
 	listRMAStatusHistoryUC *usecase.ListRMAStatusHistoryUseCase,
 ) *Handler {
 	return &Handler{
-		getOrdersUC:            getUC,
-		getOrderByIDUC:         getOrderByIDUC,
-		createOrderUC:          createUC,
-		updateOrderUC:          updateUC,
-		orderWorkflowUC:        workflowUC,
-		allocateOrderUC:        allocateUC,
-		getPurchaseOrdersUC:    getPurchaseOrdersUC,
-		getPurchaseOrderByIDUC: getPurchaseOrderByIDUC,
-		createPurchaseOrderUC:  createPurchaseOrderUC,
-		confirmPurchaseOrderUC: confirmPurchaseOrderUC,
-		listAllocationsUC:      listAllocationsUC,
-		listStatusHistoryUC:    listStatusHistoryUC,
-		listReturnOrdersUC:     listReturnOrdersUC,
-		getReturnOrderByIDUC:   getReturnOrderByIDUC,
-		createRMAUC:            createRMAUC,
-		approveRMAUC:           approveRMAUC,
-		rejectRMAUC:            rejectRMAUC,
-		cancelRMAUC:            cancelRMAUC,
-		receiveRMAUC:           receiveRMAUC,
-		inspectRMAUC:           inspectRMAUC,
-		applyDispositionUC:     applyDispositionUC,
-		billingUC:              billingUC,
-		generateCreditMemoUC:  generateCreditMemoUC,
-		creditMemoStatusUC:     creditMemoStatusUC,
-		getCreditMemoUC:       getCreditMemoUC,
+		getOrdersUC:             getUC,
+		getOrderByIDUC:          getOrderByIDUC,
+		createOrderUC:           createUC,
+		updateOrderUC:           updateUC,
+		orderWorkflowUC:         workflowUC,
+		allocateOrderUC:         allocateUC,
+		getPurchaseOrdersUC:     getPurchaseOrdersUC,
+		getPurchaseOrderByIDUC:  getPurchaseOrderByIDUC,
+		createPurchaseOrderUC:   createPurchaseOrderUC,
+		confirmPurchaseOrderUC:  confirmPurchaseOrderUC,
+		listAllocationsUC:       listAllocationsUC,
+		listStatusHistoryUC:     listStatusHistoryUC,
+		listReturnOrdersUC:      listReturnOrdersUC,
+		getReturnOrderByIDUC:    getReturnOrderByIDUC,
+		createRMAUC:             createRMAUC,
+		approveRMAUC:            approveRMAUC,
+		rejectRMAUC:             rejectRMAUC,
+		cancelRMAUC:             cancelRMAUC,
+		receiveRMAUC:            receiveRMAUC,
+		inspectRMAUC:            inspectRMAUC,
+		applyDispositionUC:      applyDispositionUC,
+		billingUC:               billingUC,
+		generateCreditMemoUC:    generateCreditMemoUC,
+		creditMemoStatusUC:      creditMemoStatusUC,
+		getCreditMemoUC:         getCreditMemoUC,
 		generateReplacementSOUC: generateReplacementSOUC,
-		submitRMAForApprovalUC: submitRMAForApprovalUC,
-		shipRMAUC:              shipRMAUC,
+		submitRMAForApprovalUC:  submitRMAForApprovalUC,
+		shipRMAUC:               shipRMAUC,
 		addRMANoteUC:            addRMANoteUC,
 		listRMANotesUC:          listRMANotesUC,
 		listRMAStatusHistoryUC:  listRMAStatusHistoryUC,
@@ -416,9 +416,9 @@ func toReturnOrderResponse(order *domain.ReturnOrder) ReturnOrderResponse {
 			reasonCode = &value
 		}
 		details = append(details, ReturnOrderDetailResponse{
-			ID:                  line.ID,
-			TenantID:            line.TenantID,
-			ReturnOrderID:       line.ReturnOrderID,
+			ID:                 line.ID,
+			TenantID:           line.TenantID,
+			ReturnOrderID:      line.ReturnOrderID,
 			SalesOrderDetailID: line.SalesOrderDetailID,
 			ProductID:          line.ProductID,
 			OrderedQty:         line.OrderedQty,
@@ -428,7 +428,7 @@ func toReturnOrderResponse(order *domain.ReturnOrder) ReturnOrderResponse {
 			AcceptedQty:        line.AcceptedQty,
 			RejectedQty:        line.RejectedQty,
 			DispositionCode:    dispositionCode,
-			ReasonCode:          reasonCode,
+			ReasonCode:         reasonCode,
 			ReturnCondition:    condition,
 			LineStatus:         int16(line.LineStatus),
 		})
@@ -452,8 +452,8 @@ func toReturnOrderResponse(order *domain.ReturnOrder) ReturnOrderResponse {
 		CompletedAt:    order.CompletedAt,
 		ReturnReason:   order.ReturnReason,
 		CreatedBy:      order.CreatedBy,
-		CreatedAt:       order.CreatedAt,
-		Details:         details,
+		CreatedAt:      order.CreatedAt,
+		Details:        details,
 	}
 }
 
@@ -1198,18 +1198,18 @@ func (h *Handler) GetReturnOrderByID(c *gin.Context) {
 
 type CreateRMALineRequest struct {
 	SalesOrderDetailID string  `json:"sales_order_detail_id" validate:"omitempty,uuid"`
-	ProductID         string  `json:"product_id"              validate:"required,uuid"`
-	ReturnedQty       float64 `json:"returned_qty"            validate:"required,positive_qty"`
+	ProductID          string  `json:"product_id"              validate:"required,uuid"`
+	ReturnedQty        float64 `json:"returned_qty"            validate:"required,positive_qty"`
 	ReasonCode         *int16  `json:"reason_code"             validate:"omitempty,min=1"`
 }
 
 type CreateRMARequest struct {
-	ReturnType   string                `json:"return_type"    validate:"omitempty"`
-	CustomerID   string                `json:"customer_id"   validate:"required,uuid"`
-	SalesOrderID string                `json:"sales_order_id" validate:"omitempty,uuid"`
-	ShipmentID   string                `json:"shipment_id"   validate:"omitempty,uuid"`
+	ReturnType   string                 `json:"return_type"    validate:"omitempty"`
+	CustomerID   string                 `json:"customer_id"   validate:"required,uuid"`
+	SalesOrderID string                 `json:"sales_order_id" validate:"omitempty,uuid"`
+	ShipmentID   string                 `json:"shipment_id"   validate:"omitempty,uuid"`
 	ReasonCode   int16                  `json:"reason_code"    validate:"omitempty,min=1"`
-	Reason       string                `json:"reason"         validate:"omitempty"`
+	Reason       string                 `json:"reason"         validate:"omitempty"`
 	Lines        []CreateRMALineRequest `json:"lines"          validate:"required,min=1,dive"`
 }
 
@@ -1567,10 +1567,10 @@ func (h *Handler) ApplyDisposition(c *gin.Context) {
 		})
 	}
 	response.OK(c, "disposition applied", gin.H{
-		"return_id":      out.ReturnOrderID,
-		"return_no":      out.ReturnNo,
-		"return_status":  int16(out.ReturnStatus),
-		"dispositions":   resultLines,
+		"return_id":     out.ReturnOrderID,
+		"return_no":     out.ReturnNo,
+		"return_status": int16(out.ReturnStatus),
+		"dispositions":  resultLines,
 	})
 }
 
@@ -1595,9 +1595,9 @@ func (h *Handler) GenerateCreditMemo(c *gin.Context) {
 		return
 	}
 	response.Created(c, "credit memo generated", gin.H{
-		"credit_memo_id":   out.CreditMemoID,
-		"credit_memo_no":   out.CreditMemoNo,
-		"total_amount":     out.TotalAmount,
+		"credit_memo_id": out.CreditMemoID,
+		"credit_memo_no": out.CreditMemoNo,
+		"total_amount":   out.TotalAmount,
 	})
 }
 
@@ -1617,8 +1617,8 @@ func (h *Handler) ApproveCreditMemo(c *gin.Context) {
 		return
 	}
 	response.OK(c, "credit memo approved", gin.H{
-		"id":                memo.ID,
-		"credit_memo_no":    memo.CreditMemoNo,
+		"id":                 memo.ID,
+		"credit_memo_no":     memo.CreditMemoNo,
 		"credit_memo_status": string(memo.CreditMemoStatus),
 	})
 }
@@ -1645,8 +1645,8 @@ func (h *Handler) CancelCreditMemo(c *gin.Context) {
 		return
 	}
 	response.OK(c, "credit memo cancelled", gin.H{
-		"id":                memo.ID,
-		"credit_memo_no":    memo.CreditMemoNo,
+		"id":                 memo.ID,
+		"credit_memo_no":     memo.CreditMemoNo,
 		"credit_memo_status": string(memo.CreditMemoStatus),
 	})
 }
@@ -1841,7 +1841,7 @@ func (h *Handler) ListRMANotes(c *gin.Context) {
 	}
 	type NoteResponse struct {
 		ID            uuid.UUID  `json:"id"`
-		ReturnOrderID uuid.UUID `json:"return_order_id"`
+		ReturnOrderID uuid.UUID  `json:"return_order_id"`
 		NoteType      string     `json:"note_type"`
 		Content       string     `json:"content"`
 		CreatedBy     *uuid.UUID `json:"created_by,omitempty"`
@@ -1878,12 +1878,12 @@ func (h *Handler) ListRMAStatusHistory(c *gin.Context) {
 	}
 	type StatusHistoryResponse struct {
 		ID            uuid.UUID  `json:"id"`
-		ReturnOrderID uuid.UUID `json:"return_order_id"`
-		OldStatus     *int16    `json:"old_status,omitempty"`
-		NewStatus     int16     `json:"new_status"`
-		Remarks       string    `json:"remarks,omitempty"`
+		ReturnOrderID uuid.UUID  `json:"return_order_id"`
+		OldStatus     *int16     `json:"old_status,omitempty"`
+		NewStatus     int16      `json:"new_status"`
+		Remarks       string     `json:"remarks,omitempty"`
 		ChangedBy     *uuid.UUID `json:"changed_by,omitempty"`
-		ChangedAt     time.Time `json:"changed_at"`
+		ChangedAt     time.Time  `json:"changed_at"`
 	}
 	dtos := make([]StatusHistoryResponse, 0, len(history))
 	for _, h := range history {
@@ -2087,7 +2087,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			billing.POST("/ar/invoices/generate", middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate), h.GenerateARInvoice)
 			billing.GET("/ar/invoices", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.ListARInvoices)
 			billing.GET("/ar/invoices/:id", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.GetARInvoice)
+			billing.PUT("/ar/invoices/:id", middleware.RequireAnyPermission(rbac.PermissionBillingARInvoiceEdit, rbac.PermissionBillingARInvoiceTaxEdit, rbac.PermissionBillingARInvoiceDiscountEdit), h.EditARInvoice)
+			billing.GET("/ar/invoices/:id/pdf", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.DownloadARInvoicePDF)
 			billing.GET("/ar/invoices/:id/export/pdf", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.ExportARInvoicePDF)
+			billing.POST("/ar/invoices/:id/regenerate-pdf", middleware.RequirePermission(rbac.PermissionBillingARInvoiceApprove), h.RegenerateARInvoicePDF)
 			billing.POST("/ar/invoices/:id/approve", middleware.RequirePermission(rbac.PermissionBillingARInvoiceApprove), h.ApproveARInvoice)
 			billing.POST("/ar/invoices/:id/cancel", middleware.RequirePermission(rbac.PermissionBillingARInvoiceCancel), h.CancelARInvoice)
 			billing.POST("/ar/invoices/:id/mark-paid", middleware.RequirePermission(rbac.PermissionBillingARInvoiceMarkPaid), h.MarkARInvoicePaid)
