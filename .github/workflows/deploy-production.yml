@@ -90,6 +90,12 @@ jobs:
             echo "Pulling latest image..."
             docker compose -f docker-compose.production.yml pull
 
+            echo "Applying migrations and base seed..."
+            docker compose -f docker-compose.production.yml run --rm \
+              -e SEED_MODE=base \
+              --entrypoint /wms-seeder \
+              wms-backend
+
             echo "Starting container..."
             docker compose -f docker-compose.production.yml up -d --remove-orphans
 

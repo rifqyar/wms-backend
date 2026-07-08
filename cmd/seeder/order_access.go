@@ -14,7 +14,7 @@ func SeedOrderAccessOnly() error {
 	if err != nil {
 		return err
 	}
-	return seedIAMMaster(data)
+	return seedIAMMaster(data, false)
 }
 
 func loadExistingTenantWarehouseData() (*seededData, error) {

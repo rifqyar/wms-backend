@@ -39,20 +39,20 @@ func main() {
 		log_.Fatal("failed to initialize database manager", zap.Error(err))
 	}
 
-	resetData := strings.EqualFold(os.Getenv("SEED_RESET"), "true") ||
-		strings.EqualFold(os.Getenv("SEED_RESET"), "1") ||
-		strings.EqualFold(os.Getenv("RESET_DATA"), "true") ||
-		strings.EqualFold(os.Getenv("RESET_DATA"), "1")
+	seedMode := strings.ToLower(strings.TrimSpace(os.Getenv("SEED_MODE")))
+	if seedMode == "" {
+		seedMode = "base"
+	}
+	resetData := envBool("SEED_RESET") || envBool("RESET_DATA")
 
-	log_.Info("starting master-data seeder...", zap.Bool("reset_data", resetData))
+	log_.Info("starting seeder...", zap.String("mode", seedMode), zap.Bool("reset_data", resetData))
 
 	log_.Info("--- Applying migrations ---")
 	if err := dbManager.RunMigrations(); err != nil {
 		log_.Fatal("failed to apply migrations", zap.Error(err))
 	}
 
-	orderAccessOnly := strings.EqualFold(os.Getenv("SEED_ORDER_ACCESS_ONLY"), "true") ||
-		strings.EqualFold(os.Getenv("SEED_ORDER_ACCESS_ONLY"), "1")
+	orderAccessOnly := envBool("SEED_ORDER_ACCESS_ONLY")
 	if orderAccessOnly {
 		log_.Info("--- Seeding OMS order access only ---")
 		if err := SeedOrderAccessOnly(); err != nil {
@@ -71,10 +71,44 @@ func main() {
 		log_.Info("--- Skipping reset; idempotent seed only ---")
 	}
 
-	log_.Info("--- Seeding master data only ---")
-	if _, err := SeedMasterData(); err != nil {
-		log_.Fatal("failed to seed master data", zap.Error(err))
+	switch seedMode {
+	case "base":
+		log_.Info("--- Seeding base data ---")
+		if _, err := SeedBaseData(); err != nil {
+			log_.Fatal("failed to seed base data", zap.Error(err))
+		}
+	case "users":
+		log_.Info("--- Seeding users ---")
+		data, err := SeedBaseData()
+		if err != nil {
+			log_.Fatal("failed to seed base data before users", zap.Error(err))
+		}
+		if err := SeedUserData(data); err != nil {
+			log_.Fatal("failed to seed users", zap.Error(err))
+		}
+	case "demo":
+		log_.Info("--- Seeding demo data ---")
+		data, err := SeedBaseData()
+		if err != nil {
+			log_.Fatal("failed to seed base data before demo", zap.Error(err))
+		}
+		if err := SeedDemoData(data); err != nil {
+			log_.Fatal("failed to seed demo data", zap.Error(err))
+		}
+	case "all":
+		log_.Info("--- Seeding base, users, and demo data ---")
+		if _, err := SeedMasterData(); err != nil {
+			log_.Fatal("failed to seed all data", zap.Error(err))
+		}
+	default:
+		log_.Fatal("unsupported SEED_MODE", zap.String("mode", seedMode))
 	}
 
-	log_.Info("Master data reset and seed completed successfully!")
+	log_.Info("Seeder completed successfully!", zap.String("mode", seedMode))
+}
+
+func envBool(key string) bool {
+	return strings.EqualFold(os.Getenv(key), "true") ||
+		strings.EqualFold(os.Getenv(key), "1") ||
+		strings.EqualFold(os.Getenv(key), "yes")
 }

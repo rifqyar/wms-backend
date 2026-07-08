@@ -60,6 +60,11 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 		integration.POST("/test-connection", middleware.RequirePermission(writePerm), h.TestConnection)
 		integration.POST("/purchase-orders/pull", middleware.RequirePermission(writePerm), h.PullPurchaseOrders)
 		integration.POST("/delivery-orders/pull", middleware.RequirePermission(writePerm), h.PullDeliveryOrders)
+		integration.GET("/delivery-orders/imported", middleware.RequirePermission(viewPerm), h.DeliveryOrders)
+		integration.GET("/delivery-orders/:id/mapping", middleware.RequirePermission(viewPerm), h.DeliveryOrderMapping)
+		integration.POST("/goods-receipts/:receiving_id/push", middleware.RequirePermission(writePerm), h.PushGoodsReceiptByReceiving)
+		integration.GET("/goods-receipts", middleware.RequirePermission(viewPerm), h.GoodsReceipts)
+		integration.GET("/goods-receipts/:id/status", middleware.RequirePermission(viewPerm), h.GoodsReceiptStatus)
 		integration.POST("/goods-receipts/push", middleware.RequirePermission(writePerm), h.PushGoodsReceipt)
 		integration.POST("/pod/push", middleware.RequirePermission(writePerm), h.PushPOD)
 		integration.GET("/sync-logs", middleware.RequirePermission(viewPerm), h.SyncLogs)
@@ -261,6 +266,86 @@ func (h *Handler) PushGoodsReceipt(c *gin.Context) {
 	}
 	result, err := h.service.PushGoodsReceipt(shared.ContextFromGin(c), tenantID, erpType, req)
 	respondOperation(c, result, err)
+}
+
+func (h *Handler) PushGoodsReceiptByReceiving(c *gin.Context) {
+	receivingID, err := uuid.Parse(c.Param("receiving_id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid receiving id"))
+		return
+	}
+	tenantID, erpType, ok := operationScope(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.PushGoodsReceiptByReceiving(shared.ContextFromGin(c), tenantID, erpType, receivingID, warehouseIDFromContext(c))
+	respondOperation(c, result, err)
+}
+
+func (h *Handler) GoodsReceipts(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	rows, err := h.service.ListGoodsReceipts(shared.ContextFromGin(c), tenantID, limit(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP goods receipts retrieved", rows)
+}
+
+func (h *Handler) DeliveryOrders(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	rows, err := h.service.ListDeliveryOrders(shared.ContextFromGin(c), tenantID, limit(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP delivery orders retrieved", rows)
+}
+
+func (h *Handler) DeliveryOrderMapping(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid delivery order import id"))
+		return
+	}
+	row, err := h.service.GetDeliveryOrderMapping(shared.ContextFromGin(c), tenantID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP delivery order mapping retrieved", row)
+}
+
+func (h *Handler) GoodsReceiptStatus(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid receiving id"))
+		return
+	}
+	row, err := h.service.GetGoodsReceiptStatus(shared.ContextFromGin(c), tenantID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP goods receipt status retrieved", row)
 }
 
 func (h *Handler) PushPOD(c *gin.Context) {
@@ -495,6 +580,21 @@ func tenantIDFromRequest(c *gin.Context, raw string) (uuid.UUID, error) {
 
 func currentUserID(c *gin.Context) *uuid.UUID {
 	raw := c.GetString("user_id")
+	if raw == "" {
+		return nil
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return nil
+	}
+	return &id
+}
+
+func warehouseIDFromContext(c *gin.Context) *uuid.UUID {
+	raw := c.GetString(middleware.CtxWarehouseID)
+	if raw == "" {
+		raw = c.GetHeader(middleware.HeaderWarehouseID)
+	}
 	if raw == "" {
 		return nil
 	}

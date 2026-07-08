@@ -292,7 +292,32 @@ func sapNumber(raw any) float64 {
 func (a *SAPB1) goodsReceiptPayload(receipt GoodsReceipt) map[string]any {
 	lines := make([]map[string]any, 0, len(receipt.Lines))
 	for _, line := range receipt.Lines {
-		lines = append(lines, map[string]any{"ItemCode": line.ItemCode, "WarehouseCode": line.WarehouseCode, "Quantity": line.Quantity, "UoMCode": line.UOM})
+		row := map[string]any{"ItemCode": line.ItemCode, "WarehouseCode": line.WarehouseCode, "Quantity": line.Quantity, "UoMCode": line.UOM}
+		if receipt.ExternalDocEntry != "" {
+			row["BaseEntry"] = receipt.ExternalDocEntry
+		}
+		if line.BaseLine > 0 {
+			row["BaseLine"] = line.BaseLine
+		}
+		if len(line.BatchNumbers) > 0 {
+			batches := make([]map[string]any, 0, len(line.BatchNumbers))
+			for _, batchNo := range line.BatchNumbers {
+				batches = append(batches, map[string]any{"BatchNumber": batchNo})
+			}
+			row["BatchNumbers"] = batches
+		}
+		if len(line.SerialNumbers) > 0 {
+			serials := make([]map[string]any, 0, len(line.SerialNumbers))
+			for _, serialNo := range line.SerialNumbers {
+				serials = append(serials, map[string]any{"InternalSerialNumber": serialNo})
+			}
+			row["SerialNumbers"] = serials
+		}
+		lines = append(lines, row)
 	}
-	return map[string]any{"DocDate": receipt.PostingDate.Format("2006-01-02"), "U_AVOLEX_GRNo": receipt.ReceiptNo, "U_AVOLEX_SourceDocNo": receipt.ExternalDocNo, "DocumentLines": lines}
+	payload := map[string]any{"DocDate": receipt.PostingDate.Format("2006-01-02"), "U_AVOLEX_GRNo": receipt.ReceiptNo, "U_AVOLEX_SourceDocNo": receipt.ExternalDocNo, "DocumentLines": lines}
+	if receipt.Reference != "" {
+		payload["U_AVOLEX_ReceivingRef"] = receipt.Reference
+	}
+	return payload
 }

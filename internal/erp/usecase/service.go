@@ -240,10 +240,15 @@ func (s *Service) PullDeliveryOrders(ctx context.Context, tenantID uuid.UUID, er
 	}
 	imported, dup := 0, 0
 	for _, do := range dos {
-		payload := mustJSON(do, map[string]any{})
-		ok, err := s.repo.UpsertImportedDocument(ctx, &domain.ImportedDocument{TenantID: tenantID, AdapterType: erpType, ExternalObjectType: "delivery_order", ExternalDocEntry: do.DocEntry, ExternalDocNo: do.DocNo, Direction: "inbound", Status: "IMPORTED", LocalObjectType: "outbound_request", Payload: payload})
+		doc, ok, err := s.repo.ImportDeliveryOrder(ctx, tenantID, erpType, do)
 		if err != nil {
-			return nil, err
+			payload := mustJSON(map[string]any{"delivery_order": do, "error": err.Error()}, map[string]any{})
+			s.recordFailure(ctx, tenantID, erpType, "ERP_DO_IMPORT_FAILED", err.Error(), payload)
+			continue
+		}
+		if doc != nil && doc.Status == "FAILED_MAPPING" {
+			s.recordFailure(ctx, tenantID, erpType, "ERP_MAPPING_FAILED", "delivery order mapping failed for "+do.DocNo, doc.Payload)
+			continue
 		}
 		if ok {
 			imported++
@@ -263,7 +268,11 @@ func (s *Service) PushGoodsReceipt(ctx context.Context, tenantID uuid.UUID, erpT
 	}
 	start := time.Now()
 	payload := mustJSON(receipt, map[string]any{})
-	ok, err := s.repo.UpsertImportedDocument(ctx, &domain.ImportedDocument{TenantID: tenantID, AdapterType: erpType, ExternalObjectType: "goods_receipt", ExternalDocNo: receipt.ExternalDocNo, Direction: "outbound", Status: "QUEUED", LocalObjectType: "goods_receipt", Payload: payload})
+	idempotencyDocNo := receipt.ReceiptNo
+	if idempotencyDocNo == "" {
+		idempotencyDocNo = receipt.ExternalDocNo
+	}
+	ok, err := s.repo.UpsertImportedDocument(ctx, &domain.ImportedDocument{TenantID: tenantID, AdapterType: erpType, ExternalObjectType: "goods_receipt", ExternalDocEntry: receipt.ExternalDocEntry, ExternalDocNo: idempotencyDocNo, Direction: "outbound", Status: "QUEUED", LocalObjectType: "goods_receipt", Payload: payload})
 	if err != nil {
 		return nil, err
 	}
@@ -277,6 +286,57 @@ func (s *Service) PushGoodsReceipt(ctx context.Context, tenantID uuid.UUID, erpT
 		s.recordFailure(ctx, tenantID, erpType, "ERP_PUSH_FAILED", err.Error(), payload)
 		return nil, err
 	}
+	s.payload(ctx, tenantID, erpType, &conn.ID, "goods_receipts", "outbound", receipt, result, 200, time.Since(start))
+	s.finishSync(ctx, tenantID, erpType, "goods_receipt", "outbound", "SUCCESS", start, 1, 0, "")
+	return &OperationResult{AdapterType: erpType, Operation: "push_goods_receipt", Status: "SUCCESS", Pushed: result.Accepted, Message: result.Message, Documents: result}, nil
+}
+
+func (s *Service) PushGoodsReceiptByReceiving(ctx context.Context, tenantID uuid.UUID, erpType domain.ERPType, receivingID uuid.UUID, warehouseID *uuid.UUID) (*OperationResult, error) {
+	receipt, receivingWarehouseID, err := s.repo.BuildGoodsReceiptFromReceiving(ctx, tenantID, receivingID)
+	if err != nil {
+		return nil, err
+	}
+	if warehouseID != nil && *warehouseID != receivingWarehouseID {
+		return nil, apperr.ErrForbidden("receiving document is outside the selected warehouse")
+	}
+	conn, ad, err := s.adapter(ctx, tenantID, erpType)
+	if err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	payload := mustJSON(receipt, map[string]any{})
+	doc := &domain.ImportedDocument{
+		TenantID:           tenantID,
+		AdapterType:        erpType,
+		ExternalObjectType: "goods_receipt",
+		ExternalDocEntry:   receipt.ExternalDocEntry,
+		ExternalDocNo:      receipt.ReceiptNo,
+		Direction:          "outbound",
+		Status:             "ERPGRPostingRequested",
+		LocalObjectType:    "receiving",
+		LocalObjectID:      &receivingID,
+		Payload:            payload,
+	}
+	inserted, err := s.repo.UpsertImportedDocument(ctx, doc)
+	if err != nil {
+		return nil, err
+	}
+	if !inserted {
+		s.finishSync(ctx, tenantID, erpType, "goods_receipt", "outbound", "DUPLICATE_DOCUMENT", start, 0, 1, "")
+		s.recordFailure(ctx, tenantID, erpType, "ERP_DUPLICATE_BLOCKED", "goods receipt has already been queued or posted for this receiving document", payload)
+		return &OperationResult{AdapterType: erpType, Operation: "push_goods_receipt", Status: "DUPLICATE_DOCUMENT", Duplicates: 1, Pushed: false, Message: "goods receipt already queued or posted"}, nil
+	}
+
+	result, err := ad.PushGoodsReceipt(ctx, *receipt)
+	if err != nil {
+		failPayload := mustJSON(map[string]any{"request": receipt, "error": err.Error()}, map[string]any{})
+		_ = s.repo.UpdateImportedDocumentStatus(ctx, tenantID, doc.ID, "ERPGRPostingFailed", failPayload, &receivingID)
+		s.finishSync(ctx, tenantID, erpType, "goods_receipt", "outbound", "FAILED", start, 0, 0, err.Error())
+		s.recordFailure(ctx, tenantID, erpType, "ERP_GR_POST_FAILED", err.Error(), payload)
+		return nil, err
+	}
+	responsePayload := mustJSON(map[string]any{"request": receipt, "response": result}, map[string]any{})
+	_ = s.repo.UpdateImportedDocumentStatus(ctx, tenantID, doc.ID, "ERPGRPosted", responsePayload, &receivingID)
 	s.payload(ctx, tenantID, erpType, &conn.ID, "goods_receipts", "outbound", receipt, result, 200, time.Since(start))
 	s.finishSync(ctx, tenantID, erpType, "goods_receipt", "outbound", "SUCCESS", start, 1, 0, "")
 	return &OperationResult{AdapterType: erpType, Operation: "push_goods_receipt", Status: "SUCCESS", Pushed: result.Accepted, Message: result.Message, Documents: result}, nil
@@ -314,6 +374,22 @@ func (s *Service) ListSyncLogs(ctx context.Context, tenantID uuid.UUID, limit in
 
 func (s *Service) ListPayloadLogs(ctx context.Context, tenantID uuid.UUID, limit int) ([]domain.PayloadLog, error) {
 	return s.repo.ListPayloadLogs(ctx, tenantID, limit)
+}
+
+func (s *Service) ListGoodsReceipts(ctx context.Context, tenantID uuid.UUID, limit int) ([]domain.ImportedDocument, error) {
+	return s.repo.ListImportedDocumentsByObject(ctx, tenantID, "goods_receipt", "outbound", limit)
+}
+
+func (s *Service) ListDeliveryOrders(ctx context.Context, tenantID uuid.UUID, limit int) ([]domain.ImportedDocument, error) {
+	return s.repo.ListImportedDocumentsByObject(ctx, tenantID, "delivery_order", "inbound", limit)
+}
+
+func (s *Service) GetDeliveryOrderMapping(ctx context.Context, tenantID, id uuid.UUID) (*domain.ImportedDocument, error) {
+	return s.repo.GetImportedDocumentByID(ctx, tenantID, id)
+}
+
+func (s *Service) GetGoodsReceiptStatus(ctx context.Context, tenantID, receivingID uuid.UUID) (*domain.ImportedDocument, error) {
+	return s.repo.GetImportedDocumentByLocalObject(ctx, tenantID, "goods_receipt", "outbound", receivingID)
 }
 
 func (s *Service) ListErrorLogs(ctx context.Context, tenantID uuid.UUID, limit int) ([]domain.ErrorLog, error) {
