@@ -234,10 +234,17 @@ type ImportedDocument struct {
 	ExternalObjectType string     `gorm:"type:varchar(80);not null" json:"external_object_type"`
 	ExternalDocEntry   string     `gorm:"type:varchar(120)" json:"external_doc_entry,omitempty"`
 	ExternalDocNo      string     `gorm:"type:varchar(120);not null" json:"external_doc_no"`
+	ExternalDocNum     string     `gorm:"type:varchar(120)" json:"external_doc_num,omitempty"`
+	ExternalLineNum    *int       `gorm:"type:int" json:"external_line_num,omitempty"`
 	Direction          string     `gorm:"type:varchar(30);not null" json:"direction"`
 	Status             string     `gorm:"type:varchar(40);not null;default:'IMPORTED'" json:"status"`
 	LocalObjectType    string     `gorm:"type:varchar(120)" json:"local_object_type,omitempty"`
 	LocalObjectID      *uuid.UUID `gorm:"type:uuid" json:"local_object_id,omitempty"`
+	AvolexEntityType   string     `gorm:"type:varchar(120)" json:"avolex_entity_type,omitempty"`
+	AvolexEntityID     *uuid.UUID `gorm:"type:uuid" json:"avolex_entity_id,omitempty"`
+	IdempotencyKey     string     `gorm:"type:varchar(255)" json:"idempotency_key,omitempty"`
+	FailedField        string     `gorm:"type:varchar(120)" json:"failed_field,omitempty"`
+	ErrorCode          string     `gorm:"type:varchar(80)" json:"error_code,omitempty"`
 	Payload            []byte     `gorm:"type:jsonb;not null;default:'{}'" json:"payload"`
 	CreatedAt          time.Time  `gorm:"type:timestamptz;not null;default:now()" json:"created_at"`
 	UpdatedAt          time.Time  `gorm:"type:timestamptz;not null;default:now()" json:"updated_at"`

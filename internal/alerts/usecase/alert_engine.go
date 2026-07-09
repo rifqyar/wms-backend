@@ -209,6 +209,9 @@ func (e *AlertEngine) EvaluateScheduledRules(ctx context.Context) error {
 	if err := e.EvaluateStuckTasks(ctx); err != nil {
 		e.log.Error("alert stuck task rule failed", zap.Error(err))
 	}
+	if err := e.EvaluateERPIntegration(ctx); err != nil {
+		e.log.Error("alert ERP integration rule failed", zap.Error(err))
+	}
 	return nil
 }
 
@@ -568,6 +571,101 @@ LIMIT 300
 		}
 	}
 	return nil
+}
+
+func (e *AlertEngine) EvaluateERPIntegration(ctx context.Context) error {
+	type row struct {
+		ID           uuid.UUID
+		TenantID     uuid.UUID
+		ERPType      string
+		ErrorType    string
+		ErrorMessage string
+		ErrorPayload []byte
+		CreatedAt    time.Time
+	}
+	var rows []row
+	if err := e.db.WithContext(ctx).Raw(`
+SELECT id, tenant_id, erp_type, error_type, error_message, error_payload, created_at
+FROM integration.erp_error_logs
+WHERE resolved = FALSE
+  AND error_type IN (
+	'ERP_PO_IMPORT_FAILED',
+	'ERP_DO_IMPORT_FAILED',
+	'ERP_GR_POST_FAILED',
+	'ERP_POD_POST_FAILED',
+	'ERP_MAPPING_FAILED',
+	'ERP_DUPLICATE_BLOCKED',
+	'ERP_RETRY_LIMIT_EXCEEDED'
+  )
+ORDER BY created_at DESC
+LIMIT 300
+`).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		alertType, severity, ok := erpAlertForError(row.ErrorType)
+		if !ok {
+			continue
+		}
+		meta, _ := json.Marshal(map[string]any{
+			"erp_error_log_id": row.ID,
+			"erp_type":         row.ERPType,
+			"error_type":       row.ErrorType,
+			"error_message":    row.ErrorMessage,
+			"payload":          json.RawMessage(defaultJSON(row.ErrorPayload)),
+			"created_at":       row.CreatedAt,
+		})
+		if err := e.repo.RaiseOrTouch(ctx, alertRepo.RaiseAlertInput{
+			TenantID: row.TenantID, AlertType: alertType, Severity: severity,
+			EntityType: "ERPIntegration", EntityID: row.ID.String(), DedupeKey: fmt.Sprintf("%s:%s:%s", alertType, row.ERPType, row.ErrorMessage),
+			Title: erpAlertTitle(alertType), Description: firstNonEmpty(row.ErrorMessage, string(alertType)), Metadata: meta,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func erpAlertForError(errorType string) (projection_domain.AlertType, projection_domain.AlertSeverity, bool) {
+	switch strings.ToUpper(strings.TrimSpace(errorType)) {
+	case "ERP_PO_IMPORT_FAILED":
+		return projection_domain.AlertTypeERPPOImportFailed, projection_domain.AlertSeverityHigh, true
+	case "ERP_DO_IMPORT_FAILED":
+		return projection_domain.AlertTypeERPDOImportFailed, projection_domain.AlertSeverityHigh, true
+	case "ERP_GR_POST_FAILED":
+		return projection_domain.AlertTypeERPGRPostFailed, projection_domain.AlertSeverityHigh, true
+	case "ERP_POD_POST_FAILED":
+		return projection_domain.AlertTypeERPPODPostFailed, projection_domain.AlertSeverityHigh, true
+	case "ERP_MAPPING_FAILED":
+		return projection_domain.AlertTypeERPMappingFailed, projection_domain.AlertSeverityHigh, true
+	case "ERP_DUPLICATE_BLOCKED":
+		return projection_domain.AlertTypeERPDuplicateBlocked, projection_domain.AlertSeverityWarning, true
+	case "ERP_RETRY_LIMIT_EXCEEDED":
+		return projection_domain.AlertTypeERPRetryLimitExceeded, projection_domain.AlertSeverityCritical, true
+	default:
+		return "", "", false
+	}
+}
+
+func erpAlertTitle(alertType projection_domain.AlertType) string {
+	switch alertType {
+	case projection_domain.AlertTypeERPPOImportFailed:
+		return "ERP purchase order import failed"
+	case projection_domain.AlertTypeERPDOImportFailed:
+		return "ERP delivery order import failed"
+	case projection_domain.AlertTypeERPGRPostFailed:
+		return "ERP goods receipt posting failed"
+	case projection_domain.AlertTypeERPPODPostFailed:
+		return "ERP POD posting failed"
+	case projection_domain.AlertTypeERPMappingFailed:
+		return "ERP mapping failed"
+	case projection_domain.AlertTypeERPDuplicateBlocked:
+		return "ERP duplicate document blocked"
+	case projection_domain.AlertTypeERPRetryLimitExceeded:
+		return "ERP retry limit exceeded"
+	default:
+		return "ERP sync alert"
+	}
 }
 
 func parseOptionalUUID(raw string) *uuid.UUID {

@@ -84,11 +84,19 @@ type GoodsReceipt struct {
 }
 
 type ProofOfDelivery struct {
-	ExternalDocNo string    `json:"external_doc_no"`
-	PODNo         string    `json:"pod_no"`
-	DeliveredAt   time.Time `json:"delivered_at"`
-	RecipientName string    `json:"recipient_name"`
-	Status        string    `json:"status"`
+	ExternalDocEntry  string         `json:"external_doc_entry,omitempty"`
+	ExternalDocNo     string         `json:"external_doc_no"`
+	PODNo             string         `json:"pod_no"`
+	ShipmentNo        string         `json:"shipment_no,omitempty"`
+	DeliveredAt       time.Time      `json:"delivered_at"`
+	RecipientName     string         `json:"recipient_name"`
+	RecipientPhone    string         `json:"recipient_phone,omitempty"`
+	Status            string         `json:"status"`
+	DeliveryNotes     string         `json:"delivery_notes,omitempty"`
+	AttachmentRef     string         `json:"attachment_ref,omitempty"`
+	Exceptions        []string       `json:"exceptions,omitempty"`
+	DeliveredLines    []DocumentLine `json:"delivered_lines,omitempty"`
+	AvolexShipmentRef string         `json:"avolex_shipment_ref,omitempty"`
 }
 
 type PushResult struct {

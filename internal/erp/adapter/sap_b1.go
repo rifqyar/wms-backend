@@ -121,7 +121,7 @@ func (a *SAPB1) PushProofOfDelivery(ctx context.Context, pod ProofOfDelivery) (*
 	if err != nil {
 		return nil, err
 	}
-	payload := map[string]any{"U_AVOLEX_PODNo": pod.PODNo, "U_AVOLEX_PODStatus": pod.Status, "U_AVOLEX_Recipient": pod.RecipientName, "U_AVOLEX_DeliveredAt": pod.DeliveredAt.Format(time.RFC3339)}
+	payload := a.proofOfDeliveryPayload(pod)
 	var response map[string]any
 	if err := a.patch(ctx, session, "proof_of_delivery", pod.ExternalDocNo, payload, &response); err != nil {
 		return nil, err
@@ -318,6 +318,46 @@ func (a *SAPB1) goodsReceiptPayload(receipt GoodsReceipt) map[string]any {
 	payload := map[string]any{"DocDate": receipt.PostingDate.Format("2006-01-02"), "U_AVOLEX_GRNo": receipt.ReceiptNo, "U_AVOLEX_SourceDocNo": receipt.ExternalDocNo, "DocumentLines": lines}
 	if receipt.Reference != "" {
 		payload["U_AVOLEX_ReceivingRef"] = receipt.Reference
+	}
+	return payload
+}
+
+func (a *SAPB1) proofOfDeliveryPayload(pod ProofOfDelivery) map[string]any {
+	lines := make([]map[string]any, 0, len(pod.DeliveredLines))
+	for _, line := range pod.DeliveredLines {
+		row := map[string]any{
+			"LineNum":       line.LineNo,
+			"BaseLine":      line.BaseLine,
+			"ItemCode":      line.ItemCode,
+			"WarehouseCode": line.WarehouseCode,
+			"Quantity":      line.Quantity,
+			"UoMCode":       line.UOM,
+		}
+		if len(line.BatchNumbers) > 0 {
+			row["BatchNumbers"] = line.BatchNumbers
+		}
+		if len(line.SerialNumbers) > 0 {
+			row["SerialNumbers"] = line.SerialNumbers
+		}
+		lines = append(lines, row)
+	}
+	payload := map[string]any{
+		"U_AVOLEX_PODNo":       pod.PODNo,
+		"U_AVOLEX_PODStatus":   pod.Status,
+		"U_AVOLEX_Recipient":   pod.RecipientName,
+		"U_AVOLEX_DeliveredAt": pod.DeliveredAt.Format(time.RFC3339),
+		"U_AVOLEX_ShipmentNo":  pod.ShipmentNo,
+		"U_AVOLEX_Notes":       pod.DeliveryNotes,
+		"U_AVOLEX_Attachment":  pod.AttachmentRef,
+	}
+	if pod.RecipientPhone != "" {
+		payload["U_AVOLEX_RecipientPhone"] = pod.RecipientPhone
+	}
+	if len(pod.Exceptions) > 0 {
+		payload["U_AVOLEX_Exceptions"] = strings.Join(pod.Exceptions, "; ")
+	}
+	if len(lines) > 0 {
+		payload["U_AVOLEX_DeliveredLines"] = lines
 	}
 	return payload
 }

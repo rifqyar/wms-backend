@@ -586,6 +586,9 @@ func (uc *ConfirmDeliveryUseCase) Execute(ctx context.Context, input ConfirmDeli
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, shipment.ID, "Shipment", "ShipmentDelivered", map[string]any{
 			"shipment_id": shipment.ID.String(), "shipment_no": shipment.ShipmentNo, "receiver_name": input.ReceiverName, "pod_reference": input.PODReference,
 		})
+		_ = uc.emitOutboxEvent(txCtx, input.TenantID, shipment.ID, "Shipment", "AvolexPODConfirmed", map[string]any{
+			"shipment_id": shipment.ID.String(), "shipment_no": shipment.ShipmentNo, "receiver_name": input.ReceiverName, "pod_reference": input.PODReference, "delivered_at": receivedAt.Format(time.RFC3339),
+		})
 		output = ShipmentTransitionOutput{ShipmentID: shipment.ID, ShipmentNo: shipment.ShipmentNo, Status: shipment.ShipmentStatus.String()}
 		return nil
 	})

@@ -47,3 +47,7 @@ func (uc *ControlTowerUseCase) GetProductivity(ctx context.Context, tenantID, wa
 func (uc *ControlTowerUseCase) GetSystemHealth(ctx context.Context, tenantID uuid.UUID) (*domain.SystemHealth, error) {
 	return uc.repo.GetSystemHealth(ctx, tenantID)
 }
+
+func (uc *ControlTowerUseCase) GetERPSyncHealth(ctx context.Context, tenantID uuid.UUID) (*domain.ERPSyncHealth, error) {
+	return uc.repo.GetERPSyncHealth(ctx, tenantID)
+}

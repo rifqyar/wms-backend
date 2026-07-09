@@ -59,6 +59,8 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 		integration.GET("/adapters", middleware.RequirePermission(viewPerm), h.Types)
 		integration.POST("/test-connection", middleware.RequirePermission(writePerm), h.TestConnection)
 		integration.POST("/purchase-orders/pull", middleware.RequirePermission(writePerm), h.PullPurchaseOrders)
+		integration.GET("/purchase-orders/imported", middleware.RequirePermission(viewPerm), h.PurchaseOrders)
+		integration.GET("/purchase-orders/:id/mapping", middleware.RequirePermission(viewPerm), h.PurchaseOrderMapping)
 		integration.POST("/delivery-orders/pull", middleware.RequirePermission(writePerm), h.PullDeliveryOrders)
 		integration.GET("/delivery-orders/imported", middleware.RequirePermission(viewPerm), h.DeliveryOrders)
 		integration.GET("/delivery-orders/:id/mapping", middleware.RequirePermission(viewPerm), h.DeliveryOrderMapping)
@@ -66,7 +68,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
 		integration.GET("/goods-receipts", middleware.RequirePermission(viewPerm), h.GoodsReceipts)
 		integration.GET("/goods-receipts/:id/status", middleware.RequirePermission(viewPerm), h.GoodsReceiptStatus)
 		integration.POST("/goods-receipts/push", middleware.RequirePermission(writePerm), h.PushGoodsReceipt)
-		integration.POST("/pod/push", middleware.RequirePermission(writePerm), h.PushPOD)
+		integration.GET("/pod", middleware.RequirePermission(viewPerm), h.PODPostings)
+		integration.GET("/pod/:shipment_id/status", middleware.RequirePermission(viewPerm), h.PODStatus)
+		integration.POST("/pod/:shipment_id/push", middleware.RequirePermission(writePerm), h.PushPODByShipment)
+		integration.POST("/pod-manual/push", middleware.RequirePermission(writePerm), h.PushPOD)
 		integration.GET("/sync-logs", middleware.RequirePermission(viewPerm), h.SyncLogs)
 		integration.GET("/payload-logs", middleware.RequirePermission(viewPerm), h.PayloadLogs)
 		integration.GET("/errors", middleware.RequirePermission(viewPerm), h.Errors)
@@ -296,6 +301,39 @@ func (h *Handler) GoodsReceipts(c *gin.Context) {
 	response.OK(c, "ERP goods receipts retrieved", rows)
 }
 
+func (h *Handler) PurchaseOrders(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	rows, err := h.service.ListPurchaseOrders(shared.ContextFromGin(c), tenantID, limit(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP purchase orders retrieved", rows)
+}
+
+func (h *Handler) PurchaseOrderMapping(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid purchase order import id"))
+		return
+	}
+	row, err := h.service.GetPurchaseOrderMapping(shared.ContextFromGin(c), tenantID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP purchase order mapping retrieved", row)
+}
+
 func (h *Handler) DeliveryOrders(c *gin.Context) {
 	tenantID, err := tenantID(c)
 	if err != nil {
@@ -363,6 +401,53 @@ func (h *Handler) PushPOD(c *gin.Context) {
 	}
 	result, err := h.service.PushProofOfDelivery(shared.ContextFromGin(c), tenantID, erpType, req)
 	respondOperation(c, result, err)
+}
+
+func (h *Handler) PushPODByShipment(c *gin.Context) {
+	shipmentID, err := uuid.Parse(c.Param("shipment_id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid shipment id"))
+		return
+	}
+	tenantID, erpType, ok := operationScope(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.PushProofOfDeliveryByShipment(shared.ContextFromGin(c), tenantID, erpType, shipmentID, warehouseIDFromContext(c))
+	respondOperation(c, result, err)
+}
+
+func (h *Handler) PODPostings(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	rows, err := h.service.ListProofOfDeliveries(shared.ContextFromGin(c), tenantID, limit(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP POD postings retrieved", rows)
+}
+
+func (h *Handler) PODStatus(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("shipment_id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid shipment id"))
+		return
+	}
+	row, err := h.service.GetProofOfDeliveryStatus(shared.ContextFromGin(c), tenantID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP POD status retrieved", row)
 }
 
 func (h *Handler) Mappings(c *gin.Context) {
