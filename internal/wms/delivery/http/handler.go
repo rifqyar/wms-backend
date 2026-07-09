@@ -1225,6 +1225,14 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				middleware.RequirePermission(rbac.PermissionOutboundView),
 				h.ListOutbounds,
 			)
+			outbounds.POST("/preferences",
+				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+				h.UpsertAllocationPreference,
+			)
+			outbounds.GET("/preferences",
+				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+				h.ListAllocationPreferences,
+			)
 			outbounds.GET("/:id",
 				middleware.RequirePermission(rbac.PermissionOutboundView),
 				h.GetOutboundByID,
@@ -1236,30 +1244,6 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			outbounds.POST("/:id/vas/waive",
 				middleware.RequirePermission(rbac.PermissionOutboundVASWaive),
 				h.WaiveOutboundVAS,
-			)
-			outbounds.POST("/evaluate",
-				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
-				h.EvaluateAllocation,
-			)
-			outbounds.POST("/allocate",
-				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
-				h.AllocateOutbound,
-			)
-			outbounds.POST("/:id/release",
-				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
-				h.ReleaseAllocation,
-			)
-			outbounds.GET("/allocation-by-order/:salesOrderId",
-				middleware.RequirePermission(rbac.PermissionOutboundView),
-				h.GetAllocationByOrder,
-			)
-			outbounds.POST("/preferences",
-				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
-				h.UpsertAllocationPreference,
-			)
-			outbounds.GET("/preferences",
-				middleware.RequirePermission(rbac.PermissionOutboundAllocate),
-				h.ListAllocationPreferences,
 			)
 		}
 

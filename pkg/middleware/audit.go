@@ -11,8 +11,8 @@ import (
 // sensitiveHeaders lists header keys that must be redacted from logs.
 var sensitiveHeaders = map[string]bool{
 	"Authorization": true,
-	"Cookie":         true,
-	"Set-Cookie":     true,
+	"Cookie":        true,
+	"Set-Cookie":    true,
 }
 
 // redactHeaders returns a sanitized copy of request headers
@@ -58,7 +58,10 @@ func RequestLogger(log *zap.Logger) gin.HandlerFunc {
 			fields = append(fields, zap.String("tenant_id", tenantID))
 		}
 		if len(c.Errors) > 0 {
-			fields = append(fields, zap.String("errors", c.Errors.String()))
+			fields = append(fields,
+				zap.String("error", c.Errors.Last().Error()),
+				zap.String("errors", c.Errors.String()),
+			)
 		}
 
 		if status >= 500 {

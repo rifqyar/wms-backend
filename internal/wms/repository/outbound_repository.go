@@ -201,15 +201,15 @@ func (r *outboundRepository) refreshSalesOrderFulfillmentQuantities(ctx context.
 	return db.Exec(`
 		UPDATE oms.oms_sales_order_details
 		SET line_status = CASE
-			WHEN line_status = ? THEN ?
-			WHEN backorder_qty > 0 THEN ?
-			WHEN delivered_qty >= ordered_qty - cancelled_qty THEN ?
-			WHEN delivered_qty > 0 THEN ?
-			WHEN shipped_qty >= ordered_qty - cancelled_qty THEN ?
-			WHEN shipped_qty > 0 THEN ?
-			WHEN allocated_qty >= ordered_qty - cancelled_qty THEN ?
-			WHEN allocated_qty > 0 THEN ?
-			ELSE ?
+			WHEN line_status = ? THEN ?::smallint
+			WHEN backorder_qty > 0 THEN ?::smallint
+			WHEN delivered_qty >= ordered_qty - cancelled_qty THEN ?::smallint
+			WHEN delivered_qty > 0 THEN ?::smallint
+			WHEN shipped_qty >= ordered_qty - cancelled_qty THEN ?::smallint
+			WHEN shipped_qty > 0 THEN ?::smallint
+			WHEN allocated_qty >= ordered_qty - cancelled_qty THEN ?::smallint
+			WHEN allocated_qty > 0 THEN ?::smallint
+			ELSE ?::smallint
 		END
 		WHERE tenant_id = ? AND sales_order_id = ?
 	`, omsDomain.LineStatusCancelled, omsDomain.LineStatusCancelled,

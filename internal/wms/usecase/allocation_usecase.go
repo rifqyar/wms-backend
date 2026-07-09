@@ -676,7 +676,7 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 					input.WarehouseID,
 					line.ProductID,
 					outboundHeader.ID,
-					fmt.Sprintf("RSV-%s-%d", now.Format("20060102"), time.Now().UnixNano()%100000),
+					fmt.Sprintf("RSV-%s", reservation.ID.String()),
 					inv_domain.MovementTypeReservation,
 					inv_domain.ReferenceTypeOutbound,
 					&binID,
@@ -716,11 +716,31 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 				})
 			}
 
-			lineNo := i + 1
-			detailOrderedQty := line.OrderedQty
-			if strategyRes.ShortageBehavior == domain.AllocShortageSplitLine && totalAllocated > 0 && backorderQty > 0 {
-				detailOrderedQty = totalAllocated
+			if orderDetail != nil {
+				orderDetail.AllocatedQty += totalAllocated
+				orderDetail.BackorderQty = backorderQty
+				orderDetail.LineStatus = omsAllocationLineStatus(orderDetail.AllocatedQty, orderDetail.OrderedQty)
+				if orderDetail.BackorderQty > 0 {
+					orderDetail.LineStatus = oms_domain.LineStatusBackordered
+				} else if orderDetail.DeliveredQty > 0 && orderDetail.DeliveredQty < orderDetail.OrderedQty-orderDetail.CancelledQty {
+					orderDetail.LineStatus = oms_domain.LineStatusPartiallyDelivered
+				}
+				if err := uc.OrderRepo.UpdateSalesOrderDetailAllocation(txCtx, orderDetail); err != nil {
+					return fmt.Errorf("update sales order detail allocation: %w", err)
+				}
 			}
+
+			if totalAllocated <= 0 {
+				output.Lines = append(output.Lines, AllocateLineResult{
+					ProductID:    line.ProductID,
+					AllocatedQty: 0,
+					BackorderQty: backorderQty,
+				})
+				continue
+			}
+
+			lineNo := i + 1
+			detailOrderedQty := totalAllocated
 			allocationID := uuid.New()
 			outboundDetail := &domain.OutboundDetail{
 				ID:                 uuid.New(),
@@ -738,12 +758,10 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 				AllocationStrategy: &strategy,
 				AllocationID:       &allocationID,
 			}
-			if totalAllocated > 0 && backorderQty == 0 {
+			if backorderQty == 0 {
 				outboundDetail.LineStatus = domain.OutboundLineAllocated
-			} else if totalAllocated > 0 {
-				outboundDetail.LineStatus = domain.OutboundLinePartial
 			} else {
-				outboundDetail.LineStatus = domain.OutboundLineOpen
+				outboundDetail.LineStatus = domain.OutboundLinePartial
 			}
 			if backorderQty > 0 {
 				outboundDetail.ExtensionData, _ = json.Marshal(map[string]any{
@@ -773,19 +791,6 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 				OutboundHeaderID:   &outboundHeader.ID,
 				AllocatedAt:        now,
 			})
-			if orderDetail != nil {
-				orderDetail.AllocatedQty += totalAllocated
-				orderDetail.BackorderQty = backorderQty
-				orderDetail.LineStatus = omsAllocationLineStatus(orderDetail.AllocatedQty, orderDetail.OrderedQty)
-				if orderDetail.BackorderQty > 0 {
-					orderDetail.LineStatus = oms_domain.LineStatusBackordered
-				} else if orderDetail.DeliveredQty > 0 && orderDetail.DeliveredQty < orderDetail.OrderedQty-orderDetail.CancelledQty {
-					orderDetail.LineStatus = oms_domain.LineStatusPartiallyDelivered
-				}
-				if err := uc.OrderRepo.UpdateSalesOrderDetailAllocation(txCtx, orderDetail); err != nil {
-					return fmt.Errorf("update sales order detail allocation: %w", err)
-				}
-			}
 			if totalAllocated > 0 && orderDetail != nil && orderDetail.BackorderQty == 0 && order.OrderStatus != oms_domain.OrderStatusApproved {
 				_ = uc.emitOutboxEvent(txCtx, input.TenantID, input.SalesOrderID, "SalesOrder", "BackorderAllocated", map[string]any{
 					"sales_order_id":        input.SalesOrderID.String(),
@@ -831,6 +836,10 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 			})
 		}
 
+		if len(omsAllocations) == 0 {
+			return apperr.ErrConflict("cannot allocate: no stock available for outbound creation")
+		}
+
 		if err := uc.OrderRepo.SaveAllocations(txCtx, omsAllocations); err != nil {
 			return fmt.Errorf("save oms allocations: %w", err)
 		}
@@ -847,7 +856,7 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 		output.PartialAllocation = partialAllocation
 		newOrderStatus := oms_domain.OrderStatusAllocated
 		if partialAllocation {
-			newOrderStatus = oms_domain.OrderStatusBackordered
+			newOrderStatus = oms_domain.OrderStatusPartiallyAllocated
 		} else {
 			for _, detail := range order.Details {
 				if detail.DeliveredQty > 0 && detail.DeliveredQty < detail.OrderedQty-detail.CancelledQty {
@@ -881,6 +890,19 @@ func (uc *AllocateUseCase) Execute(ctx context.Context, input AllocateInput) (*A
 		return nil
 	})
 
+	if err != nil {
+		log := uc.Log
+		if log == nil {
+			log = zap.L()
+		}
+		log.Error("allocation use case failed",
+			zap.Error(err),
+			zap.String("tenant_id", input.TenantID.String()),
+			zap.String("warehouse_id", input.WarehouseID.String()),
+			zap.String("sales_order_id", input.SalesOrderID.String()),
+			zap.Int("line_count", len(input.Lines)),
+		)
+	}
 	return output, err
 }
 

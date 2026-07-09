@@ -68,6 +68,10 @@ func Paginated(c *gin.Context, message string, data any, meta any) {
 // Error sends an error response mapped from an AppError.
 // Internal errors (5xx) do not expose the internal cause to the client.
 func Error(c *gin.Context, err error) {
+	if err != nil {
+		_ = c.Error(err)
+	}
+
 	ae, ok := apperr.IsAppError(err)
 	if !ok {
 		// Unknown error — return a generic 500
