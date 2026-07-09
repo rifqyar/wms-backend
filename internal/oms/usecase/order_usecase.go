@@ -232,6 +232,13 @@ func (uc *CreateSalesOrderUseCase) Execute(ctx context.Context, input CreateSale
 	})
 
 	if err != nil {
+		uc.log.Error("failed to create sales order",
+			zap.Error(err),
+			zap.String("tenant_id", input.TenantID.String()),
+			zap.String("customer_code", input.CustomerCode),
+			zap.String("customer_id", uuidPtrString(input.CustomerID)),
+			zap.Int("line_count", len(input.Lines)),
+		)
 		return nil, apperr.ErrInternal("failed to create sales order").WithCause(err)
 	}
 
@@ -270,6 +277,13 @@ func (uc *CreateSalesOrderUseCase) resolveProduct(ctx context.Context, tenantID 
 
 func generateSalesOrderNo(now time.Time) string {
 	return fmt.Sprintf("SO-%s-%06d", now.Format("20060102-150405"), now.Nanosecond()/1000)
+}
+
+func uuidPtrString(id *uuid.UUID) string {
+	if id == nil {
+		return ""
+	}
+	return id.String()
 }
 
 // ---- Update / Workflow Sales Order --------------------------------------
