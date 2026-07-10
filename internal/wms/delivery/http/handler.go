@@ -1310,18 +1310,22 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			)
 			picking.POST("/:id/complete",
 				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				middleware.RequireIdempotencyKey(),
 				h.CompletePicking,
 			)
 			picking.POST("/:id/details/:detailId/confirm",
 				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				middleware.RequireIdempotencyKey(),
 				h.ConfirmPickLine,
 			)
 			picking.POST("/:id/details/:detailId/short",
 				middleware.RequirePermission(rbac.PermissionOutboundShortPick),
+				middleware.RequireIdempotencyKey(),
 				h.ShortPick,
 			)
 			picking.POST("/:id/details/:detailId/cancel",
 				middleware.RequirePermission(rbac.PermissionOutboundPick),
+				middleware.RequireIdempotencyKey(),
 				h.CancelPickLine,
 			)
 			picking.GET("",
@@ -1378,10 +1382,12 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				)
 				allocation.POST("/allocate",
 					middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+					middleware.RequireIdempotencyKey(),
 					h.AllocateOutbound,
 				)
 				allocation.POST("/release",
 					middleware.RequirePermission(rbac.PermissionOutboundAllocate),
+					middleware.RequireIdempotencyKey(),
 					h.ReleaseAllocationByBody,
 				)
 				allocation.GET("/:salesOrderId",
@@ -1454,18 +1460,22 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				)
 				pickingTasks.POST("/:id/confirm",
 					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					middleware.RequireIdempotencyKey(),
 					h.CompletePicking,
 				)
 				pickingTasks.POST("/:id/details/:detailId/confirm",
 					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					middleware.RequireIdempotencyKey(),
 					h.ConfirmPickLine,
 				)
 				pickingTasks.POST("/:id/details/:detailId/deny",
 					middleware.RequirePermission(rbac.PermissionOutboundShortPick),
+					middleware.RequireIdempotencyKey(),
 					h.ShortPick,
 				)
 				pickingTasks.POST("/:id/short-pick",
 					middleware.RequirePermission(rbac.PermissionOutboundShortPick),
+					middleware.RequireIdempotencyKey(),
 					h.ShortPickTask,
 				)
 				pickingTasks.POST("/:id/replenishment/generate",
@@ -1478,6 +1488,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				)
 				pickingTasks.POST("/:id/details/:detailId/cancel",
 					middleware.RequirePermission(rbac.PermissionOutboundPick),
+					middleware.RequireIdempotencyKey(),
 					h.CancelPickLine,
 				)
 				pickingTasks.GET("/:id",
@@ -1514,10 +1525,12 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				)
 				outboundPacking.POST("/:id/confirm",
 					middleware.RequirePermission(rbac.PermissionOutboundPack),
+					middleware.RequireIdempotencyKey(),
 					h.CompletePacking,
 				)
 				outboundPacking.POST("/:id/details/:detailId/confirm",
 					middleware.RequirePermission(rbac.PermissionOutboundPack),
+					middleware.RequireIdempotencyKey(),
 					h.ConfirmPackingDetail,
 				)
 				outboundPacking.GET("",
@@ -1563,22 +1576,27 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 				)
 				outboundShipments.POST("/:id/dispatch",
 					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					middleware.RequireIdempotencyKey(),
 					h.DispatchShipment,
 				)
 				outboundShipments.POST("/:id/mark-in-transit",
 					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					middleware.RequireIdempotencyKey(),
 					h.MarkShipmentInTransit,
 				)
 				outboundShipments.POST("/:id/confirm-delivery",
 					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					middleware.RequireIdempotencyKey(),
 					h.ConfirmShipmentDelivery,
 				)
 				outboundShipments.POST("/:id/fail-delivery",
 					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					middleware.RequireIdempotencyKey(),
 					h.FailShipmentDelivery,
 				)
 				outboundShipments.POST("/:id/return-to-warehouse",
 					middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+					middleware.RequireIdempotencyKey(),
 					h.ReturnShipmentToWarehouse,
 				)
 				outboundShipments.POST("/:id/label",
@@ -1608,10 +1626,12 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			)
 			packing.POST("/:id/details/:detailId/confirm",
 				middleware.RequirePermission(rbac.PermissionOutboundPack),
+				middleware.RequireIdempotencyKey(),
 				h.ConfirmPackingDetail,
 			)
 			packing.POST("/:id/complete",
 				middleware.RequirePermission(rbac.PermissionOutboundPack),
+				middleware.RequireIdempotencyKey(),
 				h.CompletePacking,
 			)
 			packing.GET("",
@@ -1633,22 +1653,27 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			)
 			shipments.POST("/:id/dispatch",
 				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				middleware.RequireIdempotencyKey(),
 				h.DispatchShipment,
 			)
 			shipments.POST("/:id/mark-in-transit",
 				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				middleware.RequireIdempotencyKey(),
 				h.MarkShipmentInTransit,
 			)
 			shipments.POST("/:id/confirm-delivery",
 				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				middleware.RequireIdempotencyKey(),
 				h.ConfirmShipmentDelivery,
 			)
 			shipments.POST("/:id/fail-delivery",
 				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				middleware.RequireIdempotencyKey(),
 				h.FailShipmentDelivery,
 			)
 			shipments.POST("/:id/return-to-warehouse",
 				middleware.RequirePermission(rbac.PermissionOutboundDispatch),
+				middleware.RequireIdempotencyKey(),
 				h.ReturnShipmentToWarehouse,
 			)
 			shipments.GET("",

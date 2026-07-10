@@ -733,7 +733,11 @@ func workflowPayload(input SalesOrderWorkflowInput, order *domain.SalesOrder) ma
 
 func saveSalesOrderEvent(ctx context.Context, tenantID, orderID uuid.UUID, eventType string, payload map[string]any) error {
 	eventPayload, _ := json.Marshal(payload)
-	return transaction.GetTx(ctx, nil).Create(&int_domain.IntegrationOutbox{
+	tx := transaction.GetTx(ctx, nil)
+	if tx == nil {
+		return nil
+	}
+	return tx.Create(&int_domain.IntegrationOutbox{
 		ID:            uuid.New(),
 		TenantID:      tenantID,
 		AggregateType: "SalesOrder",

@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
+	invDomain "github.com/rifqyar/wms-backend/internal/inventory/domain"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
@@ -207,44 +210,101 @@ func (r *orderRepository) MarkSalesOrderLinesOnHold(ctx context.Context, tenantI
 		Update("line_status", domain.LineStatusOnHold).Error
 }
 
+func (r *orderRepository) activeOutboundIDsForSalesOrder(ctx context.Context, tenantID, orderID uuid.UUID) ([]uuid.UUID, error) {
+	db := r.db(ctx).WithContext(ctx)
+	var outboundIDs []uuid.UUID
+	err := db.Model(&wmsDomain.OutboundHeader{}).
+		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
+		Where("outbound_status NOT IN ?", []wmsDomain.OutboundStatus{wmsDomain.OutboundStatusCancelled, wmsDomain.OutboundStatusShipped}).
+		Pluck("id", &outboundIDs).Error
+	return outboundIDs, err
+}
+
+func (r *orderRepository) releaseOutboundReservationsForSalesOrder(ctx context.Context, tenantID, orderID uuid.UUID, actorID *uuid.UUID, movementPrefix string) ([]uuid.UUID, error) {
+	db := r.db(ctx).WithContext(ctx)
+	outboundIDs, err := r.activeOutboundIDsForSalesOrder(ctx, tenantID, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if len(outboundIDs) == 0 {
+		return outboundIDs, nil
+	}
+
+	var reservations []invDomain.InventoryReservation
+	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("tenant_id = ? AND source_document_id IN ?", tenantID, outboundIDs).
+		Find(&reservations).Error; err != nil {
+		return outboundIDs, err
+	}
+
+	now := time.Now().UTC()
+	for i := range reservations {
+		res := &reservations[i]
+		if res.SourceBinID == nil {
+			return outboundIDs, fmt.Errorf("cannot release reservation %s: source bin is empty", res.ID)
+		}
+
+		var balance invDomain.InventoryBalance
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
+				res.TenantID, res.WarehouseID, res.ProductID, *res.SourceBinID, invDomain.InventoryStatusAvailable, res.BatchNo, res.SerialNo).
+			First(&balance).Error; err != nil {
+			return outboundIDs, fmt.Errorf("find reserved stock for release: %w", err)
+		}
+		if err := balance.ReleaseAllocation(res.QtyReserved); err != nil {
+			return outboundIDs, fmt.Errorf("release allocation: %w", err)
+		}
+		if err := db.Model(&invDomain.InventoryBalance{}).
+			Where("tenant_id = ? AND warehouse_id = ? AND product_id = ? AND bin_location_id = ? AND inventory_status = ? AND batch_no = ? AND serial_no = ?",
+				balance.TenantID, balance.WarehouseID, balance.ProductID, balance.BinLocationID, balance.InventoryStatus, balance.BatchNo, balance.SerialNo).
+			Updates(map[string]any{
+				"qty_on_hand":   balance.QtyOnHand,
+				"qty_allocated": balance.QtyAllocated,
+				"qty_available": balance.QtyAvailable,
+				"updated_at":    balance.UpdatedAt,
+			}).Error; err != nil {
+			return outboundIDs, fmt.Errorf("update stock balance on release: %w", err)
+		}
+
+		movement := invDomain.NewInventoryMovement(
+			res.TenantID,
+			res.WarehouseID,
+			res.ProductID,
+			res.SourceDocumentID,
+			fmt.Sprintf("%s-%s-%s", movementPrefix, now.Format("20060102"), res.ID.String()[:8]),
+			invDomain.MovementTypeRelease,
+			invDomain.ReferenceTypeOutbound,
+			res.SourceBinID,
+			*res.SourceBinID,
+			balance.InventoryStatus,
+			res.BatchNo,
+			res.SerialNo,
+			res.QtyReserved,
+			"EA",
+			now,
+			actorID,
+		)
+		if err := db.Create(movement).Error; err != nil {
+			return outboundIDs, fmt.Errorf("append release movement: %w", err)
+		}
+	}
+
+	if err := db.Where("tenant_id = ? AND source_document_id IN ?", tenantID, outboundIDs).
+		Delete(&invDomain.InventoryReservation{}).Error; err != nil {
+		return outboundIDs, err
+	}
+
+	return outboundIDs, nil
+}
+
 func (r *orderRepository) ReleaseOutboundAllocationsForHold(ctx context.Context, tenantID, orderID uuid.UUID, heldBy *uuid.UUID, reason string) error {
 	db := r.db(ctx).WithContext(ctx)
 
-	outboundIDs := db.Model(&wmsDomain.OutboundHeader{}).
-		Select("id").
-		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
-		Where("outbound_status NOT IN ?", []wmsDomain.OutboundStatus{wmsDomain.OutboundStatusCancelled, wmsDomain.OutboundStatusShipped})
+	outboundIDs, err := r.releaseOutboundReservationsForSalesOrder(ctx, tenantID, orderID, heldBy, "REL-HOLD")
+	if err != nil {
+		return err
+	}
 
-	if err := db.Exec(`
-		UPDATE inventory.inv_inventory_balance ib
-		SET qty_available = ib.qty_available + rel.qty_reserved,
-		    qty_allocated = GREATEST(ib.qty_allocated - rel.qty_reserved, 0),
-		    updated_at = NOW()
-		FROM (
-			SELECT tenant_id, warehouse_id, product_id, source_bin_id, batch_no, serial_no, SUM(qty_reserved) AS qty_reserved
-			FROM inventory.inv_inventory_reservations
-			WHERE tenant_id = ?
-			  AND source_document_id IN (?)
-			  AND source_bin_id IS NOT NULL
-			GROUP BY tenant_id, warehouse_id, product_id, source_bin_id, batch_no, serial_no
-		) rel
-		WHERE ib.tenant_id = rel.tenant_id
-		  AND ib.warehouse_id = rel.warehouse_id
-		  AND ib.product_id = rel.product_id
-		  AND ib.bin_location_id = rel.source_bin_id
-		  AND ib.inventory_status = 1
-		  AND ib.batch_no = rel.batch_no
-		  AND ib.serial_no = rel.serial_no
-	`, tenantID, outboundIDs).Error; err != nil {
-		return err
-	}
-	if err := db.Exec(`
-		DELETE FROM inventory.inv_inventory_reservations
-		WHERE tenant_id = ?
-		  AND source_document_id IN (?)
-	`, tenantID, outboundIDs).Error; err != nil {
-		return err
-	}
 	if err := db.Model(&domain.Allocation{}).
 		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).
 		Where("allocation_status IN ?", []domain.AllocationStatus{domain.AllocationStatusPending, domain.AllocationStatusAllocated}).
@@ -265,6 +325,9 @@ func (r *orderRepository) ReleaseOutboundAllocationsForHold(ctx context.Context,
 		Where("outbound_status NOT IN ?", []wmsDomain.OutboundStatus{wmsDomain.OutboundStatusCancelled, wmsDomain.OutboundStatusShipped}).
 		Updates(updates).Error; err != nil {
 		return err
+	}
+	if len(outboundIDs) == 0 {
+		return nil
 	}
 	return db.Model(&wmsDomain.OutboundDetail{}).
 		Where("tenant_id = ? AND outbound_header_id IN (?)", tenantID, outboundIDs).
@@ -355,6 +418,11 @@ func (r *orderRepository) CreateOutboundFromSalesOrder(ctx context.Context, outb
 
 func (r *orderRepository) CancelOutboundForSalesOrder(ctx context.Context, tenantID, orderID uuid.UUID, cancelledBy *uuid.UUID, reason string) error {
 	db := r.db(ctx).WithContext(ctx)
+	outboundIDs, err := r.releaseOutboundReservationsForSalesOrder(ctx, tenantID, orderID, cancelledBy, "REL-CANCEL")
+	if err != nil {
+		return err
+	}
+
 	updates := map[string]any{
 		"outbound_status": wmsDomain.OutboundStatusCancelled,
 		"cancelled_at":    gorm.Expr("NOW()"),
@@ -370,16 +438,13 @@ func (r *orderRepository) CancelOutboundForSalesOrder(ctx context.Context, tenan
 		Updates(updates).Error; err != nil {
 		return err
 	}
-	if err := db.Model(&wmsDomain.OutboundDetail{}).
-		Where("tenant_id = ?", tenantID).
-		Where("outbound_header_id IN (?)",
-			db.Model(&wmsDomain.OutboundHeader{}).
-				Select("id").
-				Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID),
-		).
-		Where("line_status <> ?", wmsDomain.OutboundLineShipped).
-		Update("line_status", wmsDomain.OutboundLineCancelled).Error; err != nil {
-		return err
+	if len(outboundIDs) > 0 {
+		if err := db.Model(&wmsDomain.OutboundDetail{}).
+			Where("tenant_id = ? AND outbound_header_id IN ?", tenantID, outboundIDs).
+			Where("line_status <> ?", wmsDomain.OutboundLineShipped).
+			Update("line_status", wmsDomain.OutboundLineCancelled).Error; err != nil {
+			return err
+		}
 	}
 	return db.Model(&domain.Allocation{}).
 		Where("tenant_id = ? AND sales_order_id = ?", tenantID, orderID).

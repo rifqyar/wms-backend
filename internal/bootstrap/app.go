@@ -843,7 +843,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	// ---- System Observability Handler ----------------------------------
 
-	systemHandler := obsHTTP.NewHandler(outboxRepo)
+	systemHandler := obsHTTP.NewHandler(outboxRepo, dbManager.Core())
 
 	// ---- Dashboard CQRS Read Models ------------------------------------
 

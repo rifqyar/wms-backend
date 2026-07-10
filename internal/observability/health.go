@@ -95,6 +95,26 @@ var (
 		},
 		[]string{"worker_name"},
 	)
+
+	// InventoryAnomaliesTotal tracks current inventory quantity invariant violations.
+	InventoryAnomaliesTotal = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "inventory_anomalies_total",
+			Help:      "Current inventory quantity anomaly count by type",
+		},
+		[]string{"anomaly_type"},
+	)
+
+	// StuckOrdersTotal tracks current stuck sales/outbound orders.
+	StuckOrdersTotal = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "stuck_orders_total",
+			Help:      "Current stuck order count by source",
+		},
+		[]string{"source"},
+	)
 )
 
 // ---- Health Checks -----------------------------------------------------

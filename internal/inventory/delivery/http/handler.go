@@ -973,10 +973,12 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		inv.POST("/reserve",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
+			middleware.RequireIdempotencyKey(),
 			h.ReserveStock,
 		)
 		inv.POST("/compensate",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
+			middleware.RequireIdempotencyKey(),
 			h.CompensateMovement,
 		)
 		inv.GET("/movements",
@@ -1001,10 +1003,12 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		inv.POST("/cycle-counts/:id/count",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionExecute)),
+			middleware.RequireIdempotencyKey(),
 			h.CountCycleCount,
 		)
 		inv.POST("/cycle-counts/:id/approve",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionApprove)),
+			middleware.RequireIdempotencyKey(),
 			h.ApproveCycleCount,
 		)
 		inv.GET("/adjustments",
@@ -1025,6 +1029,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		inv.POST("/adjustments/:id/approve",
 			middleware.RequirePermission(rbac.PermissionInventoryAdjustApprove),
+			middleware.RequireIdempotencyKey(),
 			h.ApproveAdjustment,
 		)
 		inv.GET("/holds",
@@ -1037,10 +1042,12 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		inv.POST("/holds",
 			middleware.RequirePermission(rbac.PermissionInventoryHoldCreate),
+			middleware.RequireIdempotencyKey(),
 			h.CreateHold,
 		)
 		inv.POST("/holds/:id/release",
 			middleware.RequirePermission(rbac.PermissionInventoryHoldRelease),
+			middleware.RequireIdempotencyKey(),
 			h.ReleaseHold,
 		)
 	}
