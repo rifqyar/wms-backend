@@ -184,6 +184,15 @@ func (uc *CreateShipmentUseCase) Execute(ctx context.Context, input CreateShipme
 		if err := uc.validateOutboundVASReady(txCtx, header); err != nil {
 			return err
 		}
+		existingShipments, err := uc.ShipmentRepo.FindByOutboundHeaderID(txCtx, input.TenantID, header.ID)
+		if err != nil {
+			return fmt.Errorf("find existing shipments: %w", err)
+		}
+		for _, existing := range existingShipments {
+			if existing.ShipmentStatus != domain.WmsShipmentStatusCancelled {
+				return apperr.ErrConflict("shipment already exists for this outbound")
+			}
+		}
 		if input.LoadPlanID != nil {
 			loadPlan, err := uc.LoadPlanRepo.FindByID(txCtx, *input.LoadPlanID)
 			if err != nil {
@@ -231,12 +240,15 @@ func (uc *CreateShipmentUseCase) Execute(ctx context.Context, input CreateShipme
 		}
 
 		details := make([]domain.WmsShipmentDetail, 0, len(header.Details))
-		for i, d := range header.Details {
+		for _, d := range header.Details {
 			if d.LineStatus == domain.OutboundLineCancelled {
 				continue
 			}
-			shippedQty := d.PickedQty
-			if shippedQty <= 0 {
+			if d.LineStatus != domain.OutboundLinePacked {
+				return apperr.ErrConflict("all outbound lines must be packed before shipment creation")
+			}
+			plannedShipQty := d.PickedQty
+			if plannedShipQty <= 0 {
 				return apperr.ErrConflict("cannot create shipment with unpacked or unpicked lines")
 			}
 			details = append(details, domain.WmsShipmentDetail{
@@ -244,24 +256,16 @@ func (uc *CreateShipmentUseCase) Execute(ctx context.Context, input CreateShipme
 				TenantID:         input.TenantID,
 				ShipmentID:       shipment.ID,
 				OutboundDetailID: d.ID,
-				ShippedQty:       shippedQty,
+				ShippedQty:       plannedShipQty,
 			})
-			header.Details[i].ShippedQty = shippedQty
-			header.Details[i].LineStatus = domain.OutboundLineShipped
 		}
 		shipment.Details = details
+		if len(shipment.Details) == 0 {
+			return apperr.ErrConflict("shipment requires at least one packed outbound line")
+		}
 
 		if err := uc.ShipmentRepo.Save(txCtx, shipment); err != nil {
 			return fmt.Errorf("save shipment: %w", err)
-		}
-
-		for i := range header.Details {
-			if err := uc.OutboundRepo.UpdateDetail(txCtx, &header.Details[i]); err != nil {
-				return fmt.Errorf("update outbound shipped quantities: %w", err)
-			}
-		}
-		if err := uc.OutboundRepo.UpdateHeader(txCtx, header); err != nil {
-			uc.Log.Warn("failed to update outbound header after shipment creation", zap.Error(err))
 		}
 
 		_ = uc.emitOutboxEvent(txCtx, input.TenantID, shipment.ID, "Shipment", "ShipmentCreated", map[string]any{
@@ -345,6 +349,28 @@ func (uc *DispatchShipmentUseCase) Execute(ctx context.Context, input DispatchSh
 		}
 
 		now := time.Now().UTC()
+		shippedQtyByDetailID := make(map[uuid.UUID]float64, len(shipment.Details))
+		for _, detail := range shipment.Details {
+			shippedQtyByDetailID[detail.OutboundDetailID] += detail.ShippedQty
+		}
+		for i := range header.Details {
+			detail := &header.Details[i]
+			if detail.LineStatus == domain.OutboundLineCancelled {
+				continue
+			}
+			shippedQty, ok := shippedQtyByDetailID[detail.ID]
+			if !ok || shippedQty <= 0 {
+				return apperr.ErrConflict("shipment is missing outbound detail lines")
+			}
+			if shippedQty > detail.PickedQty {
+				return apperr.ErrConflict("shipment quantity cannot exceed picked quantity")
+			}
+			detail.ShippedQty = shippedQty
+			detail.LineStatus = domain.OutboundLineShipped
+			if err := uc.OutboundRepo.UpdateDetail(txCtx, detail); err != nil {
+				return fmt.Errorf("update outbound shipped quantities: %w", err)
+			}
+		}
 		shipment.ShipmentStatus = domain.WmsShipmentStatusDeparted
 		shipment.DispatchedBy = &input.UserID
 		shipment.DepartureTime = &now
@@ -605,6 +631,9 @@ func (uc *FailDeliveryUseCase) Execute(ctx context.Context, input FailDeliveryIn
 		if shipment.TenantID != input.TenantID || shipment.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("shipment outside current scope")
 		}
+		if shipment.ShipmentStatus != domain.WmsShipmentStatusDeparted && shipment.ShipmentStatus != domain.WmsShipmentStatusInTransit {
+			return apperr.ErrConflict("only departed or in-transit shipments can be marked delivery failed")
+		}
 		if input.Reason == "" {
 			return apperr.ErrBadRequest("delivery failure reason is required")
 		}
@@ -630,6 +659,9 @@ func (uc *ReturnToWarehouseUseCase) Execute(ctx context.Context, input ReturnToW
 		}
 		if shipment.TenantID != input.TenantID || shipment.WarehouseID != input.WarehouseID {
 			return apperr.ErrForbidden("shipment outside current scope")
+		}
+		if shipment.DeliveryFailedAt == nil && shipment.ShipmentStatus != domain.WmsShipmentStatusDeparted && shipment.ShipmentStatus != domain.WmsShipmentStatusInTransit {
+			return apperr.ErrConflict("only failed, departed, or in-transit shipments can return to warehouse")
 		}
 		now := time.Now().UTC()
 		shipment.ReturnedAt = &now

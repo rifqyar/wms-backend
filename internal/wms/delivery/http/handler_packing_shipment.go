@@ -116,6 +116,7 @@ type ShipmentResponse struct {
 	VehicleNo             string                   `json:"vehicle_no,omitempty"`
 	DriverName            string                   `json:"driver_name,omitempty"`
 	LoadPlanID            *uuid.UUID               `json:"load_plan_id,omitempty"`
+	LabelGeneratedAt      *string                  `json:"label_generated_at,omitempty"`
 	DispatchedBy          *uuid.UUID               `json:"dispatched_by,omitempty"`
 	DepartureTime         *string                  `json:"departure_time,omitempty"`
 	InTransitAt           *string                  `json:"in_transit_at,omitempty"`
@@ -147,6 +148,10 @@ func toShipmentResponse(s *domain.WmsShipment) ShipmentResponse {
 	if s.DepartureTime != nil {
 		dt := s.DepartureTime.Format("2006-01-02T15:04:05Z")
 		resp.DepartureTime = &dt
+	}
+	if s.LabelGeneratedAt != nil {
+		v := s.LabelGeneratedAt.Format("2006-01-02T15:04:05Z")
+		resp.LabelGeneratedAt = &v
 	}
 	if s.InTransitAt != nil {
 		v := s.InTransitAt.Format("2006-01-02T15:04:05Z")

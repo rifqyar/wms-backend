@@ -25,6 +25,97 @@ func (r *AnalyticsRepository) GetWorkerProductivity(ctx context.Context, tenantI
 		Order("record_date DESC, tasks_completed DESC").
 		Limit(limit).
 		Find(&records).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(records) > 0 {
+		return records, nil
+	}
+
+	return r.getWorkerProductivityFromTasks(ctx, tenantID, warehouseID, limit)
+}
+
+func (r *AnalyticsRepository) getWorkerProductivityFromTasks(ctx context.Context, tenantID, warehouseID uuid.UUID, limit int) ([]domain.WorkerDailyProductivity, error) {
+	var records []domain.WorkerDailyProductivity
+	err := r.db.WithContext(ctx).Raw(`
+SELECT
+	tenant_id,
+	warehouse_id,
+	assigned_user_id AS user_id,
+	COALESCE(completed_at::date, created_at::date) AS record_date,
+	COUNT(*)::int AS tasks_completed,
+	COALESCE(AVG(NULLIF(
+		CASE
+			WHEN actual_duration_secs > 0 THEN actual_duration_secs
+			WHEN started_at IS NOT NULL AND completed_at IS NOT NULL THEN EXTRACT(EPOCH FROM (completed_at - started_at))
+			ELSE 0
+		END, 0
+	)), 0) AS avg_task_duration_secs,
+	COALESCE(SUM(
+		CASE
+			WHEN actual_duration_secs > 0 THEN actual_duration_secs
+			WHEN started_at IS NOT NULL AND completed_at IS NOT NULL THEN EXTRACT(EPOCH FROM (completed_at - started_at))
+			ELSE 0
+		END
+	) / 3600.0, 0) AS total_active_hours,
+	COALESCE(SUM(
+		CASE
+			WHEN expected_duration_secs > 0 THEN expected_duration_secs
+			WHEN actual_duration_secs > 0 THEN actual_duration_secs
+			WHEN started_at IS NOT NULL AND completed_at IS NOT NULL THEN EXTRACT(EPOCH FROM (completed_at - started_at))
+			ELSE 0
+		END
+	), 0) AS expected_duration_secs,
+	COALESCE(SUM(
+		CASE
+			WHEN actual_duration_secs > 0 THEN actual_duration_secs
+			WHEN started_at IS NOT NULL AND completed_at IS NOT NULL THEN EXTRACT(EPOCH FROM (completed_at - started_at))
+			ELSE 0
+		END
+	), 0) AS actual_duration_secs,
+	COALESCE(SUM(travel_time_secs), 0) AS travel_time_secs,
+	CASE
+		WHEN COALESCE(SUM(
+			CASE
+				WHEN actual_duration_secs > 0 THEN actual_duration_secs
+				WHEN started_at IS NOT NULL AND completed_at IS NOT NULL THEN EXTRACT(EPOCH FROM (completed_at - started_at))
+				ELSE 0
+			END
+		), 0) > 0
+		THEN (
+			COALESCE(SUM(
+				CASE
+					WHEN expected_duration_secs > 0 THEN expected_duration_secs
+					WHEN actual_duration_secs > 0 THEN actual_duration_secs
+					WHEN started_at IS NOT NULL AND completed_at IS NOT NULL THEN EXTRACT(EPOCH FROM (completed_at - started_at))
+					ELSE 0
+				END
+			), 0) / NULLIF(SUM(
+				CASE
+					WHEN actual_duration_secs > 0 THEN actual_duration_secs
+					WHEN started_at IS NOT NULL AND completed_at IS NOT NULL THEN EXTRACT(EPOCH FROM (completed_at - started_at))
+					ELSE 0
+				END
+			), 0)
+		) * 100
+		ELSE 0
+	END AS productivity_pct,
+	LEAST((COALESCE(SUM(
+		CASE
+			WHEN actual_duration_secs > 0 THEN actual_duration_secs
+			WHEN started_at IS NOT NULL AND completed_at IS NOT NULL THEN EXTRACT(EPOCH FROM (completed_at - started_at))
+			ELSE 0
+		END
+	), 0) / (8 * 3600)) * 100, 100) AS utilization_pct,
+	MAX(COALESCE(completed_at, created_at)) AS updated_at
+FROM task.task_tasks
+WHERE tenant_id = ?
+	AND warehouse_id = ?
+	AND task_status = 3
+	AND assigned_user_id IS NOT NULL
+GROUP BY tenant_id, warehouse_id, assigned_user_id, COALESCE(completed_at::date, created_at::date)
+ORDER BY record_date DESC, tasks_completed DESC
+LIMIT ?`, tenantID, warehouseID, limit).Scan(&records).Error
 	return records, err
 }
 

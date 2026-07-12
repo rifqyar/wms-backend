@@ -13,6 +13,7 @@ import (
 type ShipmentRepository interface {
 	Save(ctx context.Context, shipment *domain.WmsShipment) error
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.WmsShipment, error)
+	FindByOutboundHeaderID(ctx context.Context, tenantID, outboundHeaderID uuid.UUID) ([]*domain.WmsShipment, error)
 	List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.WmsShipmentStatus) ([]*domain.WmsShipment, int64, error)
 	Update(ctx context.Context, shipment *domain.WmsShipment) error
 }
@@ -43,6 +44,16 @@ func (r *shipmentRepository) FindByID(ctx context.Context, id uuid.UUID) (*domai
 		return nil, err
 	}
 	return &shipment, nil
+}
+
+func (r *shipmentRepository) FindByOutboundHeaderID(ctx context.Context, tenantID, outboundHeaderID uuid.UUID) ([]*domain.WmsShipment, error) {
+	var rows []*domain.WmsShipment
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Details").
+		Where("tenant_id = ? AND outbound_header_id = ?", tenantID, outboundHeaderID).
+		Order("created_at DESC").
+		Find(&rows).Error
+	return rows, err
 }
 
 func (r *shipmentRepository) List(ctx context.Context, tenantID, warehouseID uuid.UUID, limit, offset int, status *domain.WmsShipmentStatus) ([]*domain.WmsShipment, int64, error) {

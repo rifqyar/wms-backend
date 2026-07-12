@@ -154,6 +154,7 @@ const (
 	PermissionFormsView          Permission = "forms.view"
 	PermissionFormsCreate        Permission = "forms.create"
 	PermissionFormsUpdate        Permission = "forms.update"
+	PermissionFormsDelete        Permission = "forms.delete"
 	PermissionFormsVersionManage Permission = "forms.version.manage"
 	PermissionFormsActivate      Permission = "forms.activate"
 	PermissionFormsSubmit        Permission = "forms.submit"

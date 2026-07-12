@@ -226,6 +226,9 @@ func (uc *ConfirmPackingDetailUseCase) Execute(ctx context.Context, input Confir
 		if input.PackedQty > detail.PackedQty {
 			return apperr.ErrConflict("packed quantity cannot exceed picked quantity")
 		}
+		if input.PackedQty < detail.PackedQty {
+			return apperr.ErrConflict("partial packing requires an exception workflow before completion")
+		}
 		if input.Weight < 0 || input.Volume < 0 {
 			return apperr.ErrBadRequest("weight and volume cannot be negative")
 		}
