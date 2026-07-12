@@ -24,6 +24,7 @@ type BillingRepository interface {
 	FindShipmentForInvoice(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) (*wmsDomain.WmsShipment, error)
 	FindShipmentInvoiceLineSources(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) ([]ShipmentInvoiceLineSource, error)
 	FindExistingARInvoiceByIdempotency(ctx context.Context, tenantID uuid.UUID, key string) (*domain.ARInvoice, error)
+	FindActiveARInvoiceForSalesOrder(ctx context.Context, tenantID, salesOrderID uuid.UUID) (*domain.ARInvoice, error)
 	SaveARInvoice(ctx context.Context, invoice *domain.ARInvoice) error
 	ListARInvoices(ctx context.Context, tenantID uuid.UUID, limit, offset int, status *domain.ARInvoiceStatus) ([]*domain.ARInvoice, int64, error)
 	FindARInvoiceByRef(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.ARInvoice, error)
@@ -40,6 +41,7 @@ type BillingRepository interface {
 	ReplaceMatchingResults(ctx context.Context, tenantID, billID uuid.UUID, results []domain.InvoiceMatchingResult) error
 
 	SaveInvoiceEvent(ctx context.Context, event *domain.InvoiceEvent) error
+	ListInvoiceEvents(ctx context.Context, tenantID uuid.UUID, invoiceID uuid.UUID, limit int) ([]domain.InvoiceEvent, error)
 	SaveInvoiceApproval(ctx context.Context, approval *domain.InvoiceApproval) error
 	CreateTaxRule(ctx context.Context, rule *domain.TaxRule) error
 	UpdateTaxRule(ctx context.Context, rule *domain.TaxRule) error
@@ -116,7 +118,7 @@ func (r *billingRepository) FindSalesOrderForInvoice(ctx context.Context, tenant
 	} else {
 		q = q.Where("order_no = ?", ref)
 	}
-	err := q.First(&order).Error
+	err := q.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound("sales order")
 	}
@@ -126,6 +128,7 @@ func (r *billingRepository) FindSalesOrderForInvoice(ctx context.Context, tenant
 func (r *billingRepository) FindSalesOrderForShipment(ctx context.Context, tenantID uuid.UUID, shipmentID uuid.UUID) (*domain.SalesOrder, error) {
 	var order domain.SalesOrder
 	err := r.db(ctx).WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
 		Preload("Details").
 		Joins("JOIN wms.wms_outbound_headers oh ON oh.sales_order_id = oms.oms_sales_orders.id AND oh.tenant_id = oms.oms_sales_orders.tenant_id").
 		Joins("JOIN wms.wms_shipments sh ON sh.outbound_header_id = oh.id AND sh.tenant_id = oh.tenant_id").
@@ -178,6 +181,19 @@ func (r *billingRepository) FindExistingARInvoiceByIdempotency(ctx context.Conte
 	return &invoice, err
 }
 
+func (r *billingRepository) FindActiveARInvoiceForSalesOrder(ctx context.Context, tenantID, salesOrderID uuid.UUID) (*domain.ARInvoice, error) {
+	var invoice domain.ARInvoice
+	err := r.db(ctx).WithContext(ctx).
+		Preload("Lines").
+		Where("tenant_id = ? AND sales_order_id = ? AND invoice_status <> ?", tenantID, salesOrderID, domain.ARInvoiceStatusCancelled).
+		Order("created_at ASC").
+		First(&invoice).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperr.ErrNotFound("ar invoice")
+	}
+	return &invoice, err
+}
+
 func (r *billingRepository) SaveARInvoice(ctx context.Context, invoice *domain.ARInvoice) error {
 	return r.db(ctx).WithContext(ctx).Create(invoice).Error
 }
@@ -190,7 +206,7 @@ func (r *billingRepository) ListARInvoices(ctx context.Context, tenantID uuid.UU
 		q = q.Where("invoice_status = ?", *status)
 	}
 	q.Model(&domain.ARInvoice{}).Count(&total)
-	err := q.Preload("Lines").Order("created_at DESC").Limit(limit).Offset(offset).Find(&rows).Error
+	err := q.Order("created_at DESC").Limit(limit).Offset(offset).Find(&rows).Error
 	return rows, total, err
 }
 
@@ -210,7 +226,50 @@ func (r *billingRepository) FindARInvoiceByRef(ctx context.Context, tenantID uui
 }
 
 func (r *billingRepository) UpdateARInvoice(ctx context.Context, invoice *domain.ARInvoice) error {
-	return r.db(ctx).WithContext(ctx).Where("tenant_id = ? AND id = ?", invoice.TenantID, invoice.ID).Save(invoice).Error
+	updates := map[string]any{
+		"invoice_no":            invoice.InvoiceNo,
+		"sales_order_id":        invoice.SalesOrderID,
+		"order_no":              invoice.OrderNo,
+		"shipment_id":           invoice.ShipmentID,
+		"shipment_no":           invoice.ShipmentNo,
+		"bill_to_id":            invoice.BillToID,
+		"bill_to_code":          invoice.BillToCode,
+		"customer_id":           invoice.CustomerID,
+		"customer_code":         invoice.CustomerCode,
+		"customer_name":         invoice.CustomerName,
+		"sold_to_code":          invoice.SoldToCode,
+		"ship_to_code":          invoice.ShipToCode,
+		"billing_address":       invoice.BillingAddress,
+		"shipping_address":      invoice.ShippingAddress,
+		"invoice_status":        invoice.InvoiceStatus,
+		"currency_code":         invoice.CurrencyCode,
+		"subtotal_amount":       invoice.SubtotalAmount,
+		"discount_amount":       invoice.DiscountAmount,
+		"tax_amount":            invoice.TaxAmount,
+		"total_amount":          invoice.TotalAmount,
+		"paid_amount":           invoice.PaidAmount,
+		"calculation_breakdown": invoice.CalculationBreakdown,
+		"idempotency_key":       invoice.IdempotencyKey,
+		"issued_at":             invoice.IssuedAt,
+		"due_at":                invoice.DueAt,
+		"payment_terms":         invoice.PaymentTerms,
+		"notes":                 invoice.Notes,
+		"approved_at":           invoice.ApprovedAt,
+		"approved_by":           invoice.ApprovedBy,
+		"cancelled_at":          invoice.CancelledAt,
+		"cancelled_by":          invoice.CancelledBy,
+		"cancel_reason":         invoice.CancelReason,
+		"pdf_document_id":       invoice.PDFDocumentID,
+		"pdf_status":            invoice.PDFStatus,
+		"pdf_generated_at":      invoice.PDFGeneratedAt,
+		"pdf_error":             invoice.PDFError,
+		"paid_at":               invoice.PaidAt,
+		"updated_at":            invoice.UpdatedAt,
+	}
+	return r.db(ctx).WithContext(ctx).
+		Model(&domain.ARInvoice{}).
+		Where("tenant_id = ? AND id = ?", invoice.TenantID, invoice.ID).
+		Updates(updates).Error
 }
 
 func (r *billingRepository) UpdateARInvoiceLine(ctx context.Context, line *domain.ARInvoiceLine) error {
@@ -362,6 +421,19 @@ func (r *billingRepository) ReplaceMatchingResults(ctx context.Context, tenantID
 
 func (r *billingRepository) SaveInvoiceEvent(ctx context.Context, event *domain.InvoiceEvent) error {
 	return r.db(ctx).WithContext(ctx).Create(event).Error
+}
+
+func (r *billingRepository) ListInvoiceEvents(ctx context.Context, tenantID uuid.UUID, invoiceID uuid.UUID, limit int) ([]domain.InvoiceEvent, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	var rows []domain.InvoiceEvent
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND invoice_id = ?", tenantID, invoiceID).
+		Order("created_at DESC").
+		Limit(limit).
+		Find(&rows).Error
+	return rows, err
 }
 
 func (r *billingRepository) SaveInvoiceApproval(ctx context.Context, approval *domain.InvoiceApproval) error {

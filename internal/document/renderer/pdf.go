@@ -3,10 +3,21 @@ package renderer
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/rifqyar/wms-backend/internal/document/domain"
+)
+
+const (
+	pageWidth    = 595.0
+	pageHeight   = 842.0
+	marginLeft   = 36.0
+	marginRight  = 36.0
+	marginTop    = 36.0
+	marginBottom = 42.0
 )
 
 type PDFRenderer struct{}
@@ -16,6 +27,9 @@ func NewPDFRenderer() *PDFRenderer {
 }
 
 func (r *PDFRenderer) Render(data domain.DocumentData, templateBody string) ([]byte, error) {
+	if data.DocumentType == domain.TypeSalesInvoice {
+		return buildInvoicePDF(data), nil
+	}
 	lines := renderLines(data, templateBody)
 	return buildSimplePDF(lines), nil
 }
@@ -63,23 +77,289 @@ func defaultTemplate() string {
 	return "{{title}}\nDocument No: {{document_no}}\nReference: {{reference_no}}\nParty: {{party}}"
 }
 
-func buildSimplePDF(lines []string) []byte {
-	var content bytes.Buffer
-	content.WriteString("BT\n/F1 10 Tf\n50 790 Td\n14 TL\n")
-	for _, line := range lines {
-		content.WriteString("(")
-		content.WriteString(escapePDFText(truncate(line, 110)))
-		content.WriteString(") Tj\nT*\n")
-	}
-	content.WriteString("ET\n")
+type pdfPage struct {
+	buf bytes.Buffer
+}
 
+func (p *pdfPage) text(x, y, size float64, font, value string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return
+	}
+	fmt.Fprintf(&p.buf, "BT /%s %.2f Tf %.2f %.2f Td (%s) Tj ET\n", font, size, x, y, escapePDFText(value))
+}
+
+func (p *pdfPage) rightText(xRight, y, size float64, font, value string) {
+	width := estimateTextWidth(value, size)
+	p.text(xRight-width, y, size, font, value)
+}
+
+func (p *pdfPage) line(x1, y1, x2, y2 float64) {
+	fmt.Fprintf(&p.buf, "%.2f %.2f m %.2f %.2f l S\n", x1, y1, x2, y2)
+}
+
+func (p *pdfPage) rect(x, y, w, h float64) {
+	fmt.Fprintf(&p.buf, "%.2f %.2f %.2f %.2f re S\n", x, y, w, h)
+}
+
+func (p *pdfPage) fillRect(x, y, w, h float64, gray float64) {
+	fmt.Fprintf(&p.buf, "%.2f g %.2f %.2f %.2f %.2f re f 0 g\n", gray, x, y, w, h)
+}
+
+func buildInvoicePDF(data domain.DocumentData) []byte {
+	builder := &invoicePDFBuilder{data: data}
+	builder.addPage()
+	builder.drawFirstPageHeader()
+	builder.drawTableHeader()
+
+	for _, line := range data.Lines {
+		builder.drawLineItem(line)
+	}
+	if len(data.Lines) == 0 {
+		builder.drawEmptyLine()
+	}
+	builder.drawTotals()
+	builder.drawTerms()
+	builder.drawPageFooters()
+	return buildPDFObjects(builder.pages)
+}
+
+type invoicePDFBuilder struct {
+	data  domain.DocumentData
+	pages []*pdfPage
+	page  *pdfPage
+	y     float64
+}
+
+func (b *invoicePDFBuilder) addPage() {
+	page := &pdfPage{}
+	b.pages = append(b.pages, page)
+	b.page = page
+	b.y = pageHeight - marginTop
+	if len(b.pages) > 1 {
+		b.drawContinuationHeader()
+		b.drawTableHeader()
+	}
+}
+
+func (b *invoicePDFBuilder) drawFirstPageHeader() {
+	p := b.page
+	p.fillRect(marginLeft, b.y-44, 96, 44, 0.92)
+	p.text(marginLeft+10, b.y-20, 15, "F2", stringValue(b.data.Header, "company_name", "Company"))
+	p.text(marginLeft+10, b.y-36, 8, "F1", stringValue(b.data.Header, "company_tagline", "Warehouse Management System"))
+
+	title := firstNonBlank(b.data.Title, "AR Invoice")
+	p.rightText(pageWidth-marginRight, b.y-14, 20, "F2", title)
+	p.rightText(pageWidth-marginRight, b.y-32, 9, "F1", "Invoice No: "+firstNonBlank(stringValue(b.data.Header, "invoice_no", ""), b.data.DocumentNo, "-"))
+	p.rightText(pageWidth-marginRight, b.y-46, 9, "F1", "Status: "+stringValue(b.data.Header, "invoice_status", "-"))
+	b.y -= 66
+
+	p.line(marginLeft, b.y, pageWidth-marginRight, b.y)
+	b.y -= 24
+
+	leftW := 250.0
+	rightX := marginLeft + leftW + 26
+	p.text(marginLeft, b.y, 9, "F2", "BILL TO")
+	p.text(rightX, b.y, 9, "F2", "SHIP TO")
+	b.y -= 14
+
+	b.drawAddressBlock(marginLeft, b.y, leftW, firstNonBlank(b.data.PartyName, b.data.PartyCode, "-"), stringSliceValue(b.data.Header, "bill_to_address"))
+	b.drawAddressBlock(rightX, b.y, leftW, stringValue(b.data.Header, "ship_to", "-"), stringSliceValue(b.data.Header, "ship_to_address"))
+	b.y -= 82
+
+	metaY := b.y
+	col1 := marginLeft
+	col2 := marginLeft + 175
+	col3 := marginLeft + 350
+	b.drawMeta(col1, metaY, "Invoice Date", stringValue(b.data.Header, "invoice_date", "-"))
+	b.drawMeta(col2, metaY, "Due Date", stringValue(b.data.Header, "due_date", "-"))
+	b.drawMeta(col3, metaY, "Currency", firstNonBlank(b.data.CurrencyCode, "-"))
+	b.drawMeta(col1, metaY-30, "Sales Order", stringValue(b.data.Header, "sales_order", "-"))
+	b.drawMeta(col2, metaY-30, "Shipment", stringValue(b.data.Header, "shipment_no", "-"))
+	b.drawMeta(col3, metaY-30, "Payment Terms", stringValue(b.data.Header, "payment_terms", "-"))
+	b.y -= 76
+}
+
+func (b *invoicePDFBuilder) drawContinuationHeader() {
+	p := b.page
+	p.text(marginLeft, b.y, 13, "F2", firstNonBlank(b.data.Title, "AR Invoice"))
+	p.text(marginLeft, b.y-15, 8, "F1", "Invoice No: "+firstNonBlank(stringValue(b.data.Header, "invoice_no", ""), b.data.DocumentNo, "-"))
+	p.rightText(pageWidth-marginRight, b.y, 9, "F1", "Continued")
+	b.y -= 32
+}
+
+func (b *invoicePDFBuilder) drawAddressBlock(x, y, width float64, title string, lines []string) {
+	p := b.page
+	p.text(x, y, 9, "F2", title)
+	lineY := y - 13
+	if len(lines) == 0 {
+		lines = []string{"-"}
+	}
+	for _, line := range lines {
+		for _, wrapped := range wrapText(line, 52) {
+			p.text(x, lineY, 8, "F1", wrapped)
+			lineY -= 11
+			if lineY < y-58 {
+				return
+			}
+		}
+	}
+}
+
+func (b *invoicePDFBuilder) drawMeta(x, y float64, label, value string) {
+	b.page.text(x, y, 7, "F1", strings.ToUpper(label))
+	b.page.text(x, y-13, 9, "F2", firstNonBlank(value, "-"))
+}
+
+func (b *invoicePDFBuilder) drawTableHeader() {
+	p := b.page
+	if b.y < 150 {
+		b.addPage()
+		return
+	}
+	p.fillRect(marginLeft, b.y-18, pageWidth-marginLeft-marginRight, 20, 0.9)
+	p.text(marginLeft+4, b.y-12, 7, "F2", "#")
+	p.text(marginLeft+28, b.y-12, 7, "F2", "SKU")
+	p.text(marginLeft+105, b.y-12, 7, "F2", "PRODUCT")
+	p.rightText(marginLeft+300, b.y-12, 7, "F2", "QTY")
+	p.text(marginLeft+307, b.y-12, 7, "F2", "UOM")
+	p.rightText(marginLeft+380, b.y-12, 7, "F2", "UNIT")
+	p.rightText(marginLeft+430, b.y-12, 7, "F2", "DISC")
+	p.rightText(marginLeft+465, b.y-12, 7, "F2", "TAX")
+	p.rightText(pageWidth-marginRight-4, b.y-12, 7, "F2", "TOTAL")
+	b.y -= 24
+}
+
+func (b *invoicePDFBuilder) drawLineItem(line domain.DocumentLine) {
+	description := firstNonBlank(line.Description, line.ProductCode, "-")
+	descLines := wrapText(description, 34)
+	if len(descLines) == 0 {
+		descLines = []string{"-"}
+	}
+	rowHeight := math.Max(22, float64(len(descLines))*10+10)
+	if b.y-rowHeight < marginBottom+120 {
+		b.addPage()
+	}
+	p := b.page
+	top := b.y
+	p.text(marginLeft+4, top-10, 7, "F1", strconv.Itoa(line.LineNo))
+	p.text(marginLeft+28, top-10, 7, "F1", truncate(firstNonBlank(line.ProductCode, "-"), 18))
+	for i, part := range descLines {
+		p.text(marginLeft+105, top-10-float64(i*10), 7, "F1", part)
+	}
+	p.rightText(marginLeft+300, top-10, 7, "F1", formatQty(line.Quantity))
+	p.text(marginLeft+307, top-10, 7, "F1", firstNonBlank(line.UOM, "-"))
+	p.rightText(marginLeft+380, top-10, 7, "F1", formatMoney("", line.UnitPrice))
+	p.rightText(marginLeft+430, top-10, 7, "F1", formatMoney("", line.DiscountAmount))
+	p.rightText(marginLeft+465, top-10, 7, "F1", formatMoney("", line.TaxAmount))
+	p.rightText(pageWidth-marginRight-4, top-10, 7, "F2", formatMoney("", line.LineTotal))
+	p.line(marginLeft, top-rowHeight+3, pageWidth-marginRight, top-rowHeight+3)
+	b.y -= rowHeight
+}
+
+func (b *invoicePDFBuilder) drawEmptyLine() {
+	if b.y-30 < marginBottom+120 {
+		b.addPage()
+	}
+	b.page.text(marginLeft+4, b.y-12, 8, "F1", "No product lines are attached to this invoice.")
+	b.page.line(marginLeft, b.y-24, pageWidth-marginRight, b.y-24)
+	b.y -= 32
+}
+
+func (b *invoicePDFBuilder) drawTotals() {
+	required := 150.0
+	if b.y-required < marginBottom {
+		b.addPage()
+	}
+	x := pageWidth - marginRight - 205
+	valueRight := pageWidth - marginRight
+	b.y -= 12
+	b.page.text(marginLeft, b.y, 8, "F2", "Amount in words")
+	for _, line := range wrapText(stringValue(b.data.Header, "amount_words", "-"), 70) {
+		b.y -= 12
+		b.page.text(marginLeft, b.y, 8, "F1", line)
+	}
+
+	totalsY := b.y + 12
+	rows := []struct {
+		label string
+		value float64
+		bold  bool
+	}{
+		{"Subtotal", floatValue(b.data.Header, "subtotal"), false},
+		{"Discount", floatValue(b.data.Header, "discount"), false},
+		{"Tax", floatValue(b.data.Header, "tax"), false},
+		{"Grand Total", floatValue(b.data.Header, "grand_total"), true},
+		{"Paid", floatValue(b.data.Header, "paid"), false},
+	}
+	for _, row := range rows {
+		font := "F1"
+		if row.bold {
+			font = "F2"
+		}
+		b.page.text(x, totalsY, 8, font, row.label)
+		b.page.rightText(valueRight, totalsY, 8, font, formatMoney(b.data.CurrencyCode, row.value))
+		totalsY -= 14
+	}
+	b.y = math.Min(b.y-18, totalsY-8)
+}
+
+func (b *invoicePDFBuilder) drawTerms() {
+	required := 105.0
+	if b.y-required < marginBottom {
+		b.addPage()
+	}
+	b.page.text(marginLeft, b.y, 8, "F2", "Payment Instruction")
+	for _, line := range wrapText(stringValue(b.data.Header, "payment_instruction", "-"), 92) {
+		b.y -= 12
+		b.page.text(marginLeft, b.y, 8, "F1", line)
+	}
+	b.y -= 12
+	b.page.text(marginLeft, b.y, 8, "F2", "Notes / Terms")
+	terms := firstNonBlank(stringValue(b.data.Header, "notes", ""), stringValue(b.data.Header, "terms", "This invoice is system generated and valid without a physical signature."))
+	for _, line := range wrapText(terms, 92) {
+		b.y -= 12
+		b.page.text(marginLeft, b.y, 8, "F1", line)
+	}
+}
+
+func (b *invoicePDFBuilder) drawPageFooters() {
+	total := len(b.pages)
+	for i, page := range b.pages {
+		page.line(marginLeft, 32, pageWidth-marginRight, 32)
+		page.text(marginLeft, 20, 7, "F1", stringValue(b.data.Header, "company_footer", "Generated by WMS billing system"))
+		page.rightText(pageWidth-marginRight, 20, 7, "F1", fmt.Sprintf("Page %d of %d", i+1, total))
+	}
+}
+
+func buildPDFObjects(pages []*pdfPage) []byte {
+	if len(pages) == 0 {
+		pages = []*pdfPage{{}}
+	}
 	objects := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
-		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"),
-		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", content.Len(), content.String()),
 	}
+	pageIDs := make([]string, 0, len(pages))
+	firstContentID := 3 + len(pages)
+	for i := range pages {
+		pageID := 3 + i
+		contentID := firstContentID + i
+		pageIDs = append(pageIDs, fmt.Sprintf("%d 0 R", pageID))
+		objects = append(objects, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.0f %.0f] /Resources << /Font << /F1 %d 0 R /F2 %d 0 R /F3 %d 0 R >> >> /Contents %d 0 R >>", pageWidth, pageHeight, firstContentID+len(pages), firstContentID+len(pages)+1, firstContentID+len(pages)+2, contentID))
+	}
+	objects[0] = "<< /Type /Catalog /Pages 2 0 R >>"
+	pagesObject := fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(pageIDs, " "), len(pages))
+	objects = append([]string{objects[0], pagesObject}, objects[1:]...)
+
+	for _, page := range pages {
+		content := page.buf.String()
+		objects = append(objects, fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content))
+	}
+	objects = append(objects,
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>",
+	)
 
 	var pdf bytes.Buffer
 	pdf.WriteString("%PDF-1.4\n")
@@ -98,10 +378,163 @@ func buildSimplePDF(lines []string) []byte {
 	return pdf.Bytes()
 }
 
+func buildSimplePDF(lines []string) []byte {
+	page := &pdfPage{}
+	y := 790.0
+	for _, line := range lines {
+		page.text(50, y, 10, "F1", truncate(line, 110))
+		y -= 14
+	}
+	return buildPDFObjects([]*pdfPage{page})
+}
+
+func wrapText(s string, maxChars int) []string {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
+	if s == "" {
+		return nil
+	}
+	words := strings.Fields(s)
+	lines := make([]string, 0, 2)
+	current := ""
+	for _, word := range words {
+		for len(word) > maxChars {
+			part := word[:maxChars]
+			word = word[maxChars:]
+			if current != "" {
+				lines = append(lines, current)
+				current = ""
+			}
+			lines = append(lines, part)
+		}
+		if current == "" {
+			current = word
+			continue
+		}
+		if len(current)+1+len(word) <= maxChars {
+			current += " " + word
+		} else {
+			lines = append(lines, current)
+			current = word
+		}
+	}
+	if current != "" {
+		lines = append(lines, current)
+	}
+	return lines
+}
+
+func estimateTextWidth(s string, size float64) float64 {
+	return float64(len([]rune(s))) * size * 0.52
+}
+
+func formatQty(value float64) string {
+	if math.Abs(value-math.Round(value)) < 0.0001 {
+		return fmt.Sprintf("%.0f", value)
+	}
+	return fmt.Sprintf("%.4f", value)
+}
+
+func formatMoney(currency string, value float64) string {
+	amount := fmt.Sprintf("%.2f", value)
+	if strings.TrimSpace(currency) == "" {
+		return amount
+	}
+	return strings.TrimSpace(currency) + " " + amount
+}
+
+func stringValue(header map[string]any, key, fallback string) string {
+	if header == nil {
+		return fallback
+	}
+	value, ok := header[key]
+	if !ok || value == nil {
+		return fallback
+	}
+	switch v := value.(type) {
+	case string:
+		if strings.TrimSpace(v) == "" {
+			return fallback
+		}
+		return strings.TrimSpace(v)
+	case fmt.Stringer:
+		return strings.TrimSpace(v.String())
+	default:
+		out := strings.TrimSpace(fmt.Sprint(v))
+		if out == "" || out == "<nil>" {
+			return fallback
+		}
+		return out
+	}
+}
+
+func stringSliceValue(header map[string]any, key string) []string {
+	if header == nil {
+		return nil
+	}
+	raw := header[key]
+	switch v := raw.(type) {
+	case []string:
+		return cleanStrings(v)
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			out = append(out, fmt.Sprint(item))
+		}
+		return cleanStrings(out)
+	case string:
+		return cleanStrings(strings.Split(v, "\n"))
+	default:
+		return nil
+	}
+}
+
+func cleanStrings(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" && value != "-" && value != "<nil>" {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func floatValue(header map[string]any, key string) float64 {
+	if header == nil {
+		return 0
+	}
+	switch v := header[key].(type) {
+	case float64:
+		return v
+	case float32:
+		return float64(v)
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	case string:
+		parsed, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		return parsed
+	default:
+		return 0
+	}
+}
+
+func firstNonBlank(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" && strings.TrimSpace(value) != "-" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
 func escapePDFText(s string) string {
 	s = strings.ReplaceAll(s, "\\", "\\\\")
 	s = strings.ReplaceAll(s, "(", "\\(")
 	s = strings.ReplaceAll(s, ")", "\\)")
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
 	return s
 }
 

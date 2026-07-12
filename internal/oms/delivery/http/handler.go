@@ -2092,9 +2092,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		billing := oms.Group("/billing")
 		{
-			billing.POST("/ar/invoices/generate", middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate), h.GenerateARInvoice)
+			billing.POST("/ar/invoices/generate", middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate), middleware.RequireIdempotencyKey(), h.GenerateARInvoice)
 			billing.GET("/ar/invoices", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.ListARInvoices)
 			billing.GET("/ar/invoices/:id", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.GetARInvoice)
+			billing.GET("/ar/invoices/:id/events", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.ListARInvoiceEvents)
 			billing.PUT("/ar/invoices/:id", middleware.RequireAnyPermission(rbac.PermissionBillingARInvoiceEdit, rbac.PermissionBillingARInvoiceTaxEdit, rbac.PermissionBillingARInvoiceDiscountEdit), h.EditARInvoice)
 			billing.GET("/ar/invoices/:id/pdf", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.DownloadARInvoicePDF)
 			billing.GET("/ar/invoices/:id/export/pdf", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.ExportARInvoicePDF)

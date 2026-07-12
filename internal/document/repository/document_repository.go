@@ -2,7 +2,10 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -264,12 +267,23 @@ ORDER BY pod.line_no`, tenantID, poID).Scan(&lines).Error; err != nil {
 
 func (r *Repository) loadSalesInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID) (domain.DocumentData, error) {
 	var h struct {
-		InvoiceNo, OrderNo, CustomerCode, CustomerName, CurrencyCode string
-		TotalAmount                                                  float64
+		InvoiceNo, OrderNo, ShipmentNo, CustomerCode, CustomerName, BillToCode, SoldToCode, ShipToCode, CurrencyCode, InvoiceStatus, PaymentTerms, Notes string
+		SubtotalAmount, DiscountAmount, TaxAmount, TotalAmount, PaidAmount                                                                               float64
+		BillingAddress, ShippingAddress                                                                                                                  []byte
+		IssuedAt, DueAt                                                                                                                                  *time.Time
+		CreatedAt                                                                                                                                        time.Time
 	}
 	if err := r.core.WithContext(ctx).Raw(`
-SELECT i.invoice_no, i.order_no, COALESCE(c.customer_code, i.customer_code, '') AS customer_code,
-	COALESCE(c.customer_name, '') AS customer_name, i.currency_code, i.total_amount
+SELECT i.invoice_no, i.order_no, COALESCE(i.shipment_no, '') AS shipment_no,
+	COALESCE(i.customer_code, c.customer_code, '') AS customer_code,
+	COALESCE(NULLIF(i.customer_name, ''), c.customer_name, i.customer_code, '') AS customer_name,
+	COALESCE(i.bill_to_code, '') AS bill_to_code,
+	COALESCE(i.sold_to_code, '') AS sold_to_code,
+	COALESCE(i.ship_to_code, '') AS ship_to_code,
+	i.currency_code, i.invoice_status, COALESCE(i.payment_terms, '') AS payment_terms,
+	COALESCE(i.notes, '') AS notes, i.subtotal_amount, i.discount_amount, i.tax_amount,
+	i.total_amount, i.paid_amount, COALESCE(i.billing_address, '{}'::jsonb) AS billing_address,
+	COALESCE(i.shipping_address, '{}'::jsonb) AS shipping_address, i.issued_at, i.due_at, i.created_at
 FROM oms.ar_invoices i
 LEFT JOIN master.ms_customers c ON c.tenant_id = i.tenant_id AND c.id = i.customer_id
 WHERE i.tenant_id = ? AND i.id = ?`, tenantID, invoiceID).Scan(&h).Error; err != nil {
@@ -278,13 +292,54 @@ WHERE i.tenant_id = ? AND i.id = ?`, tenantID, invoiceID).Scan(&h).Error; err !=
 	var lines []domain.DocumentLine
 	if err := r.core.WithContext(ctx).Raw(`
 SELECT line_no, COALESCE(product_code, '') AS product_code, COALESCE(description, '') AS description,
-	invoiced_qty AS quantity, unit_price, line_total
+	COALESCE(uom, '') AS uom, invoiced_qty AS quantity, unit_price, discount_amount, tax_amount, line_total
 FROM oms.ar_invoice_lines
 WHERE tenant_id = ? AND ar_invoice_id = ?
 ORDER BY line_no`, tenantID, invoiceID).Scan(&lines).Error; err != nil {
 		return domain.DocumentData{}, err
 	}
-	return domain.DocumentData{DocumentType: domain.TypeSalesInvoice, Title: "Sales Invoice", ReferenceNo: h.InvoiceNo, PartyCode: h.CustomerCode, PartyName: h.CustomerName, CurrencyCode: h.CurrencyCode, TotalAmount: h.TotalAmount, Header: map[string]any{"order_no": h.OrderNo}, Lines: lines}, nil
+	invoiceDate := dateString(h.IssuedAt)
+	if invoiceDate == "-" && !h.CreatedAt.IsZero() {
+		invoiceDate = h.CreatedAt.UTC().Format("2006-01-02")
+	}
+	return domain.DocumentData{
+		DocumentType: domain.TypeSalesInvoice,
+		Title:        "AR Invoice",
+		ReferenceNo:  h.InvoiceNo,
+		PartyCode:    firstNonBlank(h.BillToCode, h.CustomerCode),
+		PartyName:    firstNonBlank(h.CustomerName, h.CustomerCode),
+		CurrencyCode: h.CurrencyCode,
+		TotalAmount:  h.TotalAmount,
+		Header: map[string]any{
+			"company_name":        "WMS Billing",
+			"company_tagline":     "Order-to-cash document",
+			"company_footer":      "This AR Invoice is generated from approved OMS billing data.",
+			"invoice_no":          h.InvoiceNo,
+			"invoice_status":      h.InvoiceStatus,
+			"customer_code":       h.CustomerCode,
+			"customer_name":       firstNonBlank(h.CustomerName, h.CustomerCode),
+			"bill_to":             firstNonBlank(h.BillToCode, h.CustomerCode),
+			"sold_to":             emptyDash(h.SoldToCode),
+			"ship_to":             firstNonBlank(h.ShipToCode, h.CustomerCode),
+			"bill_to_address":     addressLines(h.BillingAddress),
+			"ship_to_address":     addressLines(h.ShippingAddress),
+			"sales_order":         h.OrderNo,
+			"shipment_no":         emptyDash(h.ShipmentNo),
+			"invoice_date":        invoiceDate,
+			"due_date":            dateString(h.DueAt),
+			"subtotal":            h.SubtotalAmount,
+			"discount":            h.DiscountAmount,
+			"tax":                 h.TaxAmount,
+			"grand_total":         h.TotalAmount,
+			"amount_words":        amountWords(h.CurrencyCode, h.TotalAmount),
+			"payment_terms":       emptyDash(h.PaymentTerms),
+			"payment_instruction": "Please pay according to the agreed payment terms and include the invoice number as payment reference.",
+			"terms":               "Goods and services are billed according to the approved sales order, shipment confirmation, and commercial billing calculation.",
+			"notes":               emptyDash(h.Notes),
+			"paid":                h.PaidAmount,
+		},
+		Lines: lines,
+	}, nil
 }
 
 func (r *Repository) loadPackingList(ctx context.Context, tenantID, packingID uuid.UUID) (domain.DocumentData, error) {
@@ -304,6 +359,122 @@ WHERE pd.tenant_id = ? AND pd.packing_id = ?`, tenantID, packingID).Scan(&lines)
 		return domain.DocumentData{}, err
 	}
 	return domain.DocumentData{DocumentType: domain.TypePackingList, Title: "Packing List", ReferenceNo: h.PackingNo, Header: map[string]any{}, Lines: lines}, nil
+}
+
+func firstNonBlank(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" && strings.TrimSpace(value) != "-" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func emptyDash(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "-"
+	}
+	return strings.TrimSpace(value)
+}
+
+func dateString(value *time.Time) string {
+	if value == nil {
+		return "-"
+	}
+	return value.UTC().Format("2006-01-02")
+}
+
+func addressLines(raw []byte) []string {
+	if len(raw) == 0 || string(raw) == "{}" || string(raw) == "null" {
+		return nil
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		text := strings.TrimSpace(string(raw))
+		if text == "" || text == "{}" || text == "null" {
+			return nil
+		}
+		return []string{text}
+	}
+	lines := make([]string, 0, 6)
+	switch v := value.(type) {
+	case map[string]any:
+		for _, key := range []string{"name", "contact_name", "company", "address_line1", "address_line_1", "address1", "address", "street", "address_line2", "address_line_2", "address2", "city", "province", "state", "postal_code", "zip_code", "country", "phone"} {
+			if text := strings.TrimSpace(fmt.Sprint(v[key])); text != "" && text != "<nil>" {
+				lines = append(lines, text)
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if text := strings.TrimSpace(fmt.Sprint(item)); text != "" && text != "<nil>" {
+				lines = append(lines, text)
+			}
+		}
+	case string:
+		for _, line := range strings.Split(v, "\n") {
+			if text := strings.TrimSpace(line); text != "" {
+				lines = append(lines, text)
+			}
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return lines
+}
+
+func amountWords(currency string, amount float64) string {
+	whole := int64(math.Floor(amount + 0.00001))
+	cents := int64(math.Round((amount - float64(whole)) * 100))
+	if cents > 0 {
+		return fmt.Sprintf("%s %s and %02d/100", strings.TrimSpace(currency), numberWords(whole), cents)
+	}
+	return fmt.Sprintf("%s %s only", strings.TrimSpace(currency), numberWords(whole))
+}
+
+func numberWords(n int64) string {
+	if n == 0 {
+		return "zero"
+	}
+	units := []string{"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"}
+	tens := []string{"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"}
+	var chunk func(int64) string
+	chunk = func(v int64) string {
+		parts := []string{}
+		if v >= 100 {
+			parts = append(parts, units[v/100]+" hundred")
+			v %= 100
+		}
+		if v >= 20 {
+			word := tens[v/10]
+			if v%10 > 0 {
+				word += "-" + units[v%10]
+			}
+			parts = append(parts, word)
+		} else if v > 0 {
+			parts = append(parts, units[v])
+		}
+		return strings.Join(parts, " ")
+	}
+	scales := []struct {
+		value int64
+		name  string
+	}{
+		{1_000_000_000, "billion"},
+		{1_000_000, "million"},
+		{1_000, "thousand"},
+	}
+	parts := []string{}
+	for _, scale := range scales {
+		if n >= scale.value {
+			parts = append(parts, chunk(n/scale.value)+" "+scale.name)
+			n %= scale.value
+		}
+	}
+	if n > 0 {
+		parts = append(parts, chunk(n))
+	}
+	return strings.Join(parts, " ")
 }
 
 func NewDocumentNo(documentType string, now time.Time, id uuid.UUID) string {

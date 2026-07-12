@@ -164,6 +164,17 @@ func (h *Handler) GetARInvoice(c *gin.Context) {
 	response.OK(c, "AR invoice retrieved", invoice)
 }
 
+func (h *Handler) ListARInvoiceEvents(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	events, err := h.billingUC.ListARInvoiceEvents(ctx, tenantID, c.Param("id"), 50)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "AR invoice events retrieved", events)
+}
+
 func (h *Handler) ExportARInvoicePDF(c *gin.Context) {
 	h.DownloadARInvoicePDF(c)
 }

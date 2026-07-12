@@ -86,10 +86,13 @@ type DocumentData struct {
 }
 
 type DocumentLine struct {
-	LineNo      int
-	ProductCode string
-	Description string
-	Quantity    float64
-	UnitPrice   float64
-	LineTotal   float64
+	LineNo         int
+	ProductCode    string
+	Description    string
+	UOM            string
+	Quantity       float64
+	UnitPrice      float64
+	DiscountAmount float64
+	TaxAmount      float64
+	LineTotal      float64
 }

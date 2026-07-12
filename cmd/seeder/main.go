@@ -47,6 +47,13 @@ func main() {
 
 	log_.Info("starting seeder...", zap.String("mode", seedMode), zap.Bool("reset_data", resetData))
 
+	if resetData {
+		log_.Info("--- Pre-resetting application data before migrations ---")
+		if err := ResetAllData(); err != nil {
+			log_.Fatal("failed to pre-reset application data", zap.Error(err))
+		}
+	}
+
 	log_.Info("--- Applying migrations ---")
 	if err := dbManager.RunMigrations(); err != nil {
 		log_.Fatal("failed to apply migrations", zap.Error(err))
@@ -63,7 +70,7 @@ func main() {
 	}
 
 	if resetData {
-		log_.Info("--- Resetting all application data ---")
+		log_.Info("--- Resetting all application data after migrations ---")
 		if err := ResetAllData(); err != nil {
 			log_.Fatal("failed to reset application data", zap.Error(err))
 		}

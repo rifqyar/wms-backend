@@ -144,12 +144,25 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 			order.OrderStatus != domain.OrderStatusPartiallyShipped &&
 			order.OrderStatus != domain.OrderStatusPartiallyDelivered &&
 			order.OrderStatus != domain.OrderStatusBackordered {
-			return apperr.ErrBadRequest("sales order must be shipped or delivered before invoicing")
+			return apperr.ErrValidation("sales order must be shipped or delivered before invoicing")
+		}
+
+		if existing, err := uc.repo.FindActiveARInvoiceForSalesOrder(txCtx, input.TenantID, order.ID); err == nil {
+			invoice = existing
+			uc.log.Warn("duplicate AR invoice generation attempt blocked",
+				zap.String("tenant_id", input.TenantID.String()),
+				zap.String("sales_order_id", order.ID.String()),
+				zap.String("order_no", order.OrderNo),
+				zap.String("invoice_no", existing.InvoiceNo),
+			)
+			_ = uc.saveInvoiceEvent(txCtx, input.TenantID, "AR", existing.ID, "ARInvoiceDuplicateAttemptBlocked", input.CreatedBy, map[string]any{"invoice_no": existing.InvoiceNo, "order_no": order.OrderNo, "sales_order_id": order.ID})
+			return nil
+		} else if !isNotFound(err) {
+			return err
 		}
 
 		idempotencyKey := fmt.Sprintf("AR:%s", order.ID)
 		var shipmentNo string
-		shipmentSources := map[uuid.UUID]repository.ShipmentInvoiceLineSource{}
 		if input.ShipmentID != nil {
 			shipment, err := uc.repo.FindShipmentForInvoice(txCtx, input.TenantID, *input.ShipmentID)
 			if err != nil {
@@ -161,21 +174,21 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 					return err
 				}
 				if sourceOrder.ID != order.ID {
-					return apperr.ErrBadRequest("shipment does not belong to the selected sales order")
+					return apperr.ErrValidation("shipment does not belong to the selected sales order")
 				}
 			}
-			sources, err := uc.repo.FindShipmentInvoiceLineSources(txCtx, input.TenantID, shipment.ID)
-			if err != nil {
-				return err
-			}
-			for _, source := range sources {
-				shipmentSources[source.SalesOrderDetailID] = source
-			}
 			shipmentNo = shipment.ShipmentNo
-			idempotencyKey = fmt.Sprintf("AR:%s:%s", order.ID, shipment.ID)
 		}
 		if existing, err := uc.repo.FindExistingARInvoiceByIdempotency(txCtx, input.TenantID, idempotencyKey); err == nil {
 			invoice = existing
+			uc.log.Warn("duplicate AR invoice idempotency replay blocked",
+				zap.String("tenant_id", input.TenantID.String()),
+				zap.String("sales_order_id", order.ID.String()),
+				zap.String("order_no", order.OrderNo),
+				zap.String("invoice_no", existing.InvoiceNo),
+				zap.String("idempotency_key", idempotencyKey),
+			)
+			_ = uc.saveInvoiceEvent(txCtx, input.TenantID, "AR", existing.ID, "ARInvoiceIdempotencyReplayBlocked", input.CreatedBy, map[string]any{"invoice_no": existing.InvoiceNo, "order_no": order.OrderNo, "idempotency_key": idempotencyKey})
 			return nil
 		} else if !isNotFound(err) {
 			return err
@@ -184,17 +197,7 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 		lines := make([]domain.ARInvoiceLine, 0, len(order.Details))
 		var subtotal, discount, tax, total float64
 		for _, detail := range order.Details {
-			var shipmentDetailID *uuid.UUID
 			qty := detail.ShippedQty
-			if input.ShipmentID != nil {
-				source, ok := shipmentSources[detail.ID]
-				if !ok || source.ShippedQty <= 0 {
-					continue
-				}
-				qty = source.ShippedQty
-				id := source.ShipmentDetailID
-				shipmentDetailID = &id
-			}
 			if qty <= 0 {
 				continue
 			}
@@ -210,9 +213,12 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 				"discount_amount": lineDiscount,
 				"tax_amount":      lineTax,
 			})
+			productCode, description, uom := productSnapshotLabels(detail.ProductSnapshot)
 			lines = append(lines, domain.ARInvoiceLine{
-				ID: uuid.New(), TenantID: input.TenantID, SalesOrderDetailID: detail.ID, ShipmentDetailID: shipmentDetailID,
-				LineNo: detail.LineNo, ProductID: detail.ProductID, ShippedQty: qty, InvoicedQty: qty,
+				ID: uuid.New(), TenantID: input.TenantID, SalesOrderDetailID: detail.ID,
+				LineNo: detail.LineNo, ProductID: detail.ProductID, ProductCode: productCode, Description: description,
+				UOM:        uom,
+				ShippedQty: qty, InvoicedQty: qty,
 				UnitPrice: detail.UnitPrice, DiscountAmount: lineDiscount, TaxAmount: lineTax,
 				LineTotal: lineTotal, CalculationBreakdown: breakdown,
 			})
@@ -222,7 +228,7 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 			total += lineTotal
 		}
 		if len(lines) == 0 {
-			return apperr.ErrBadRequest("no shipped quantities are available for invoicing")
+			return apperr.ErrValidation("no shipped quantities are available for invoicing")
 		}
 		invoiceNo, err := uc.repo.NextDocumentNumber(txCtx, input.TenantID, "AR_INVOICE", "ARINV", time.Now().UTC())
 		if err != nil {
@@ -238,12 +244,32 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 			ID: uuid.New(), TenantID: input.TenantID, InvoiceNo: invoiceNo,
 			SalesOrderID: order.ID, OrderNo: order.OrderNo, ShipmentID: input.ShipmentID, ShipmentNo: shipmentNo,
 			BillToID: order.BillToID, BillToCode: firstNonBlank(order.BillToCode, order.CustomerCode),
-			CustomerID: order.CustomerID, CustomerCode: order.CustomerCode, InvoiceStatus: domain.ARInvoiceStatusGenerated,
-			CurrencyCode: "IDR", SubtotalAmount: subtotal, DiscountAmount: discount, TaxAmount: tax, TotalAmount: total,
+			CustomerID: order.CustomerID, CustomerCode: order.CustomerCode, CustomerName: firstNonBlank(order.CustomerCode),
+			SoldToCode: order.SoldToCode, ShipToCode: order.ShipToCode,
+			BillingAddress:  jsonObjectOrEmpty(order.BillingAddress),
+			ShippingAddress: jsonObjectOrEmpty(order.DeliveryAddress),
+			InvoiceStatus:   domain.ARInvoiceStatusGenerated,
+			CurrencyCode:    "IDR", SubtotalAmount: subtotal, DiscountAmount: discount, TaxAmount: tax, TotalAmount: total,
 			CalculationBreakdown: breakdown, IdempotencyKey: idempotencyKey, IssuedAt: &now, CreatedBy: input.CreatedBy,
 			Lines: lines,
 		}
 		if err := uc.repo.SaveARInvoice(txCtx, inv); err != nil {
+			if isUniqueViolation(err) {
+				existing, findErr := uc.repo.FindActiveARInvoiceForSalesOrder(txCtx, input.TenantID, order.ID)
+				if findErr == nil {
+					invoice = existing
+					uc.log.Info("AR invoice insert lost uniqueness race; returning active invoice",
+						zap.String("tenant_id", input.TenantID.String()),
+						zap.String("sales_order_id", order.ID.String()),
+						zap.String("order_no", order.OrderNo),
+						zap.String("invoice_no", existing.InvoiceNo),
+					)
+					return nil
+				}
+				if !isNotFound(findErr) {
+					return findErr
+				}
+			}
 			return err
 		}
 		if err := uc.repo.UpdateSalesOrderBillingStatus(txCtx, input.TenantID, order.ID, domain.InvoiceStatusIssued, domain.PaymentStatusPending); err != nil {
@@ -262,29 +288,11 @@ func (uc *BillingUseCase) GenerateARInvoice(ctx context.Context, input GenerateA
 }
 
 func (uc *BillingUseCase) HandleShipmentDispatched(ctx context.Context, record *intdomain.IntegrationOutbox) error {
-	shipmentID := record.AggregateID
-	if shipmentID == uuid.Nil {
-		var payload struct {
-			ShipmentID string `json:"shipment_id"`
-		}
-		if err := json.Unmarshal(record.EventPayload, &payload); err != nil {
-			return err
-		}
-		parsed, err := uuid.Parse(payload.ShipmentID)
-		if err != nil {
-			return err
-		}
-		shipmentID = parsed
-	}
-	_, err := uc.GenerateARInvoice(ctx, GenerateARInvoiceInput{
-		TenantID:   record.TenantID,
-		ShipmentID: &shipmentID,
-	})
-	if err != nil && isNotFound(err) {
-		uc.log.Warn("shipment dispatched event did not resolve to a sales order", zap.String("shipment_id", shipmentID.String()), zap.Error(err))
-		return nil
-	}
-	return err
+	uc.log.Info("shipment dispatched auto-invoice skipped by OMS billing policy",
+		zap.String("tenant_id", record.TenantID.String()),
+		zap.String("shipment_id", record.AggregateID.String()),
+	)
+	return nil
 }
 
 func (uc *BillingUseCase) ListARInvoices(ctx context.Context, input ListARInvoicesInput) (*ListARInvoicesOutput, error) {
@@ -294,6 +302,14 @@ func (uc *BillingUseCase) ListARInvoices(ctx context.Context, input ListARInvoic
 
 func (uc *BillingUseCase) GetARInvoice(ctx context.Context, tenantID uuid.UUID, ref string) (*domain.ARInvoice, error) {
 	return uc.repo.FindARInvoiceByRef(ctx, tenantID, ref)
+}
+
+func (uc *BillingUseCase) ListARInvoiceEvents(ctx context.Context, tenantID uuid.UUID, ref string, limit int) ([]domain.InvoiceEvent, error) {
+	invoice, err := uc.repo.FindARInvoiceByRef(ctx, tenantID, ref)
+	if err != nil {
+		return nil, err
+	}
+	return uc.repo.ListInvoiceEvents(ctx, tenantID, invoice.ID, limit)
 }
 
 func (uc *BillingUseCase) ApproveARInvoice(ctx context.Context, tenantID uuid.UUID, ref string, userID *uuid.UUID) (*domain.ARInvoice, error) {
@@ -346,7 +362,7 @@ func (uc *BillingUseCase) generateApprovedARInvoicePDF(ctx context.Context, tena
 		return nil, err
 	}
 	if invoice.InvoiceStatus != domain.ARInvoiceStatusApproved {
-		return nil, apperr.ErrBadRequest("invoice PDF can only be generated after approval")
+		return nil, apperr.ErrValidation("invoice PDF can only be generated after approval")
 	}
 	if invoice.PDFDocumentID != nil && !force {
 		return invoice, nil
@@ -407,23 +423,26 @@ func (uc *BillingUseCase) updateARStatus(ctx context.Context, tenantID uuid.UUID
 		switch status {
 		case domain.ARInvoiceStatusApproved:
 			if inv.InvoiceStatus != domain.ARInvoiceStatusGenerated && inv.InvoiceStatus != domain.ARInvoiceStatusDraft {
-				return apperr.ErrBadRequest("only draft/generated invoices can be approved")
+				return apperr.ErrValidation("only draft/generated invoices can be approved")
+			}
+			if len(inv.Lines) == 0 {
+				return apperr.ErrConflict("invoice cannot be approved because it has no product lines")
 			}
 			inv.ApprovedAt = &now
 			inv.ApprovedBy = userID
 		case domain.ARInvoiceStatusCancelled:
 			if inv.InvoiceStatus == domain.ARInvoiceStatusPaid {
-				return apperr.ErrBadRequest("paid invoices cannot be cancelled")
+				return apperr.ErrValidation("paid invoices cannot be cancelled")
 			}
 			if strings.TrimSpace(reason) == "" {
-				return apperr.ErrBadRequest("cancel reason is required")
+				return apperr.ErrValidation("cancel reason is required")
 			}
 			inv.CancelledAt = &now
 			inv.CancelledBy = userID
 			inv.CancelReason = strings.TrimSpace(reason)
 		case domain.ARInvoiceStatusPaid:
 			if inv.InvoiceStatus != domain.ARInvoiceStatusApproved && inv.InvoiceStatus != domain.ARInvoiceStatusSent && inv.InvoiceStatus != domain.ARInvoiceStatusPartiallyPaid {
-				return apperr.ErrBadRequest("invoice must be approved or sent before payment")
+				return apperr.ErrValidation("invoice must be approved or sent before payment")
 			}
 			inv.PaidAt = &now
 			inv.PaidAmount = inv.TotalAmount
@@ -628,7 +647,7 @@ func (uc *BillingUseCase) updateVendorBillStatus(ctx context.Context, tenantID u
 		switch status {
 		case domain.VendorBillStatusApproved:
 			if vb.MatchingStatus != domain.MatchingStatusMatched {
-				return apperr.ErrBadRequest("vendor bill has blocking matching mismatches")
+				return apperr.ErrValidation("vendor bill has blocking matching mismatches")
 			}
 			vb.ApprovedAt = &now
 			vb.ApprovedBy = userID
@@ -639,7 +658,7 @@ func (uc *BillingUseCase) updateVendorBillStatus(ctx context.Context, tenantID u
 			vb.MatchingStatus = domain.MatchingStatusRejected
 		case domain.VendorBillStatusPaid:
 			if vb.BillStatus != domain.VendorBillStatusApproved {
-				return apperr.ErrBadRequest("vendor bill must be approved before payment")
+				return apperr.ErrValidation("vendor bill must be approved before payment")
 			}
 			vb.PaidAt = &now
 			vb.PaidAmount = vb.TotalAmount
@@ -1065,6 +1084,53 @@ func firstNonBlank(values ...string) string {
 	return ""
 }
 
+func productSnapshotLabels(snapshot []byte) (string, string, string) {
+	if len(snapshot) == 0 {
+		return "", "", ""
+	}
+	var data map[string]any
+	if err := json.Unmarshal(snapshot, &data); err != nil {
+		return "", "", ""
+	}
+	return firstNonBlank(stringField(data, "sku_code"), stringField(data, "product_code")),
+		firstNonBlank(stringField(data, "sku_name"), stringField(data, "product_name"), stringField(data, "description")),
+		firstNonBlank(stringField(data, "uom"), stringField(data, "unit_of_measure"))
+}
+
+func stringField(data map[string]any, key string) string {
+	value, ok := data[key]
+	if !ok || value == nil {
+		return ""
+	}
+	switch typed := value.(type) {
+	case string:
+		return typed
+	default:
+		return fmt.Sprint(typed)
+	}
+}
+
+func isUniqueViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := err.Error()
+	return strings.Contains(message, "SQLSTATE 23505") ||
+		strings.Contains(message, "duplicate key value violates unique constraint") ||
+		strings.Contains(message, "ux_oms_ar_invoice_one_active_order") ||
+		strings.Contains(message, "ar_invoices_tenant_id_idempotency_key_key")
+}
+
+func jsonObjectOrEmpty(raw []byte) []byte {
+	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "" {
+		return []byte(`{}`)
+	}
+	if !json.Valid(raw) {
+		return []byte(`{}`)
+	}
+	return raw
+}
+
 type EditARInvoiceInput struct {
 	TenantID     uuid.UUID
 	Ref          string
@@ -1091,7 +1157,7 @@ func (uc *BillingUseCase) EditARInvoice(ctx context.Context, input EditARInvoice
 			return err
 		}
 		if inv.InvoiceStatus != domain.ARInvoiceStatusGenerated && inv.InvoiceStatus != domain.ARInvoiceStatusDraft {
-			return apperr.ErrBadRequest("only draft/generated invoices can be edited")
+			return apperr.ErrValidation("only draft/generated invoices can be edited")
 		}
 		lineByID := make(map[uuid.UUID]*domain.ARInvoiceLine, len(inv.Lines))
 		for i := range inv.Lines {
@@ -1101,10 +1167,10 @@ func (uc *BillingUseCase) EditARInvoice(ctx context.Context, input EditARInvoice
 		for _, edited := range input.Lines {
 			line, ok := lineByID[edited.ID]
 			if !ok {
-				return apperr.ErrBadRequest("invoice line does not belong to invoice")
+				return apperr.ErrValidation("invoice line does not belong to invoice")
 			}
 			if edited.InvoicedQty < 0 || edited.UnitPrice < 0 || edited.DiscountAmount < 0 || edited.TaxAmount < 0 {
-				return apperr.ErrBadRequest("invoice line amounts cannot be negative")
+				return apperr.ErrValidation("invoice line amounts cannot be negative")
 			}
 			line.InvoicedQty = edited.InvoicedQty
 			line.UnitPrice = edited.UnitPrice
@@ -1112,7 +1178,7 @@ func (uc *BillingUseCase) EditARInvoice(ctx context.Context, input EditARInvoice
 			line.TaxAmount = edited.TaxAmount
 			line.LineTotal = edited.InvoicedQty*edited.UnitPrice - edited.DiscountAmount + edited.TaxAmount
 			if line.LineTotal < 0 {
-				return apperr.ErrBadRequest("invoice line total cannot be negative")
+				return apperr.ErrValidation("invoice line total cannot be negative")
 			}
 			if err := uc.repo.UpdateARInvoiceLine(txCtx, line); err != nil {
 				return err
@@ -1153,13 +1219,20 @@ func arInvoiceDocumentData(invoice *domain.ARInvoice) documentdomain.DocumentDat
 	lines := make([]documentdomain.DocumentLine, 0, len(invoice.Lines))
 	for _, line := range invoice.Lines {
 		lines = append(lines, documentdomain.DocumentLine{
-			LineNo:      line.LineNo,
-			ProductCode: line.ProductCode,
-			Description: line.Description,
-			Quantity:    line.InvoicedQty,
-			UnitPrice:   line.UnitPrice,
-			LineTotal:   line.LineTotal,
+			LineNo:         line.LineNo,
+			ProductCode:    line.ProductCode,
+			Description:    line.Description,
+			UOM:            line.UOM,
+			Quantity:       line.InvoicedQty,
+			UnitPrice:      line.UnitPrice,
+			DiscountAmount: line.DiscountAmount,
+			TaxAmount:      line.TaxAmount,
+			LineTotal:      line.LineTotal,
 		})
+	}
+	invoiceDate := dateValue(invoice.IssuedAt)
+	if invoiceDate == "-" && !invoice.CreatedAt.IsZero() {
+		invoiceDate = invoice.CreatedAt.UTC().Format("2006-01-02")
 	}
 	return documentdomain.DocumentData{
 		DocumentType: documentdomain.TypeSalesInvoice,
@@ -1167,27 +1240,41 @@ func arInvoiceDocumentData(invoice *domain.ARInvoice) documentdomain.DocumentDat
 		Title:        "AR Invoice",
 		ReferenceNo:  invoice.OrderNo,
 		PartyCode:    firstNonBlank(invoice.BillToCode, invoice.CustomerCode),
+		PartyName:    firstNonBlank(invoice.CustomerName, invoice.CustomerCode),
 		CurrencyCode: invoice.CurrencyCode,
 		TotalAmount:  invoice.TotalAmount,
 		Header: map[string]any{
-			"invoice_status": invoice.InvoiceStatus,
-			"tenant_id":      invoice.TenantID,
-			"customer_code":  invoice.CustomerCode,
-			"bill_to":        firstNonBlank(invoice.BillToCode, invoice.CustomerCode),
-			"sales_order":    invoice.OrderNo,
-			"shipment_no":    emptyDash(invoice.ShipmentNo),
-			"subtotal":       invoice.SubtotalAmount,
-			"discount":       invoice.DiscountAmount,
-			"tax":            invoice.TaxAmount,
-			"grand_total":    invoice.TotalAmount,
-			"amount_words":   amountWords(invoice.CurrencyCode, invoice.TotalAmount),
-			"payment_terms":  emptyDash(invoice.PaymentTerms),
-			"due_at":         dateValue(invoice.DueAt),
-			"notes":          emptyDash(invoice.Notes),
-			"signature":      "Prepared by Finance / Approved signatory",
-			"qr_reference":   invoice.InvoiceNo,
-			"paid":           invoice.PaidAmount,
-			"issued_at":      invoice.IssuedAt,
+			"company_name":        "WMS Billing",
+			"company_tagline":     "Order-to-cash document",
+			"company_footer":      "This AR Invoice is generated from approved OMS billing data.",
+			"invoice_no":          invoice.InvoiceNo,
+			"invoice_status":      invoice.InvoiceStatus,
+			"tenant_id":           invoice.TenantID,
+			"customer_code":       invoice.CustomerCode,
+			"customer_name":       firstNonBlank(invoice.CustomerName, invoice.CustomerCode),
+			"bill_to":             firstNonBlank(invoice.BillToCode, invoice.CustomerCode),
+			"sold_to":             emptyDash(invoice.SoldToCode),
+			"ship_to":             firstNonBlank(invoice.ShipToCode, invoice.CustomerCode),
+			"bill_to_address":     addressLines(invoice.BillingAddress),
+			"ship_to_address":     addressLines(invoice.ShippingAddress),
+			"sales_order":         invoice.OrderNo,
+			"shipment_no":         emptyDash(invoice.ShipmentNo),
+			"invoice_date":        invoiceDate,
+			"due_date":            dateValue(invoice.DueAt),
+			"subtotal":            invoice.SubtotalAmount,
+			"discount":            invoice.DiscountAmount,
+			"tax":                 invoice.TaxAmount,
+			"grand_total":         invoice.TotalAmount,
+			"amount_words":        amountWords(invoice.CurrencyCode, invoice.TotalAmount),
+			"payment_terms":       emptyDash(invoice.PaymentTerms),
+			"payment_instruction": "Please pay according to the agreed payment terms and include the invoice number as payment reference.",
+			"terms":               "Goods and services are billed according to the approved sales order, shipment confirmation, and commercial billing calculation.",
+			"due_at":              dateValue(invoice.DueAt),
+			"notes":               emptyDash(invoice.Notes),
+			"signature":           "Prepared by Finance / Approved signatory",
+			"qr_reference":        invoice.InvoiceNo,
+			"paid":                invoice.PaidAmount,
+			"issued_at":           invoice.IssuedAt,
 		},
 		Lines: lines,
 	}
@@ -1249,6 +1336,45 @@ func dateValue(value *time.Time) string {
 		return "-"
 	}
 	return value.UTC().Format("2006-01-02")
+}
+
+func addressLines(raw []byte) []string {
+	if len(raw) == 0 || string(raw) == "{}" || string(raw) == "null" {
+		return nil
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		text := strings.TrimSpace(string(raw))
+		if text == "" || text == "{}" || text == "null" {
+			return nil
+		}
+		return []string{text}
+	}
+	lines := make([]string, 0, 6)
+	switch v := value.(type) {
+	case map[string]any:
+		for _, key := range []string{"name", "contact_name", "company", "address_line1", "address_line_1", "address1", "address", "street", "address_line2", "address_line_2", "address2", "city", "province", "state", "postal_code", "zip_code", "country", "phone"} {
+			if text := strings.TrimSpace(fmt.Sprint(v[key])); text != "" && text != "<nil>" {
+				lines = append(lines, text)
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if text := strings.TrimSpace(fmt.Sprint(item)); text != "" && text != "<nil>" {
+				lines = append(lines, text)
+			}
+		}
+	case string:
+		for _, line := range strings.Split(v, "\n") {
+			if text := strings.TrimSpace(line); text != "" {
+				lines = append(lines, text)
+			}
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return lines
 }
 
 func amountWords(currency string, amount float64) string {
