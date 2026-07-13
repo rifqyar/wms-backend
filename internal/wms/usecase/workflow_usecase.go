@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -522,10 +523,15 @@ type GenerateShippingLabelInput struct {
 }
 
 type GenerateShippingLabelOutput struct {
-	LabelID    uuid.UUID `json:"label_id"`
-	LabelNo    string    `json:"label_no"`
-	ShipmentID uuid.UUID `json:"shipment_id"`
-	LabelType  int16     `json:"label_type"`
+	LabelID     uuid.UUID       `json:"label_id"`
+	LabelNo     string          `json:"label_no"`
+	ShipmentID  uuid.UUID       `json:"shipment_id"`
+	LabelType   int16           `json:"label_type"`
+	CarrierCode *string         `json:"carrier_code,omitempty"`
+	TrackingNo  *string         `json:"tracking_no,omitempty"`
+	LabelFormat string          `json:"label_format"`
+	LabelData   json.RawMessage `json:"label_data"`
+	GeneratedAt time.Time       `json:"generated_at"`
 }
 
 type GenerateShippingLabelUseCase struct {
@@ -553,6 +559,8 @@ func (uc *GenerateShippingLabelUseCase) Execute(ctx context.Context, input Gener
 
 		now := time.Now().UTC()
 		labelNo := fmt.Sprintf("LBL-%s-%d", now.Format("20060102"), now.UnixNano()%100000)
+		podToken := uuid.NewString()
+		podURL := fmt.Sprintf("/pod/%s", podToken)
 
 		labelFormat := input.LabelFormat
 		if labelFormat == "" {
@@ -564,6 +572,8 @@ func (uc *GenerateShippingLabelUseCase) Execute(ctx context.Context, input Gener
 			"shipment_no":  shipment.ShipmentNo,
 			"carrier_code": input.CarrierCode,
 			"tracking_no":  input.TrackingNo,
+			"pod_token":    podToken,
+			"pod_url":      podURL,
 			"generated_at": now.Format(time.RFC3339),
 			"format":       labelFormat,
 		})
@@ -607,10 +617,15 @@ func (uc *GenerateShippingLabelUseCase) Execute(ctx context.Context, input Gener
 		})
 
 		output = GenerateShippingLabelOutput{
-			LabelID:    label.ID,
-			LabelNo:    labelNo,
-			ShipmentID: shipment.ID,
-			LabelType:  input.LabelType,
+			LabelID:     label.ID,
+			LabelNo:     labelNo,
+			ShipmentID:  shipment.ID,
+			LabelType:   input.LabelType,
+			CarrierCode: input.CarrierCode,
+			TrackingNo:  input.TrackingNo,
+			LabelFormat: labelFormat,
+			LabelData:   json.RawMessage(labelData),
+			GeneratedAt: now,
 		}
 		return nil
 	})
@@ -644,4 +659,50 @@ func (uc *GetShippingLabelsUseCase) Execute(ctx context.Context, input GetShippi
 		return nil, err
 	}
 	return &GetShippingLabelsOutput{Labels: labels}, nil
+}
+
+// ---- Lookup Shipping Label for Scan/POD ------------------------------------
+
+type LookupShippingLabelInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	LabelNo     string `json:"label_no"`
+}
+
+type LookupShippingLabelOutput struct {
+	Label    *domain.ShippingLabel `json:"label"`
+	Shipment *domain.WmsShipment   `json:"shipment"`
+}
+
+type LookupShippingLabelUseCase struct {
+	BaseOutboundEnterpriseUseCase
+}
+
+func NewLookupShippingLabelUseCase(base BaseOutboundEnterpriseUseCase) *LookupShippingLabelUseCase {
+	return &LookupShippingLabelUseCase{BaseOutboundEnterpriseUseCase: base}
+}
+
+func (uc *LookupShippingLabelUseCase) Execute(ctx context.Context, input LookupShippingLabelInput) (*LookupShippingLabelOutput, error) {
+	labelNo := strings.TrimSpace(input.LabelNo)
+	if labelNo == "" {
+		return nil, apperr.ErrBadRequest("label number is required")
+	}
+	label, err := uc.LabelRepo.FindByLabelNo(ctx, input.TenantID, labelNo)
+	if err != nil {
+		return nil, apperr.ErrNotFound("shipping label not found")
+	}
+	if label.WarehouseID != input.WarehouseID {
+		return nil, apperr.ErrForbidden("warehouse mismatch")
+	}
+	shipment, err := uc.ShipmentRepo.FindByID(ctx, label.ShipmentID)
+	if err != nil {
+		return nil, apperr.ErrNotFound("shipment not found")
+	}
+	if shipment.TenantID != input.TenantID {
+		return nil, apperr.ErrForbidden("tenant mismatch")
+	}
+	if shipment.WarehouseID != input.WarehouseID {
+		return nil, apperr.ErrForbidden("warehouse mismatch")
+	}
+	return &LookupShippingLabelOutput{Label: label, Shipment: shipment}, nil
 }

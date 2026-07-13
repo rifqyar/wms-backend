@@ -2,6 +2,7 @@ package http
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -43,7 +44,7 @@ func RegisterAdminRoutes(rg *gin.RouterGroup, h *AdminHandler, authMw gin.Handle
 	{
 		// ---- Superadmin: Tenant management ----
 		tenants := admin.Group("")
-		tenants.Use(middleware.RequirePermission(rbac.PermissionIAMTenantManage))
+		tenants.Use(middleware.TenantScope(), middleware.RequirePermission(rbac.PermissionIAMTenantManage))
 		{
 			tenants.GET("/tenants", h.ListTenants)
 			tenants.GET("/tenants/:id", h.GetTenant)
@@ -87,6 +88,17 @@ func RegisterAdminRoutes(rg *gin.RouterGroup, h *AdminHandler, authMw gin.Handle
 // ---- Tenant Management Handlers -----------------------------------------
 
 func (h *AdminHandler) ListTenants(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	principal := middleware.GetPrincipal(c)
+	if !principal.IsSuperAdmin() {
+		tenant, err := h.tenantUC.GetTenant(c.Request.Context(), uuid.UUID(shared.MustTenantID(ctx)))
+		if err != nil {
+			response.Error(c, err)
+			return
+		}
+		response.OK(c, "tenant retrieved", []usecase.AdminTenantDTO{*tenant})
+		return
+	}
 	tenants, err := h.tenantUC.ListTenants(c.Request.Context())
 	if err != nil {
 		response.Error(c, err)
@@ -96,9 +108,15 @@ func (h *AdminHandler) ListTenants(c *gin.Context) {
 }
 
 func (h *AdminHandler) GetTenant(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	principal := middleware.GetPrincipal(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		response.Error(c, apperr.ErrBadRequest("invalid tenant ID"))
+		return
+	}
+	if !principal.IsSuperAdmin() && id != uuid.UUID(shared.MustTenantID(ctx)) {
+		response.Error(c, apperr.ErrForbidden("tenant admin can only view their own tenant"))
 		return
 	}
 	tenant, err := h.tenantUC.GetTenant(c.Request.Context(), id)
@@ -110,6 +128,11 @@ func (h *AdminHandler) GetTenant(c *gin.Context) {
 }
 
 func (h *AdminHandler) CreateTenant(c *gin.Context) {
+	principal := middleware.GetPrincipal(c)
+	if !principal.IsSuperAdmin() {
+		response.Error(c, apperr.ErrForbidden("only superadmin can create tenants"))
+		return
+	}
 	var req usecase.CreateTenantInput
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Error(c, err)
@@ -124,9 +147,15 @@ func (h *AdminHandler) CreateTenant(c *gin.Context) {
 }
 
 func (h *AdminHandler) UpdateTenant(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	principal := middleware.GetPrincipal(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		response.Error(c, apperr.ErrBadRequest("invalid tenant ID"))
+		return
+	}
+	if !principal.IsSuperAdmin() && id != uuid.UUID(shared.MustTenantID(ctx)) {
+		response.Error(c, apperr.ErrForbidden("tenant admin can only update their own tenant"))
 		return
 	}
 	var req usecase.UpdateTenantInput
@@ -143,6 +172,11 @@ func (h *AdminHandler) UpdateTenant(c *gin.Context) {
 }
 
 func (h *AdminHandler) UpdateSubscription(c *gin.Context) {
+	principal := middleware.GetPrincipal(c)
+	if !principal.IsSuperAdmin() {
+		response.Error(c, apperr.ErrForbidden("only superadmin can update subscriptions"))
+		return
+	}
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		response.Error(c, apperr.ErrBadRequest("invalid tenant ID"))
@@ -168,14 +202,20 @@ func (h *AdminHandler) UpdateSubscription(c *gin.Context) {
 func (h *AdminHandler) ListUsers(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	principal := middleware.GetPrincipal(c)
+	if !hasAnyPrincipalRole(principal, "SUPER_ADMIN", "SUPERADMIN", "ADMIN_TENANT", "TENANT_ADMIN", "ADMIN_WAREHOUSE", "WAREHOUSE_ADMIN") {
+		response.Error(c, apperr.ErrForbidden("only tenant or warehouse admins can manage users"))
+		return
+	}
 
 	var tenantID uuid.UUID
+	var adminTenantID uuid.UUID
 	if principal.IsSuperAdmin() {
 		if tidStr := c.Query("tenant_id"); tidStr != "" {
 			tenantID, _ = uuid.Parse(tidStr)
 		}
 	} else {
 		tenantID = uuid.UUID(shared.MustTenantID(ctx))
+		adminTenantID = tenantID
 	}
 
 	search := c.Query("q")
@@ -193,10 +233,13 @@ func (h *AdminHandler) ListUsers(c *gin.Context) {
 	}
 
 	users, total, err := h.userUC.ListUsers(c.Request.Context(), usecase.ListUsersInput{
-		TenantID: tenantID,
-		Search:   search,
-		Page:     page,
-		Limit:    limit,
+		TenantID:          tenantID,
+		Search:            search,
+		Page:              page,
+		Limit:             limit,
+		AdminTenantID:     adminTenantID,
+		AdminRoles:        principal.Roles,
+		AdminWarehouseIDs: principal.WarehouseIDs,
 	})
 	if err != nil {
 		response.Error(c, err)
@@ -212,12 +255,22 @@ func (h *AdminHandler) ListUsers(c *gin.Context) {
 }
 
 func (h *AdminHandler) GetUser(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	principal := middleware.GetPrincipal(c)
+	if !hasAnyPrincipalRole(principal, "SUPER_ADMIN", "SUPERADMIN", "ADMIN_TENANT", "TENANT_ADMIN", "ADMIN_WAREHOUSE", "WAREHOUSE_ADMIN") {
+		response.Error(c, apperr.ErrForbidden("only tenant or warehouse admins can manage users"))
+		return
+	}
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		response.Error(c, apperr.ErrBadRequest("invalid user ID"))
 		return
 	}
-	user, err := h.userUC.GetUser(c.Request.Context(), id)
+	var adminTenantID uuid.UUID
+	if !principal.IsSuperAdmin() {
+		adminTenantID = uuid.UUID(shared.MustTenantID(ctx))
+	}
+	user, err := h.userUC.GetUser(c.Request.Context(), id, adminTenantID, principal.Roles, principal.WarehouseIDs)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -228,6 +281,10 @@ func (h *AdminHandler) GetUser(c *gin.Context) {
 func (h *AdminHandler) CreateUser(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	principal := middleware.GetPrincipal(c)
+	if !hasAnyPrincipalRole(principal, "SUPER_ADMIN", "SUPERADMIN", "ADMIN_TENANT", "TENANT_ADMIN", "ADMIN_WAREHOUSE", "WAREHOUSE_ADMIN") {
+		response.Error(c, apperr.ErrForbidden("only tenant or warehouse admins can manage users"))
+		return
+	}
 
 	var req usecase.CreateUserInput
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -242,7 +299,10 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		}
 	} else {
 		req.TenantID = uuid.UUID(shared.MustTenantID(ctx))
+		req.AdminTenantID = req.TenantID
 	}
+	req.AdminRoles = principal.Roles
+	req.AdminWarehouseIDs = principal.WarehouseIDs
 
 	user, err := h.userUC.CreateUser(c.Request.Context(), req)
 	if err != nil {
@@ -253,6 +313,12 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 }
 
 func (h *AdminHandler) UpdateUser(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	principal := middleware.GetPrincipal(c)
+	if !hasAnyPrincipalRole(principal, "SUPER_ADMIN", "SUPERADMIN", "ADMIN_TENANT", "TENANT_ADMIN", "ADMIN_WAREHOUSE", "WAREHOUSE_ADMIN") {
+		response.Error(c, apperr.ErrForbidden("only tenant or warehouse admins can manage users"))
+		return
+	}
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		response.Error(c, apperr.ErrBadRequest("invalid user ID"))
@@ -263,6 +329,11 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
+	if !principal.IsSuperAdmin() {
+		req.AdminTenantID = uuid.UUID(shared.MustTenantID(ctx))
+	}
+	req.AdminRoles = principal.Roles
+	req.AdminWarehouseIDs = principal.WarehouseIDs
 	user, err := h.userUC.UpdateUser(c.Request.Context(), id, req)
 	if err != nil {
 		response.Error(c, err)
@@ -272,6 +343,12 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 }
 
 func (h *AdminHandler) AssignUserRoles(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	principal := middleware.GetPrincipal(c)
+	if !hasAnyPrincipalRole(principal, "SUPER_ADMIN", "SUPERADMIN", "ADMIN_TENANT", "TENANT_ADMIN", "ADMIN_WAREHOUSE", "WAREHOUSE_ADMIN") {
+		response.Error(c, apperr.ErrForbidden("only tenant or warehouse admins can manage users"))
+		return
+	}
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		response.Error(c, apperr.ErrBadRequest("invalid user ID"))
@@ -284,7 +361,11 @@ func (h *AdminHandler) AssignUserRoles(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	if err := h.userUC.AssignRoles(c.Request.Context(), id, req.RoleIDs); err != nil {
+	var adminTenantID uuid.UUID
+	if !principal.IsSuperAdmin() {
+		adminTenantID = uuid.UUID(shared.MustTenantID(ctx))
+	}
+	if err := h.userUC.AssignRoles(c.Request.Context(), id, req.RoleIDs, adminTenantID, principal.Roles, principal.WarehouseIDs); err != nil {
 		response.Error(c, err)
 		return
 	}
@@ -294,6 +375,10 @@ func (h *AdminHandler) AssignUserRoles(c *gin.Context) {
 func (h *AdminHandler) AssignWarehouseAccess(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	principal := middleware.GetPrincipal(c)
+	if !hasAnyPrincipalRole(principal, "SUPER_ADMIN", "SUPERADMIN", "ADMIN_TENANT", "TENANT_ADMIN", "ADMIN_WAREHOUSE", "WAREHOUSE_ADMIN") {
+		response.Error(c, apperr.ErrForbidden("only tenant or warehouse admins can manage users"))
+		return
+	}
 
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -301,7 +386,7 @@ func (h *AdminHandler) AssignWarehouseAccess(c *gin.Context) {
 		return
 	}
 	var req struct {
-		TenantID      uuid.UUID   `json:"tenant_id"`
+		TenantID     uuid.UUID   `json:"tenant_id"`
 		WarehouseIDs []uuid.UUID `json:"warehouse_ids"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -313,8 +398,12 @@ func (h *AdminHandler) AssignWarehouseAccess(c *gin.Context) {
 	if !principal.IsSuperAdmin() {
 		tenantID = uuid.UUID(shared.MustTenantID(ctx))
 	}
+	adminTenantID := uuid.Nil
+	if !principal.IsSuperAdmin() {
+		adminTenantID = tenantID
+	}
 
-	if err := h.userUC.AssignWarehouseAccess(c.Request.Context(), id, tenantID, req.WarehouseIDs); err != nil {
+	if err := h.userUC.AssignWarehouseAccess(c.Request.Context(), id, tenantID, req.WarehouseIDs, adminTenantID, principal.Roles, principal.WarehouseIDs); err != nil {
 		response.Error(c, err)
 		return
 	}
@@ -324,10 +413,16 @@ func (h *AdminHandler) AssignWarehouseAccess(c *gin.Context) {
 func (h *AdminHandler) ListWarehouseUsers(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	principal := middleware.GetPrincipal(c)
+	if !hasAnyPrincipalRole(principal, "SUPER_ADMIN", "SUPERADMIN", "ADMIN_TENANT", "TENANT_ADMIN", "ADMIN_WAREHOUSE", "WAREHOUSE_ADMIN") {
+		response.Error(c, apperr.ErrForbidden("only tenant or warehouse admins can manage users"))
+		return
+	}
 
 	var tenantID uuid.UUID
+	var adminTenantID uuid.UUID
 	if !principal.IsSuperAdmin() {
 		tenantID = uuid.UUID(shared.MustTenantID(ctx))
+		adminTenantID = tenantID
 	}
 
 	warehouseIDStr := middleware.GetWarehouseID(c)
@@ -344,7 +439,7 @@ func (h *AdminHandler) ListWarehouseUsers(c *gin.Context) {
 		return
 	}
 
-	users, err := h.userUC.ListWarehouseUsers(c.Request.Context(), warehouseID, tenantID)
+	users, err := h.userUC.ListWarehouseUsers(c.Request.Context(), warehouseID, tenantID, adminTenantID, principal.Roles, principal.WarehouseIDs)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -371,6 +466,15 @@ func (h *AdminHandler) ListRoles(c *gin.Context) {
 	if err != nil {
 		response.Error(c, err)
 		return
+	}
+	if !principal.IsSuperAdmin() {
+		filtered := roles[:0]
+		for _, role := range roles {
+			if canPrincipalManageRole(principal, role.RoleCode) {
+				filtered = append(filtered, role)
+			}
+		}
+		roles = filtered
 	}
 	response.OK(c, "roles retrieved", roles)
 }
@@ -451,4 +555,27 @@ func (h *AdminHandler) UpdateWarehouse(c *gin.Context) {
 		return
 	}
 	response.OK(c, "warehouse updated", warehouse)
+}
+
+func hasAnyPrincipalRole(principal interface{ HasRole(string) bool }, roles ...string) bool {
+	for _, role := range roles {
+		if principal.HasRole(role) {
+			return true
+		}
+	}
+	return false
+}
+
+func canPrincipalManageRole(principal interface{ HasRole(string) bool }, roleCode string) bool {
+	code := strings.ToUpper(strings.TrimSpace(roleCode))
+	if hasAnyPrincipalRole(principal, "SUPER_ADMIN", "SUPERADMIN") {
+		return true
+	}
+	if hasAnyPrincipalRole(principal, "ADMIN_TENANT", "TENANT_ADMIN") {
+		return code != "SUPER_ADMIN" && code != "SUPERADMIN"
+	}
+	if hasAnyPrincipalRole(principal, "ADMIN_WAREHOUSE", "WAREHOUSE_ADMIN") {
+		return code == "OPERATIONAL_WAREHOUSE" || code == "WAREHOUSE_OPERATOR" || code == "OPERATOR"
+	}
+	return false
 }

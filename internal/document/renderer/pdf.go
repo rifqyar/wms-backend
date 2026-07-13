@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rifqyar/wms-backend/internal/document/domain"
 )
@@ -30,8 +31,7 @@ func (r *PDFRenderer) Render(data domain.DocumentData, templateBody string) ([]b
 	if data.DocumentType == domain.TypeSalesInvoice {
 		return buildInvoicePDF(data), nil
 	}
-	lines := renderLines(data, templateBody)
-	return buildSimplePDF(lines), nil
+	return buildOperationalPDF(data), nil
 }
 
 func renderLines(data domain.DocumentData, templateBody string) []string {
@@ -104,6 +104,222 @@ func (p *pdfPage) rect(x, y, w, h float64) {
 
 func (p *pdfPage) fillRect(x, y, w, h float64, gray float64) {
 	fmt.Fprintf(&p.buf, "%.2f g %.2f %.2f %.2f %.2f re f 0 g\n", gray, x, y, w, h)
+}
+
+func buildOperationalPDF(data domain.DocumentData) []byte {
+	builder := &operationalPDFBuilder{data: data}
+	builder.addPage()
+	builder.drawFirstPageHeader()
+	builder.drawTableHeader()
+	for _, line := range data.Lines {
+		builder.drawLineItem(line)
+	}
+	if len(data.Lines) == 0 {
+		builder.drawEmptyLine()
+	}
+	builder.drawSummaryAndSignatures()
+	builder.drawPageFooters()
+	return buildPDFObjects(builder.pages)
+}
+
+type operationalPDFBuilder struct {
+	data  domain.DocumentData
+	pages []*pdfPage
+	page  *pdfPage
+	y     float64
+}
+
+func (b *operationalPDFBuilder) addPage() {
+	page := &pdfPage{}
+	b.pages = append(b.pages, page)
+	b.page = page
+	b.y = pageHeight - marginTop
+	if len(b.pages) > 1 {
+		b.drawContinuationHeader()
+		b.drawTableHeader()
+	}
+}
+
+func (b *operationalPDFBuilder) drawFirstPageHeader() {
+	p := b.page
+	p.fillRect(marginLeft, b.y-52, pageWidth-marginLeft-marginRight, 54, 0.88)
+	p.text(marginLeft+14, b.y-18, 15, "F2", stringValue(b.data.Header, "company_name", "WMS / OMS"))
+	p.text(marginLeft+14, b.y-35, 8, "F1", stringValue(b.data.Header, "company_tagline", "Enterprise warehouse execution document"))
+	p.rightText(pageWidth-marginRight-12, b.y-18, 18, "F2", strings.ToUpper(firstNonBlank(b.data.Title, documentTypeLabel(b.data.DocumentType))))
+	p.rightText(pageWidth-marginRight-12, b.y-36, 8, "F1", "Document No: "+firstNonBlank(b.data.DocumentNo, "-"))
+	b.y -= 74
+
+	cardW := (pageWidth - marginLeft - marginRight - 24) / 3
+	b.drawInfoCard(marginLeft, b.y, cardW, "Reference", firstNonBlank(b.data.ReferenceNo, "-"))
+	b.drawInfoCard(marginLeft+cardW+12, b.y, cardW, "Party", firstNonBlank(strings.TrimSpace(b.data.PartyCode+" "+b.data.PartyName), "-"))
+	b.drawInfoCard(marginLeft+(cardW+12)*2, b.y, cardW, "Generated", time.Now().UTC().Format("2006-01-02 15:04 UTC"))
+	b.y -= 58
+
+	meta := b.operationalMetaRows()
+	if len(meta) > 0 {
+		p.fillRect(marginLeft, b.y-18, pageWidth-marginLeft-marginRight, 22, 0.95)
+		p.text(marginLeft+8, b.y-11, 7, "F2", "DOCUMENT CONTROL")
+		b.y -= 30
+		colW := (pageWidth - marginLeft - marginRight) / 3
+		for i, row := range meta {
+			x := marginLeft + float64(i%3)*colW
+			y := b.y - float64(i/3)*28
+			b.drawMeta(x, y, row.label, row.value)
+		}
+		b.y -= math.Ceil(float64(len(meta))/3)*28 + 10
+	}
+}
+
+func (b *operationalPDFBuilder) drawContinuationHeader() {
+	b.page.text(marginLeft, b.y, 13, "F2", firstNonBlank(b.data.Title, documentTypeLabel(b.data.DocumentType)))
+	b.page.text(marginLeft, b.y-15, 8, "F1", "Document No: "+firstNonBlank(b.data.DocumentNo, "-"))
+	b.page.rightText(pageWidth-marginRight, b.y, 9, "F1", "Continued")
+	b.y -= 32
+}
+
+func (b *operationalPDFBuilder) drawInfoCard(x, y, w float64, label, value string) {
+	b.page.rect(x, y-42, w, 42)
+	b.page.text(x+8, y-13, 7, "F1", strings.ToUpper(label))
+	b.page.text(x+8, y-29, 9, "F2", truncate(firstNonBlank(value, "-"), 34))
+}
+
+func (b *operationalPDFBuilder) drawMeta(x, y float64, label, value string) {
+	b.page.text(x, y, 7, "F1", strings.ToUpper(label))
+	b.page.text(x, y-13, 8, "F2", truncate(firstNonBlank(value, "-"), 30))
+}
+
+func (b *operationalPDFBuilder) operationalMetaRows() []struct{ label, value string } {
+	totalQty := 0.0
+	for _, line := range b.data.Lines {
+		totalQty += line.Quantity
+	}
+	rows := []struct{ label, value string }{
+		{"Document Type", documentTypeLabel(b.data.DocumentType)},
+		{"Line Count", strconv.Itoa(len(b.data.Lines))},
+		{"Total Quantity", formatQty(totalQty)},
+	}
+	if purpose := stringValue(b.data.Header, "document_purpose", ""); purpose != "" {
+		rows = append(rows, struct{ label, value string }{"Purpose", purpose})
+	}
+	if driver := stringValue(b.data.Header, "driver", ""); driver != "" && driver != "-" {
+		rows = append(rows, struct{ label, value string }{"Driver", driver})
+	}
+	if vehicle := stringValue(b.data.Header, "vehicle", ""); vehicle != "" && vehicle != "-" {
+		rows = append(rows, struct{ label, value string }{"Vehicle", vehicle})
+	}
+	if b.data.CurrencyCode != "" || b.data.TotalAmount != 0 {
+		rows = append(rows, struct{ label, value string }{"Document Total", formatMoney(b.data.CurrencyCode, b.data.TotalAmount)})
+	}
+	return rows
+}
+
+func (b *operationalPDFBuilder) drawTableHeader() {
+	if b.y < 150 {
+		b.addPage()
+		return
+	}
+	p := b.page
+	p.fillRect(marginLeft, b.y-18, pageWidth-marginLeft-marginRight, 20, 0.9)
+	p.text(marginLeft+4, b.y-12, 7, "F2", "#")
+	p.text(marginLeft+28, b.y-12, 7, "F2", "SKU")
+	p.text(marginLeft+118, b.y-12, 7, "F2", "DESCRIPTION")
+	p.rightText(marginLeft+378, b.y-12, 7, "F2", "QTY")
+	p.text(marginLeft+386, b.y-12, 7, "F2", "UOM")
+	if b.showMoneyColumns() {
+		p.rightText(marginLeft+458, b.y-12, 7, "F2", "UNIT")
+		p.rightText(pageWidth-marginRight-4, b.y-12, 7, "F2", "TOTAL")
+	} else {
+		p.text(marginLeft+458, b.y-12, 7, "F2", "CHECK")
+	}
+	b.y -= 24
+}
+
+func (b *operationalPDFBuilder) drawLineItem(line domain.DocumentLine) {
+	descLines := wrapText(firstNonBlank(line.Description, line.ProductCode, "-"), 42)
+	if len(descLines) == 0 {
+		descLines = []string{"-"}
+	}
+	rowHeight := math.Max(24, float64(len(descLines))*10+12)
+	if b.y-rowHeight < marginBottom+130 {
+		b.addPage()
+	}
+	p := b.page
+	top := b.y
+	p.text(marginLeft+4, top-10, 7, "F1", strconv.Itoa(line.LineNo))
+	p.text(marginLeft+28, top-10, 7, "F1", truncate(firstNonBlank(line.ProductCode, "-"), 22))
+	for i, part := range descLines {
+		p.text(marginLeft+118, top-10-float64(i*10), 7, "F1", part)
+	}
+	p.rightText(marginLeft+378, top-10, 7, "F2", formatQty(line.Quantity))
+	p.text(marginLeft+386, top-10, 7, "F1", firstNonBlank(line.UOM, "-"))
+	if b.showMoneyColumns() {
+		p.rightText(marginLeft+458, top-10, 7, "F1", formatMoney("", line.UnitPrice))
+		p.rightText(pageWidth-marginRight-4, top-10, 7, "F2", formatMoney("", line.LineTotal))
+	} else {
+		p.rect(marginLeft+462, top-17, 10, 10)
+	}
+	p.line(marginLeft, top-rowHeight+3, pageWidth-marginRight, top-rowHeight+3)
+	b.y -= rowHeight
+}
+
+func (b *operationalPDFBuilder) drawEmptyLine() {
+	if b.y-30 < marginBottom+130 {
+		b.addPage()
+	}
+	b.page.text(marginLeft+4, b.y-12, 8, "F1", "No product lines are available for this document.")
+	b.page.line(marginLeft, b.y-24, pageWidth-marginRight, b.y-24)
+	b.y -= 32
+}
+
+func (b *operationalPDFBuilder) drawSummaryAndSignatures() {
+	required := 150.0
+	if b.y-required < marginBottom {
+		b.addPage()
+	}
+	b.y -= 14
+	b.page.text(marginLeft, b.y, 8, "F2", "Operational Notes")
+	notes := firstNonBlank(stringValue(b.data.Header, "notes", ""), "This document is generated from approved WMS/OMS execution data. Verify physical goods against the line table before handover.")
+	for _, line := range wrapText(notes, 92) {
+		b.y -= 12
+		b.page.text(marginLeft, b.y, 8, "F1", line)
+	}
+	b.y -= 28
+	boxW := 150.0
+	gap := (pageWidth - marginLeft - marginRight - boxW*3) / 2
+	b.drawSignatureBox(marginLeft, b.y, boxW, "Prepared By")
+	b.drawSignatureBox(marginLeft+boxW+gap, b.y, boxW, "Checked By")
+	b.drawSignatureBox(marginLeft+(boxW+gap)*2, b.y, boxW, "Received By")
+	b.y -= 78
+}
+
+func (b *operationalPDFBuilder) drawSignatureBox(x, y, w float64, title string) {
+	b.page.text(x, y, 8, "F2", title)
+	b.page.line(x, y-48, x+w, y-48)
+	b.page.text(x, y-62, 7, "F1", "Name / Date")
+}
+
+func (b *operationalPDFBuilder) drawPageFooters() {
+	total := len(b.pages)
+	for i, page := range b.pages {
+		page.line(marginLeft, 32, pageWidth-marginRight, 32)
+		page.text(marginLeft, 20, 7, "F1", stringValue(b.data.Header, "company_footer", "Generated by WMS/OMS Document Center"))
+		page.rightText(pageWidth-marginRight, 20, 7, "F1", fmt.Sprintf("Page %d of %d", i+1, total))
+	}
+}
+
+func (b *operationalPDFBuilder) showMoneyColumns() bool {
+	if b.data.DocumentType == domain.TypePurchaseNote {
+		return true
+	}
+	if b.data.CurrencyCode != "" || b.data.TotalAmount != 0 {
+		return true
+	}
+	for _, line := range b.data.Lines {
+		if line.UnitPrice != 0 || line.LineTotal != 0 || line.TaxAmount != 0 || line.DiscountAmount != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func buildInvoicePDF(data domain.DocumentData) []byte {
@@ -527,6 +743,21 @@ func firstNonBlank(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func documentTypeLabel(value string) string {
+	switch value {
+	case domain.TypeDeliveryOrder:
+		return "Delivery Order"
+	case domain.TypePurchaseNote:
+		return "Purchase Note"
+	case domain.TypeSalesInvoice:
+		return "Sales Invoice"
+	case domain.TypePackingList:
+		return "Packing List"
+	default:
+		return strings.TrimSpace(strings.ReplaceAll(value, "_", " "))
+	}
 }
 
 func escapePDFText(s string) string {

@@ -82,6 +82,50 @@ func TestSalesInvoicePDFSupportsMultipageLines(t *testing.T) {
 	}
 }
 
+func TestPackingListPDFUsesEnterpriseOperationalLayout(t *testing.T) {
+	content, err := NewPDFRenderer().Render(domain.DocumentData{
+		DocumentType: domain.TypePackingList,
+		DocumentNo:   "PL-20260713-effc9e56",
+		Title:        "Packing List",
+		ReferenceNo:  "PK-20260712-95100",
+		Header: map[string]any{
+			"company_name":     "Warehouse Operations",
+			"document_purpose": "Warehouse packing confirmation",
+		},
+		Lines: []domain.DocumentLine{
+			{LineNo: 1, ProductCode: "FRZ-AYAM-UTUH-001", Description: "Ayam Utuh Beku 1kg", UOM: "CTN", Quantity: 80},
+			{LineNo: 2, ProductCode: "FRZ-DAGING-SAPI-001", Description: "Daging Sapi Beku 500g", UOM: "CTN", Quantity: 15},
+		},
+	}, "")
+	if err != nil {
+		t.Fatalf("Render returned error: %v", err)
+	}
+	text := string(content)
+	required := []string{
+		"PACKING LIST",
+		"Document No: PL-20260713-effc9e56",
+		"DOCUMENT CONTROL",
+		"TOTAL QUANTITY",
+		"FRZ-AYAM-UTUH-001",
+		"Operational Notes",
+		"Prepared By",
+		"Checked By",
+		"Received By",
+		"Page 1 of 1",
+	}
+	for _, value := range required {
+		if !strings.Contains(text, value) {
+			t.Fatalf("expected operational PDF content to contain %q", value)
+		}
+	}
+	for _, forbidden := range []string{"Document No: PL-20260713-effc9e56\nReference:", "Lines:\n001"} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("operational PDF should not use legacy simple layout containing %q", forbidden)
+		}
+	}
+	writeSamplePDF(t, "packing_list_enterprise_sample.pdf", content)
+}
+
 func invoiceDocumentData(lineCount int) domain.DocumentData {
 	lines := make([]domain.DocumentLine, 0, lineCount)
 	for i := 1; i <= lineCount; i++ {

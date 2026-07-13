@@ -80,8 +80,14 @@ func (p *WorkerProductivityProjection) Handle(ctx context.Context, record *int_d
 			productivity_pct, utilization_pct, updated_at
 		) VALUES (
 			?, ?, ?, CURRENT_DATE,
-			1, ?, ?, ?, ?, ?, CASE WHEN ? > 0 THEN (? / ?) * 100 ELSE 0 END,
-			CASE WHEN 8 * 3600 > 0 THEN (? / (8 * 3600)) * 100 ELSE 0 END, NOW()
+			1, ?, ?, ?, ?, ?,
+			CASE
+				WHEN ?::numeric > 0
+				THEN (?::numeric / NULLIF(?::numeric, 0)) * 100
+				ELSE 0
+			END,
+			LEAST((?::numeric / (8::numeric * 3600::numeric)) * 100::numeric, 100::numeric),
+			NOW()
 		)
 		ON CONFLICT (tenant_id, warehouse_id, user_id, record_date)
 		DO UPDATE SET
@@ -99,7 +105,7 @@ func (p *WorkerProductivityProjection) Handle(ctx context.Context, record *int_d
 					(projection.worker_daily_productivity.actual_duration_secs + EXCLUDED.actual_duration_secs)) * 100
 				ELSE 0
 			END,
-			utilization_pct = LEAST(((projection.worker_daily_productivity.actual_duration_secs + EXCLUDED.actual_duration_secs) / (8 * 3600)) * 100, 100),
+			utilization_pct = LEAST(((projection.worker_daily_productivity.actual_duration_secs + EXCLUDED.actual_duration_secs) / (8::numeric * 3600::numeric)) * 100, 100::numeric),
 			updated_at = NOW();
 	`
 

@@ -271,7 +271,7 @@ WHERE tenant_id = ?
 ORDER BY updated_at DESC
 LIMIT ?`
 
-	var rows []InventoryAnomalyResponse
+	rows := make([]InventoryAnomalyResponse, 0)
 	if err := h.db.WithContext(c.Request.Context()).Raw(query, tenantID, warehouseID, warehouseID, limit).Scan(&rows).Error; err != nil {
 		response.Error(c, err)
 		return
@@ -340,7 +340,7 @@ SELECT * FROM stuck_outbounds
 ORDER BY age_hours DESC, created_at ASC
 LIMIT ?`
 
-	var rows []StuckOrderResponse
+	rows := make([]StuckOrderResponse, 0)
 	if err := h.db.WithContext(c.Request.Context()).Raw(
 		query,
 		tenantID, warehouseID, warehouseID, ageHours,

@@ -167,6 +167,8 @@ type Handler struct {
 	listExceptionsUC        *usecase.ListExceptionsUseCase
 	generateShippingLabelUC *usecase.GenerateShippingLabelUseCase
 	getShippingLabelsUC     *usecase.GetShippingLabelsUseCase
+	lookupShippingLabelUC   *usecase.LookupShippingLabelUseCase
+	publicPODUC             *usecase.PublicPODUseCase
 }
 
 // NewHandler creates a new WMS Handler.
@@ -280,6 +282,8 @@ func NewHandler(
 	listExceptionsUC *usecase.ListExceptionsUseCase,
 	generateShippingLabelUC *usecase.GenerateShippingLabelUseCase,
 	getShippingLabelsUC *usecase.GetShippingLabelsUseCase,
+	lookupShippingLabelUC *usecase.LookupShippingLabelUseCase,
+	publicPODUC *usecase.PublicPODUseCase,
 ) *Handler {
 	return &Handler{
 		getInboundUC:                     getUC,
@@ -391,6 +395,8 @@ func NewHandler(
 		listExceptionsUC:                 listExceptionsUC,
 		generateShippingLabelUC:          generateShippingLabelUC,
 		getShippingLabelsUC:              getShippingLabelsUC,
+		lookupShippingLabelUC:            lookupShippingLabelUC,
+		publicPODUC:                      publicPODUC,
 	}
 }
 
@@ -932,6 +938,12 @@ func (h *Handler) CancelInbound(c *gin.Context) {
 
 // RegisterRoutes attaches WMS routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
+	publicPOD := rg.Group("/public/pod")
+	{
+		publicPOD.GET("/:token", h.GetPublicPOD)
+		publicPOD.POST("/:token", h.SubmitPublicPOD)
+	}
+
 	wms := rg.Group("/wms")
 	wms.Use(jwtMw, middleware.TenantScope())
 	{
@@ -1607,6 +1619,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 					middleware.RequirePermission(rbac.PermissionOutboundView),
 					h.ListShipments,
 				)
+				outboundShipments.GET("/labels/:labelNo/lookup",
+					middleware.RequirePermission(rbac.PermissionOutboundView),
+					h.LookupShipmentLabel,
+				)
 				outboundShipments.GET("/:id",
 					middleware.RequirePermission(rbac.PermissionOutboundView),
 					h.GetShipmentByID,
@@ -1734,6 +1750,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 			labels.GET("/by-shipment/:shipmentId",
 				middleware.RequirePermission(rbac.PermissionOutboundView),
 				h.GetShippingLabels,
+			)
+			labels.GET("/:labelNo/lookup",
+				middleware.RequirePermission(rbac.PermissionOutboundView),
+				h.LookupShipmentLabel,
 			)
 		}
 

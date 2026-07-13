@@ -1,0 +1,115 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 3901 >>
+stream
+0.92 g 36.00 762.00 96.00 44.00 re f 0 g
+BT /F2 15.00 Tf 46.00 786.00 Td (WMS Billing) Tj ET
+BT /F1 8.00 Tf 46.00 770.00 Td (Order-to-cash document) Tj ET
+BT /F2 20.00 Tf 455.00 792.00 Td (AR Invoice) Tj ET
+BT /F1 9.00 Tf 423.28 774.00 Td (Invoice No: ARINV-2026-000002) Tj ET
+BT /F1 9.00 Tf 484.12 760.00 Td (Status: APPROVED) Tj ET
+36.00 740.00 m 559.00 740.00 l S
+BT /F2 9.00 Tf 36.00 716.00 Td (BILL TO) Tj ET
+BT /F2 9.00 Tf 312.00 716.00 Td (SHIP TO) Tj ET
+BT /F2 9.00 Tf 36.00 702.00 Td (CUST-FROZEN-01) Tj ET
+BT /F1 8.00 Tf 36.00 689.00 Td (ID) Tj ET
+BT /F2 9.00 Tf 312.00 702.00 Td (CUST-FROZEN-01) Tj ET
+BT /F1 8.00 Tf 312.00 689.00 Td (Jakarta) Tj ET
+BT /F1 8.00 Tf 312.00 678.00 Td (13910) Tj ET
+BT /F1 8.00 Tf 312.00 667.00 Td (ID) Tj ET
+BT /F1 7.00 Tf 36.00 620.00 Td (INVOICE DATE) Tj ET
+BT /F2 9.00 Tf 36.00 607.00 Td (2026-07-13) Tj ET
+BT /F1 7.00 Tf 211.00 620.00 Td (DUE DATE) Tj ET
+BT /F1 7.00 Tf 386.00 620.00 Td (CURRENCY) Tj ET
+BT /F2 9.00 Tf 386.00 607.00 Td (IDR) Tj ET
+BT /F1 7.00 Tf 36.00 590.00 Td (SALES ORDER) Tj ET
+BT /F2 9.00 Tf 36.00 577.00 Td (SO-DEMO-FROZEN-ALLOC) Tj ET
+BT /F1 7.00 Tf 211.00 590.00 Td (SHIPMENT) Tj ET
+BT /F1 7.00 Tf 386.00 590.00 Td (PAYMENT TERMS) Tj ET
+0.90 g 36.00 526.00 523.00 20.00 re f 0 g
+BT /F2 7.00 Tf 40.00 532.00 Td (#) Tj ET
+BT /F2 7.00 Tf 64.00 532.00 Td (SKU) Tj ET
+BT /F2 7.00 Tf 141.00 532.00 Td (PRODUCT) Tj ET
+BT /F2 7.00 Tf 325.08 532.00 Td (QTY) Tj ET
+BT /F2 7.00 Tf 343.00 532.00 Td (UOM) Tj ET
+BT /F2 7.00 Tf 401.44 532.00 Td (UNIT) Tj ET
+BT /F2 7.00 Tf 451.44 532.00 Td (DISC) Tj ET
+BT /F2 7.00 Tf 490.08 532.00 Td (TAX) Tj ET
+BT /F2 7.00 Tf 536.80 532.00 Td (TOTAL) Tj ET
+BT /F1 7.00 Tf 40.00 510.00 Td (1) Tj ET
+BT /F1 7.00 Tf 64.00 510.00 Td (FRZ-AYAM-UTUH-001) Tj ET
+BT /F1 7.00 Tf 141.00 510.00 Td (Ayam Utuh Beku 1kg) Tj ET
+BT /F1 7.00 Tf 328.72 510.00 Td (80) Tj ET
+BT /F1 7.00 Tf 343.00 510.00 Td (PCS) Tj ET
+BT /F1 7.00 Tf 386.88 510.00 Td (42000.00) Tj ET
+BT /F1 7.00 Tf 451.44 510.00 Td (0.00) Tj ET
+BT /F1 7.00 Tf 486.44 510.00 Td (0.00) Tj ET
+BT /F2 7.00 Tf 518.60 510.00 Td (3360000.00) Tj ET
+36.00 501.00 m 559.00 501.00 l S
+BT /F1 7.00 Tf 40.00 488.00 Td (2) Tj ET
+BT /F1 7.00 Tf 64.00 488.00 Td (FRZ-DAGING-SAPI-00) Tj ET
+BT /F1 7.00 Tf 141.00 488.00 Td (Daging Sapi Beku 500g) Tj ET
+BT /F1 7.00 Tf 328.72 488.00 Td (30) Tj ET
+BT /F1 7.00 Tf 343.00 488.00 Td (PCS) Tj ET
+BT /F1 7.00 Tf 386.88 488.00 Td (68000.00) Tj ET
+BT /F1 7.00 Tf 451.44 488.00 Td (0.00) Tj ET
+BT /F1 7.00 Tf 486.44 488.00 Td (0.00) Tj ET
+BT /F2 7.00 Tf 518.60 488.00 Td (2040000.00) Tj ET
+36.00 479.00 m 559.00 479.00 l S
+BT /F2 8.00 Tf 36.00 464.00 Td (Amount in words) Tj ET
+BT /F1 8.00 Tf 36.00 452.00 Td (IDR five million four hundred thousand only) Tj ET
+BT /F1 8.00 Tf 354.00 464.00 Td (Subtotal) Tj ET
+BT /F1 8.00 Tf 500.76 464.00 Td (IDR 5400000.00) Tj ET
+BT /F1 8.00 Tf 354.00 450.00 Td (Discount) Tj ET
+BT /F1 8.00 Tf 525.72 450.00 Td (IDR 0.00) Tj ET
+BT /F1 8.00 Tf 354.00 436.00 Td (Tax) Tj ET
+BT /F1 8.00 Tf 525.72 436.00 Td (IDR 0.00) Tj ET
+BT /F2 8.00 Tf 354.00 422.00 Td (Grand Total) Tj ET
+BT /F2 8.00 Tf 500.76 422.00 Td (IDR 5400000.00) Tj ET
+BT /F1 8.00 Tf 354.00 408.00 Td (Paid) Tj ET
+BT /F1 8.00 Tf 525.72 408.00 Td (IDR 0.00) Tj ET
+BT /F2 8.00 Tf 36.00 386.00 Td (Payment Instruction) Tj ET
+BT /F1 8.00 Tf 36.00 374.00 Td (Please pay according to the agreed payment terms and include the invoice number as payment) Tj ET
+BT /F1 8.00 Tf 36.00 362.00 Td (reference.) Tj ET
+BT /F2 8.00 Tf 36.00 350.00 Td (Notes / Terms) Tj ET
+BT /F1 8.00 Tf 36.00 338.00 Td (Goods and services are billed according to the approved sales order, shipment confirmation,) Tj ET
+BT /F1 8.00 Tf 36.00 326.00 Td (and commercial billing calculation.) Tj ET
+36.00 32.00 m 559.00 32.00 l S
+BT /F1 7.00 Tf 36.00 20.00 Td (This AR Invoice is generated from approved OMS billing data.) Tj ET
+BT /F1 7.00 Tf 518.96 20.00 Td (Page 1 of 1) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000261 00000 n 
+0000004214 00000 n 
+0000004284 00000 n 
+0000004359 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+4437
+%%EOF

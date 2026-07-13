@@ -233,14 +233,14 @@ WHERE tenant_id = ? AND id = ?`, tenantID, shipmentID).Scan(&h).Error; err != ni
 	var lines []domain.DocumentLine
 	if err := r.core.WithContext(ctx).Raw(`
 SELECT ROW_NUMBER() OVER (ORDER BY sd.id)::int AS line_no, COALESCE(p.sku_code, '') AS product_code,
-	COALESCE(p.sku_name, '') AS description, sd.shipped_qty AS quantity, 0 AS unit_price, 0 AS line_total
+	COALESCE(p.sku_name, '') AS description, COALESCE(p.uom, '') AS uom, sd.shipped_qty AS quantity, 0 AS unit_price, 0 AS line_total
 FROM wms.wms_shipment_details sd
 LEFT JOIN wms.wms_outbound_details od ON od.tenant_id = sd.tenant_id AND od.id = sd.outbound_detail_id
 LEFT JOIN master.ms_products p ON p.tenant_id = sd.tenant_id AND p.id = od.product_id
 WHERE sd.tenant_id = ? AND sd.shipment_id = ?`, tenantID, shipmentID).Scan(&lines).Error; err != nil {
 		return domain.DocumentData{}, err
 	}
-	return domain.DocumentData{DocumentType: domain.TypeDeliveryOrder, Title: "Delivery Order / Surat Jalan", ReferenceNo: h.ShipmentNo, Header: map[string]any{"driver": h.DriverName, "vehicle": h.VehicleNo}, Lines: lines}, nil
+	return domain.DocumentData{DocumentType: domain.TypeDeliveryOrder, Title: "Delivery Order / Surat Jalan", ReferenceNo: h.ShipmentNo, Header: map[string]any{"driver": h.DriverName, "vehicle": h.VehicleNo, "document_purpose": "Outbound delivery confirmation"}, Lines: lines}, nil
 }
 
 func (r *Repository) loadPurchaseNote(ctx context.Context, tenantID, poID uuid.UUID) (domain.DocumentData, error) {
@@ -255,14 +255,14 @@ WHERE po.tenant_id = ? AND po.id = ?`, tenantID, poID).Scan(&h).Error; err != ni
 	var lines []domain.DocumentLine
 	if err := r.core.WithContext(ctx).Raw(`
 SELECT pod.line_no, COALESCE(p.sku_code, '') AS product_code, COALESCE(p.sku_name, '') AS description,
-	pod.ordered_qty AS quantity, COALESCE(pod.unit_price, 0) AS unit_price, pod.ordered_qty * COALESCE(pod.unit_price, 0) AS line_total
+	COALESCE(p.uom, '') AS uom, pod.ordered_qty AS quantity, COALESCE(pod.unit_price, 0) AS unit_price, pod.ordered_qty * COALESCE(pod.unit_price, 0) AS line_total
 FROM oms.oms_purchase_order_details pod
 LEFT JOIN master.ms_products p ON p.tenant_id = pod.tenant_id AND p.id = pod.product_id
 WHERE pod.tenant_id = ? AND pod.purchase_order_id = ?
 ORDER BY pod.line_no`, tenantID, poID).Scan(&lines).Error; err != nil {
 		return domain.DocumentData{}, err
 	}
-	return domain.DocumentData{DocumentType: domain.TypePurchaseNote, Title: "Purchase Note / Nota Pembelian", ReferenceNo: h.PONo, PartyCode: h.SupplierCode, PartyName: h.SupplierName, Header: map[string]any{}, Lines: lines}, nil
+	return domain.DocumentData{DocumentType: domain.TypePurchaseNote, Title: "Purchase Note / Nota Pembelian", ReferenceNo: h.PONo, PartyCode: h.SupplierCode, PartyName: h.SupplierName, Header: map[string]any{"document_purpose": "Procurement receiving reference"}, Lines: lines}, nil
 }
 
 func (r *Repository) loadSalesInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID) (domain.DocumentData, error) {
@@ -351,14 +351,14 @@ SELECT packing_no FROM wms.wms_packing WHERE tenant_id = ? AND id = ?`, tenantID
 	var lines []domain.DocumentLine
 	if err := r.core.WithContext(ctx).Raw(`
 SELECT ROW_NUMBER() OVER (ORDER BY pd.id)::int AS line_no, COALESCE(p.sku_code, '') AS product_code,
-	COALESCE(p.sku_name, '') AS description, pd.packed_qty AS quantity, 0 AS unit_price, 0 AS line_total
+	COALESCE(p.sku_name, '') AS description, COALESCE(p.uom, '') AS uom, pd.packed_qty AS quantity, 0 AS unit_price, 0 AS line_total
 FROM wms.wms_packing_details pd
 LEFT JOIN wms.wms_outbound_details od ON od.tenant_id = pd.tenant_id AND od.id = pd.outbound_detail_id
 LEFT JOIN master.ms_products p ON p.tenant_id = pd.tenant_id AND p.id = od.product_id
 WHERE pd.tenant_id = ? AND pd.packing_id = ?`, tenantID, packingID).Scan(&lines).Error; err != nil {
 		return domain.DocumentData{}, err
 	}
-	return domain.DocumentData{DocumentType: domain.TypePackingList, Title: "Packing List", ReferenceNo: h.PackingNo, Header: map[string]any{}, Lines: lines}, nil
+	return domain.DocumentData{DocumentType: domain.TypePackingList, Title: "Packing List", ReferenceNo: h.PackingNo, Header: map[string]any{"document_purpose": "Warehouse packing confirmation"}, Lines: lines}, nil
 }
 
 func firstNonBlank(values ...string) string {

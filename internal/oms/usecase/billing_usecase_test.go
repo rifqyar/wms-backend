@@ -197,6 +197,36 @@ func TestGenerateARInvoiceRetryReturnsSingleInvoice(t *testing.T) {
 	}
 }
 
+func TestGenerateARInvoiceAllowsRegenerationAfterCancelledInvoice(t *testing.T) {
+	tenantID := uuid.New()
+	orderID := uuid.New()
+	cancelled := &domain.ARInvoice{
+		ID:            uuid.New(),
+		TenantID:      tenantID,
+		InvoiceNo:     "ARINV-2026-CANCELLED",
+		SalesOrderID:  orderID,
+		OrderNo:       "SO-REGEN",
+		InvoiceStatus: domain.ARInvoiceStatusCancelled,
+	}
+	repo := &fakeBillingRepo{
+		order:         shippedOrder(tenantID, orderID, "SO-REGEN"),
+		activeInvoice: cancelled,
+		nextNumber:    "ARINV-2026-REGEN",
+	}
+	uc := NewBillingUseCase(fakeUOW{}, repo, zap.NewNop())
+
+	out, err := uc.GenerateARInvoice(context.Background(), GenerateARInvoiceInput{TenantID: tenantID, OrderRef: "SO-REGEN"})
+	if err != nil {
+		t.Fatalf("GenerateARInvoice returned error: %v", err)
+	}
+	if out == nil || out.ID == cancelled.ID {
+		t.Fatalf("expected a new invoice after cancellation, got %#v", out)
+	}
+	if repo.saveCount != 1 {
+		t.Fatalf("expected one new invoice save, got %d", repo.saveCount)
+	}
+}
+
 func TestGenerateARInvoiceUniqueViolationReturnsExistingInvoice(t *testing.T) {
 	tenantID := uuid.New()
 	orderID := uuid.New()
@@ -342,6 +372,9 @@ func (r *fakeBillingRepo) FindExistingARInvoiceByIdempotency(context.Context, uu
 		return nil, apperr.ErrNotFound("ar invoice")
 	}
 	if r.activeInvoice != nil {
+		if r.activeInvoice.InvoiceStatus == domain.ARInvoiceStatusCancelled {
+			return nil, apperr.ErrNotFound("ar invoice")
+		}
 		return r.activeInvoice, nil
 	}
 	return nil, apperr.ErrNotFound("ar invoice")
@@ -350,6 +383,9 @@ func (r *fakeBillingRepo) FindExistingARInvoiceByIdempotency(context.Context, uu
 func (r *fakeBillingRepo) FindActiveARInvoiceForSalesOrder(context.Context, uuid.UUID, uuid.UUID) (*domain.ARInvoice, error) {
 	if r.notFoundActive || r.activeInvoice == nil {
 		r.notFoundActive = false
+		return nil, apperr.ErrNotFound("ar invoice")
+	}
+	if r.activeInvoice.InvoiceStatus == domain.ARInvoiceStatusCancelled {
 		return nil, apperr.ErrNotFound("ar invoice")
 	}
 	return r.activeInvoice, nil
