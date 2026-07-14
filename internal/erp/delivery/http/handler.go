@@ -28,54 +28,81 @@ func NewHandler(service *usecase.Service) *Handler {
 }
 
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, authMw gin.HandlerFunc) {
-	viewPerm := rbac.Permission("erp.view")
-	writePerm := rbac.Permission("erp.configure")
+	viewPerm := rbac.PermissionIntegrationERPView
+	configurePerm := rbac.PermissionIntegrationERPConfigure
+	syncPerm := rbac.PermissionIntegrationERPSync
+	retryPerm := rbac.PermissionIntegrationERPRetry
+	replayPerm := rbac.PermissionIntegrationERPReplay
+	reconcilePerm := rbac.PermissionIntegrationERPReconcile
+	conflictResolvePerm := rbac.PermissionIntegrationERPConflictResolve
+	payloadPerm := rbac.PermissionIntegrationERPPayloadView
+	healthPerm := rbac.PermissionIntegrationERPHealthView
 
 	legacy := rg.Group("/erp")
 	legacy.Use(authMw, middleware.TenantScope())
 	{
 		legacy.GET("/types", middleware.RequirePermission(viewPerm), h.Types)
 		legacy.GET("/feature-flag", middleware.RequirePermission(viewPerm), h.FeatureFlag)
-		legacy.PUT("/feature-flag", middleware.RequirePermission(writePerm), h.SaveFeatureFlag)
+		legacy.PUT("/feature-flag", middleware.RequirePermission(configurePerm), h.SaveFeatureFlag)
 		legacy.GET("/connections", middleware.RequirePermission(viewPerm), h.Connections)
-		legacy.POST("/connections", middleware.RequirePermission(writePerm), h.SaveConnection)
-		legacy.PUT("/connections/:id", middleware.RequirePermission(writePerm), h.SaveConnection)
-		legacy.POST("/connections/:id/test", middleware.RequirePermission(writePerm), h.TestConnection)
+		legacy.POST("/connections", middleware.RequirePermission(configurePerm), h.SaveConnection)
+		legacy.PUT("/connections/:id", middleware.RequirePermission(configurePerm), h.SaveConnection)
+		legacy.POST("/connections/:id/test", middleware.RequirePermission(configurePerm), h.TestConnection)
 		legacy.GET("/mappings", middleware.RequirePermission(viewPerm), h.Mappings)
-		legacy.PUT("/mappings", middleware.RequirePermission(writePerm), h.SaveMapping)
+		legacy.PUT("/mappings", middleware.RequirePermission(configurePerm), h.SaveMapping)
 		legacy.GET("/scheduler", middleware.RequirePermission(viewPerm), h.Schedulers)
-		legacy.PUT("/scheduler", middleware.RequirePermission(writePerm), h.SaveScheduler)
+		legacy.PUT("/scheduler", middleware.RequirePermission(configurePerm), h.SaveScheduler)
 		legacy.GET("/logs/sync", middleware.RequirePermission(viewPerm), h.SyncLogs)
-		legacy.GET("/logs/payloads", middleware.RequirePermission(viewPerm), h.PayloadLogs)
+		legacy.GET("/logs/payloads", middleware.RequirePermission(payloadPerm), h.PayloadLogs)
 		legacy.GET("/logs/errors", middleware.RequirePermission(viewPerm), h.Errors)
 		legacy.GET("/retry-queue", middleware.RequirePermission(viewPerm), h.RetryQueue)
-		legacy.POST("/retry-queue/:id/retry", middleware.RequirePermission(writePerm), h.RetryJob)
-		legacy.GET("/health", middleware.RequirePermission(viewPerm), h.Health)
+		legacy.POST("/retry-queue/:id/retry", middleware.RequirePermission(retryPerm), h.RetryJob)
+		legacy.GET("/health", middleware.RequirePermission(healthPerm), h.Health)
+		legacy.GET("/metrics", middleware.RequirePermission(healthPerm), h.Metrics)
 	}
 
 	integration := rg.Group("/integration/erp")
 	integration.Use(authMw, middleware.TenantScope())
 	{
 		integration.GET("/adapters", middleware.RequirePermission(viewPerm), h.Types)
-		integration.POST("/test-connection", middleware.RequirePermission(writePerm), h.TestConnection)
-		integration.POST("/purchase-orders/pull", middleware.RequirePermission(writePerm), h.PullPurchaseOrders)
+		integration.POST("/test-connection", middleware.RequirePermission(configurePerm), h.TestConnection)
+		integration.POST("/purchase-orders/pull", middleware.RequirePermission(syncPerm), h.PullPurchaseOrders)
 		integration.GET("/purchase-orders/imported", middleware.RequirePermission(viewPerm), h.PurchaseOrders)
 		integration.GET("/purchase-orders/:id/mapping", middleware.RequirePermission(viewPerm), h.PurchaseOrderMapping)
-		integration.POST("/delivery-orders/pull", middleware.RequirePermission(writePerm), h.PullDeliveryOrders)
+		integration.POST("/delivery-orders/pull", middleware.RequirePermission(syncPerm), h.PullDeliveryOrders)
 		integration.GET("/delivery-orders/imported", middleware.RequirePermission(viewPerm), h.DeliveryOrders)
 		integration.GET("/delivery-orders/:id/mapping", middleware.RequirePermission(viewPerm), h.DeliveryOrderMapping)
-		integration.POST("/goods-receipts/:receiving_id/push", middleware.RequirePermission(writePerm), h.PushGoodsReceiptByReceiving)
+		integration.POST("/goods-receipts/:receiving_id/push", middleware.RequirePermission(syncPerm), h.PushGoodsReceiptByReceiving)
 		integration.GET("/goods-receipts", middleware.RequirePermission(viewPerm), h.GoodsReceipts)
 		integration.GET("/goods-receipts/:id/status", middleware.RequirePermission(viewPerm), h.GoodsReceiptStatus)
-		integration.POST("/goods-receipts/push", middleware.RequirePermission(writePerm), h.PushGoodsReceipt)
+		integration.POST("/goods-receipts/push", middleware.RequirePermission(syncPerm), h.PushGoodsReceipt)
 		integration.GET("/pod", middleware.RequirePermission(viewPerm), h.PODPostings)
 		integration.GET("/pod/:shipment_id/status", middleware.RequirePermission(viewPerm), h.PODStatus)
-		integration.POST("/pod/:shipment_id/push", middleware.RequirePermission(writePerm), h.PushPODByShipment)
-		integration.POST("/pod-manual/push", middleware.RequirePermission(writePerm), h.PushPOD)
+		integration.POST("/pod/:shipment_id/push", middleware.RequirePermission(syncPerm), h.PushPODByShipment)
+		integration.POST("/pod-manual/push", middleware.RequirePermission(syncPerm), h.PushPOD)
 		integration.GET("/sync-logs", middleware.RequirePermission(viewPerm), h.SyncLogs)
-		integration.GET("/payload-logs", middleware.RequirePermission(viewPerm), h.PayloadLogs)
+		integration.GET("/checkpoints", middleware.RequirePermission(viewPerm), h.SyncCheckpoints)
+		integration.GET("/sync-settings", middleware.RequirePermission(viewPerm), h.SyncSettings)
+		integration.PUT("/sync-settings", middleware.RequirePermission(configurePerm), h.SaveSyncSetting)
+		integration.GET("/payload-logs", middleware.RequirePermission(payloadPerm), h.PayloadLogs)
 		integration.GET("/errors", middleware.RequirePermission(viewPerm), h.Errors)
-		integration.POST("/errors/:id/retry", middleware.RequirePermission(writePerm), h.RetryError)
+		integration.GET("/metrics", middleware.RequirePermission(healthPerm), h.Metrics)
+		integration.GET("/retry-queue", middleware.RequirePermission(viewPerm), h.RetryQueue)
+		integration.POST("/retry-queue/:id/retry", middleware.RequirePermission(retryPerm), h.RetryJob)
+		integration.POST("/retry-queue/:id/replay", middleware.RequirePermission(replayPerm), h.ReplayJob)
+		integration.POST("/errors/:id/retry", middleware.RequirePermission(retryPerm), h.RetryError)
+		integration.POST("/reconciliation/run", middleware.RequirePermission(reconcilePerm), h.RunReconciliation)
+		integration.POST("/reconciliation/documents/:id/run", middleware.RequirePermission(reconcilePerm), h.RunDocumentReconciliation)
+		integration.GET("/reconciliation", middleware.RequirePermission(viewPerm), h.Reconciliation)
+		integration.GET("/reconciliation/:id", middleware.RequirePermission(viewPerm), h.ReconciliationDetail)
+		integration.POST("/reconciliation/:id/resolve", middleware.RequirePermission(reconcilePerm), h.ResolveReconciliation)
+		integration.POST("/reconciliation/:id/retry", middleware.RequirePermission(reconcilePerm), h.RetryReconciliation)
+		integration.POST("/conflicts/detect", middleware.RequirePermission(reconcilePerm), h.DetectConflicts)
+		integration.POST("/conflicts/documents/:id/detect", middleware.RequirePermission(reconcilePerm), h.DetectDocumentConflicts)
+		integration.GET("/conflicts", middleware.RequirePermission(viewPerm), h.Conflicts)
+		integration.GET("/conflicts/:id", middleware.RequirePermission(viewPerm), h.ConflictDetail)
+		integration.GET("/conflicts/:id/audit", middleware.RequirePermission(viewPerm), h.ConflictAudit)
+		integration.POST("/conflicts/:id/resolve", middleware.RequirePermission(conflictResolvePerm), h.ResolveConflict)
 	}
 }
 
@@ -124,6 +151,41 @@ type schedulerRequest struct {
 	SyncMode       string `json:"sync_mode"`
 	CronExpression string `json:"cron_expression"`
 	Enabled        bool   `json:"enabled"`
+}
+
+type reconciliationRunRequest struct {
+	TenantID    string `json:"tenant_id"`
+	ERPType     string `json:"erp_type"`
+	WarehouseID string `json:"warehouse_id"`
+	Scope       string `json:"scope"`
+}
+
+type reconciliationResolveRequest struct {
+	Notes string `json:"notes"`
+}
+
+type conflictResolveRequest struct {
+	Status             string `json:"status"`
+	ResolutionStrategy string `json:"resolution_strategy"`
+	Notes              string `json:"notes"`
+}
+
+type replayJobRequest struct {
+	Reason string `json:"reason"`
+}
+
+type syncSettingRequest struct {
+	TenantID                string `json:"tenant_id"`
+	WarehouseID             string `json:"warehouse_id"`
+	ERPType                 string `json:"erp_type"`
+	ObjectType              string `json:"object_type"`
+	SyncBatchSize           int    `json:"sync_batch_size"`
+	SyncOverlapMinutes      int    `json:"sync_overlap_minutes"`
+	SyncTimeoutSeconds      int    `json:"sync_timeout_seconds"`
+	SyncMaxPages            int    `json:"sync_max_pages"`
+	SyncObjectEnabled       bool   `json:"sync_object_enabled"`
+	CancellationSyncPolicy  string `json:"cancellation_sync_policy"`
+	ManualFullResyncAllowed bool   `json:"manual_full_resync_allowed"`
 }
 
 func (h *Handler) Types(c *gin.Context) {
@@ -605,13 +667,37 @@ func (h *Handler) retry(c *gin.Context, fromError bool) {
 	if fromError {
 		err = h.service.RetryError(shared.ContextFromGin(c), tenantID, id)
 	} else {
-		err = h.service.RetryError(shared.ContextFromGin(c), tenantID, id)
+		err = h.service.RetryJob(shared.ContextFromGin(c), tenantID, id)
 	}
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
 	response.OK(c, "ERP retry queued", gin.H{"id": id})
+}
+
+func (h *Handler) ReplayJob(c *gin.Context) {
+	var req replayJobRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid replay payload"))
+		return
+	}
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid replay job id"))
+		return
+	}
+	job, err := h.service.ReplayJob(shared.ContextFromGin(c), tenantID, id, req.Reason, currentUserID(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP replay queued", job)
 }
 
 func (h *Handler) Health(c *gin.Context) {
@@ -626,6 +712,356 @@ func (h *Handler) Health(c *gin.Context) {
 		return
 	}
 	response.OK(c, "ERP health retrieved", health)
+}
+
+func (h *Handler) Metrics(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	metrics, err := h.service.GetOperationalMetrics(shared.ContextFromGin(c), tenantID, erpTypeFromQuery(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP operational metrics retrieved", metrics)
+}
+
+func (h *Handler) SyncCheckpoints(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	rows, err := h.service.ListSyncCheckpoints(shared.ContextFromGin(c), tenantID, erpTypeFromQuery(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP sync checkpoints retrieved", rows)
+}
+
+func (h *Handler) SyncSettings(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	rows, err := h.service.ListSyncSettings(shared.ContextFromGin(c), tenantID, erpTypeFromQuery(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP sync settings retrieved", rows)
+}
+
+func (h *Handler) SaveSyncSetting(c *gin.Context) {
+	var req syncSettingRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid sync setting payload"))
+		return
+	}
+	tenantID, err := tenantIDFromRequest(c, req.TenantID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	warehouseID, err := optionalUUID(req.WarehouseID)
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid warehouse id"))
+		return
+	}
+	setting, err := h.service.SaveSyncSetting(shared.ContextFromGin(c), &domain.SyncSetting{
+		TenantID:                tenantID,
+		WarehouseID:             warehouseID,
+		AdapterType:             normalizeERPType(req.ERPType),
+		ObjectType:              req.ObjectType,
+		SyncBatchSize:           req.SyncBatchSize,
+		SyncOverlapMinutes:      req.SyncOverlapMinutes,
+		SyncTimeoutSeconds:      req.SyncTimeoutSeconds,
+		SyncMaxPages:            req.SyncMaxPages,
+		SyncObjectEnabled:       req.SyncObjectEnabled,
+		CancellationSyncPolicy:  req.CancellationSyncPolicy,
+		ManualFullResyncAllowed: req.ManualFullResyncAllowed,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP sync setting saved", setting)
+}
+
+func (h *Handler) RunReconciliation(c *gin.Context) {
+	var req reconciliationRunRequest
+	_ = c.ShouldBindJSON(&req)
+	tenantID, err := tenantIDFromRequest(c, req.TenantID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	warehouseID, err := optionalUUID(req.WarehouseID)
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid warehouse id"))
+		return
+	}
+	erpType := erpTypeFromQuery(c)
+	if req.ERPType != "" {
+		erpType = normalizeERPType(req.ERPType)
+	}
+	result, err := h.service.RunReconciliation(shared.ContextFromGin(c), usecase.ReconciliationRunInput{
+		TenantID:    tenantID,
+		ERPType:     erpType,
+		WarehouseID: warehouseID,
+		Scope:       defaultString(req.Scope, "MANUAL"),
+		UserID:      currentUserID(c),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP reconciliation completed", result)
+}
+
+func (h *Handler) RunDocumentReconciliation(c *gin.Context) {
+	documentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid document id"))
+		return
+	}
+	tenantID, erpType, ok := operationScope(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.RunReconciliation(shared.ContextFromGin(c), usecase.ReconciliationRunInput{
+		TenantID:   tenantID,
+		ERPType:    erpType,
+		DocumentID: &documentID,
+		Scope:      "DOCUMENT",
+		UserID:     currentUserID(c),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP document reconciliation completed", result)
+}
+
+func (h *Handler) Reconciliation(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	runID, err := optionalUUID(c.Query("run_id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid run id"))
+		return
+	}
+	result, err := h.service.ListReconciliation(shared.ContextFromGin(c), tenantID, runID, reconciliationStatuses(c.Query("status")), limit(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP reconciliation retrieved", result)
+}
+
+func (h *Handler) ReconciliationDetail(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid reconciliation id"))
+		return
+	}
+	row, err := h.service.GetReconciliationItem(shared.ContextFromGin(c), tenantID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP reconciliation detail retrieved", row)
+}
+
+func (h *Handler) ResolveReconciliation(c *gin.Context) {
+	var req reconciliationResolveRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid resolution payload"))
+		return
+	}
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid reconciliation id"))
+		return
+	}
+	if err := h.service.ResolveReconciliationItem(shared.ContextFromGin(c), tenantID, id, req.Notes, currentUserID(c)); err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP reconciliation item resolved", gin.H{"id": id})
+}
+
+func (h *Handler) RetryReconciliation(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid reconciliation id"))
+		return
+	}
+	result, err := h.service.RetryReconciliationItem(shared.ContextFromGin(c), tenantID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP reconciliation retry completed", result)
+}
+
+func (h *Handler) DetectConflicts(c *gin.Context) {
+	var req reconciliationRunRequest
+	_ = c.ShouldBindJSON(&req)
+	tenantID, err := tenantIDFromRequest(c, req.TenantID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	warehouseID, err := optionalUUID(req.WarehouseID)
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid warehouse id"))
+		return
+	}
+	erpType := erpTypeFromQuery(c)
+	if req.ERPType != "" {
+		erpType = normalizeERPType(req.ERPType)
+	}
+	result, err := h.service.RunConflictDetection(shared.ContextFromGin(c), usecase.ConflictDetectionInput{
+		TenantID:    tenantID,
+		ERPType:     erpType,
+		WarehouseID: warehouseID,
+		UserID:      currentUserID(c),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP conflict detection completed", result)
+}
+
+func (h *Handler) DetectDocumentConflicts(c *gin.Context) {
+	documentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid document id"))
+		return
+	}
+	tenantID, erpType, ok := operationScope(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.RunConflictDetection(shared.ContextFromGin(c), usecase.ConflictDetectionInput{
+		TenantID:   tenantID,
+		ERPType:    erpType,
+		DocumentID: &documentID,
+		UserID:     currentUserID(c),
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP document conflict detection completed", result)
+}
+
+func (h *Handler) Conflicts(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	result, err := h.service.ListConflicts(shared.ContextFromGin(c), tenantID, conflictStatuses(c.Query("status")), limit(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP conflicts retrieved", result)
+}
+
+func (h *Handler) ConflictDetail(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid conflict id"))
+		return
+	}
+	row, err := h.service.GetConflict(shared.ContextFromGin(c), tenantID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP conflict detail retrieved", row)
+}
+
+func (h *Handler) ConflictAudit(c *gin.Context) {
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid conflict id"))
+		return
+	}
+	rows, err := h.service.ListConflictAudit(shared.ContextFromGin(c), tenantID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP conflict audit retrieved", rows)
+}
+
+func (h *Handler) ResolveConflict(c *gin.Context) {
+	var req conflictResolveRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid conflict resolution payload"))
+		return
+	}
+	tenantID, err := tenantID(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid conflict id"))
+		return
+	}
+	err = h.service.ResolveConflict(
+		shared.ContextFromGin(c),
+		tenantID,
+		id,
+		domain.ConflictStatus(strings.ToUpper(strings.TrimSpace(req.Status))),
+		domain.ConflictResolutionStrategy(strings.ToUpper(strings.TrimSpace(req.ResolutionStrategy))),
+		req.Notes,
+		currentUserID(c),
+	)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "ERP conflict resolved", gin.H{"id": id})
 }
 
 func operationScope(c *gin.Context) (uuid.UUID, domain.ERPType, bool) {
@@ -650,10 +1086,15 @@ func tenantID(c *gin.Context) (uuid.UUID, error) {
 }
 
 func tenantIDFromRequest(c *gin.Context, raw string) (uuid.UUID, error) {
+	contextTenant := middleware.GetTenantID(c)
+	principal := middleware.GetPrincipal(c)
 	if raw == "" {
-		raw = middleware.GetTenantID(c)
+		raw = contextTenant
 	}
 	if raw == "" {
+		return uuid.Nil, apperr.ErrTenantViolation()
+	}
+	if contextTenant != "" && !principal.IsSuperAdmin() && raw != contextTenant {
 		return uuid.Nil, apperr.ErrTenantViolation()
 	}
 	id, err := uuid.Parse(raw)
@@ -733,6 +1174,52 @@ func normalizeAuth(v string) domain.AuthMode {
 func limit(c *gin.Context) int {
 	n, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
 	return n
+}
+
+func optionalUUID(raw string) (*uuid.UUID, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
+}
+
+func reconciliationStatuses(raw string) []domain.ReconciliationStatus {
+	if strings.TrimSpace(raw) == "" || strings.EqualFold(raw, "ALL") {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]domain.ReconciliationStatus, 0, len(parts))
+	for _, part := range parts {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, domain.ReconciliationStatus(strings.ToUpper(v)))
+		}
+	}
+	return out
+}
+
+func conflictStatuses(raw string) []domain.ConflictStatus {
+	if strings.TrimSpace(raw) == "" || strings.EqualFold(raw, "ALL") {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]domain.ConflictStatus, 0, len(parts))
+	for _, part := range parts {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, domain.ConflictStatus(strings.ToUpper(v)))
+		}
+	}
+	return out
+}
+
+func defaultString(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(value)
 }
 
 func mustRaw(v any) []byte {

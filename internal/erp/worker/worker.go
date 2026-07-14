@@ -28,14 +28,17 @@ func NewSchedulerWorker(service *usecase.Service, log *zap.Logger, interval time
 
 func (w *SchedulerWorker) Run(ctx context.Context) {
 	w.log.Info("ERP scheduler worker started", zap.Duration("interval", w.interval))
+	w.service.RecordWorkerHeartbeat(ctx, "erp_scheduler_worker", true)
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			w.service.RecordWorkerHeartbeat(context.Background(), "erp_scheduler_worker", false)
 			w.log.Info("ERP scheduler worker stopping")
 			return
 		case <-ticker.C:
+			w.service.RecordWorkerHeartbeat(ctx, "erp_scheduler_worker", true)
 			w.runDue(ctx)
 		}
 	}
@@ -87,14 +90,17 @@ func NewRetryWorker(service *usecase.Service, log *zap.Logger, interval time.Dur
 
 func (w *RetryWorker) Run(ctx context.Context) {
 	w.log.Info("ERP retry worker started", zap.Duration("interval", w.interval))
+	w.service.RecordWorkerHeartbeat(ctx, "erp_retry_worker", true)
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			w.service.RecordWorkerHeartbeat(context.Background(), "erp_retry_worker", false)
 			w.log.Info("ERP retry worker stopping")
 			return
 		case <-ticker.C:
+			w.service.RecordWorkerHeartbeat(ctx, "erp_retry_worker", true)
 			if count, err := w.service.ProcessRetryJobs(ctx, "erp_retry_worker", 25); err != nil {
 				w.log.Error("ERP retry worker failed", zap.Error(err))
 			} else if count > 0 {

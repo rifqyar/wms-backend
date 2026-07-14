@@ -1658,6 +1658,9 @@ func seedOMSDemoData(data *seededData) error {
 	if err := seedDemoBillingRules(db, data); err != nil {
 		return err
 	}
+	if err := SeedERPUATData(data); err != nil {
+		return err
+	}
 
 	return seedOrderSummary(db, allocOrder)
 }

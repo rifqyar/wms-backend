@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"go.uber.org/zap"
@@ -18,6 +19,7 @@ type sqlMigration struct {
 	Path     string
 	TargetDB DBKey
 	Module   string
+	Sequence int
 }
 
 var migrationModuleOrder = map[string]int{
@@ -118,6 +120,7 @@ func discoverSQLMigrations(root string) ([]sqlMigration, error) {
 			Path:     path,
 			TargetDB: resolveTargetDB(relSlash),
 			Module:   resolveMigrationModule(relSlash),
+			Sequence: resolveMigrationSequence(relSlash),
 		})
 		return nil
 	})
@@ -128,6 +131,9 @@ func discoverSQLMigrations(root string) ([]sqlMigration, error) {
 	sort.Slice(migrations, func(i, j int) bool {
 		if migrations[i].TargetDB != migrations[j].TargetDB {
 			return migrations[i].TargetDB < migrations[j].TargetDB
+		}
+		if migrations[i].Sequence != migrations[j].Sequence {
+			return migrations[i].Sequence < migrations[j].Sequence
 		}
 		leftOrder := migrationOrder(migrations[i].Module)
 		rightOrder := migrationOrder(migrations[j].Module)
@@ -146,6 +152,19 @@ func resolveMigrationModule(relPath string) string {
 		return parts[1]
 	}
 	return ""
+}
+
+func resolveMigrationSequence(relPath string) int {
+	fileName := filepath.Base(filepath.ToSlash(relPath))
+	prefix, _, ok := strings.Cut(fileName, "_")
+	if !ok {
+		return 1000000
+	}
+	sequence, err := strconv.Atoi(prefix)
+	if err != nil {
+		return 1000000
+	}
+	return sequence
 }
 
 func migrationOrder(module string) int {

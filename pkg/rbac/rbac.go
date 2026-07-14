@@ -167,6 +167,16 @@ const (
 	PermissionERPLogs      Permission = "erp.logs"
 	PermissionERPHealth    Permission = "erp.health"
 
+	PermissionIntegrationERPView            Permission = "integration.erp.view"
+	PermissionIntegrationERPConfigure       Permission = "integration.erp.configure"
+	PermissionIntegrationERPSync            Permission = "integration.erp.sync"
+	PermissionIntegrationERPRetry           Permission = "integration.erp.retry"
+	PermissionIntegrationERPReplay          Permission = "integration.erp.replay"
+	PermissionIntegrationERPReconcile       Permission = "integration.erp.reconcile"
+	PermissionIntegrationERPConflictResolve Permission = "integration.erp.conflict.resolve"
+	PermissionIntegrationERPPayloadView     Permission = "integration.erp.payload.view"
+	PermissionIntegrationERPHealthView      Permission = "integration.erp.health.view"
+
 	PermissionYardView          Permission = "yard.view"
 	PermissionYardManage        Permission = "yard.manage"
 	PermissionYardCheckIn       Permission = "yard.checkin"

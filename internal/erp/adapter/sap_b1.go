@@ -81,6 +81,22 @@ func (a *SAPB1) PullPurchaseOrders(ctx context.Context) ([]PurchaseOrder, error)
 	return out, nil
 }
 
+func (a *SAPB1) PullPurchaseOrdersDelta(ctx context.Context, opts PullOptions) (*PullResult[PurchaseOrder], error) {
+	session, _, err := a.login(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var raw sapCollection
+	if err := a.getDelta(ctx, session, "purchase_orders", opts, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]PurchaseOrder, 0, len(raw.Value))
+	for _, row := range raw.Value {
+		out = append(out, sapPurchaseOrder(row))
+	}
+	return &PullResult[PurchaseOrder]{Documents: out, HighWaterMark: sapPOHighWater(out), HasMore: false}, nil
+}
+
 func (a *SAPB1) PullDeliveryOrders(ctx context.Context) ([]DeliveryOrder, error) {
 	session, _, err := a.login(ctx)
 	if err != nil {
@@ -95,6 +111,22 @@ func (a *SAPB1) PullDeliveryOrders(ctx context.Context) ([]DeliveryOrder, error)
 		out = append(out, sapDeliveryOrder(row))
 	}
 	return out, nil
+}
+
+func (a *SAPB1) PullDeliveryOrdersDelta(ctx context.Context, opts PullOptions) (*PullResult[DeliveryOrder], error) {
+	session, _, err := a.login(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var raw sapCollection
+	if err := a.getDelta(ctx, session, "delivery_orders", opts, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]DeliveryOrder, 0, len(raw.Value))
+	for _, row := range raw.Value {
+		out = append(out, sapDeliveryOrder(row))
+	}
+	return &PullResult[DeliveryOrder]{Documents: out, HighWaterMark: sapDOHighWater(out), HasMore: false}, nil
 }
 
 func (a *SAPB1) PushGoodsReceipt(ctx context.Context, receipt GoodsReceipt) (*PushResult, error) {
@@ -186,6 +218,22 @@ func (a *SAPB1) get(ctx context.Context, session *sapSession, key string, target
 	return a.do(req, session, target)
 }
 
+func (a *SAPB1) getDelta(ctx context.Context, session *sapSession, key string, opts PullOptions, target any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.endpoint(key), nil)
+	if err != nil {
+		return err
+	}
+	query := req.URL.Query()
+	if opts.Since != nil {
+		query.Set("$filter", fmt.Sprintf("UpdateDate ge '%s'", opts.Since.Format("2006-01-02")))
+	}
+	if opts.BatchSize > 0 {
+		query.Set("$top", fmt.Sprint(opts.BatchSize))
+	}
+	req.URL.RawQuery = query.Encode()
+	return a.do(req, session, target)
+}
+
 func (a *SAPB1) post(ctx context.Context, session *sapSession, key string, payload any, target any) error {
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint(key), bytes.NewReader(body))
@@ -193,7 +241,13 @@ func (a *SAPB1) post(ctx context.Context, session *sapSession, key string, paylo
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	return a.do(req, session, target)
+	if err := a.do(req, session, target); err != nil {
+		if IsPotentialUnknownPostingError(err) {
+			return UnknownResultError("SAP B1 "+key+" post", err)
+		}
+		return err
+	}
+	return nil
 }
 
 func (a *SAPB1) patch(ctx context.Context, session *sapSession, key, docNo string, payload any, target any) error {
@@ -203,7 +257,13 @@ func (a *SAPB1) patch(ctx context.Context, session *sapSession, key, docNo strin
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	return a.do(req, session, target)
+	if err := a.do(req, session, target); err != nil {
+		if IsPotentialUnknownPostingError(err) {
+			return UnknownResultError("SAP B1 "+key+" patch", err)
+		}
+		return err
+	}
+	return nil
 }
 
 func (a *SAPB1) do(req *http.Request, session *sapSession, target any) error {
@@ -226,24 +286,30 @@ func (a *SAPB1) do(req *http.Request, session *sapSession, target any) error {
 }
 
 func sapPurchaseOrder(row map[string]any) PurchaseOrder {
+	updated := sapUpdatedAt(row)
 	return PurchaseOrder{
-		DocEntry:     fmt.Sprint(row["DocEntry"]),
-		DocNo:        fmt.Sprint(row["DocNum"]),
-		SupplierCode: fmt.Sprint(row["CardCode"]),
-		ExpectedDate: sapDate(row["DocDueDate"]),
-		Lines:        sapLines(row["DocumentLines"]),
-		Raw:          row,
+		DocEntry:          fmt.Sprint(row["DocEntry"]),
+		DocNo:             fmt.Sprint(row["DocNum"]),
+		SupplierCode:      fmt.Sprint(row["CardCode"]),
+		ExternalUpdatedAt: updated,
+		ExternalStatus:    fmt.Sprint(firstSapAny(row["DocumentStatus"], row["DocStatus"])),
+		ExpectedDate:      sapDate(row["DocDueDate"]),
+		Lines:             sapLines(row["DocumentLines"]),
+		Raw:               row,
 	}
 }
 
 func sapDeliveryOrder(row map[string]any) DeliveryOrder {
+	updated := sapUpdatedAt(row)
 	return DeliveryOrder{
-		DocEntry:     fmt.Sprint(row["DocEntry"]),
-		DocNo:        fmt.Sprint(row["DocNum"]),
-		CustomerCode: fmt.Sprint(row["CardCode"]),
-		DeliveryDate: sapDate(row["DocDueDate"]),
-		Lines:        sapLines(row["DocumentLines"]),
-		Raw:          row,
+		DocEntry:          fmt.Sprint(row["DocEntry"]),
+		DocNo:             fmt.Sprint(row["DocNum"]),
+		CustomerCode:      fmt.Sprint(row["CardCode"]),
+		ExternalUpdatedAt: updated,
+		ExternalStatus:    fmt.Sprint(firstSapAny(row["DocumentStatus"], row["DocStatus"])),
+		DeliveryDate:      sapDate(row["DocDueDate"]),
+		Lines:             sapLines(row["DocumentLines"]),
+		Raw:               row,
 	}
 }
 
@@ -255,12 +321,20 @@ func sapLines(raw any) []DocumentLine {
 		if !ok {
 			continue
 		}
+		externalLineNo := index
+		if _, ok := row["LineNum"]; ok {
+			externalLineNo = int(sapNumber(row["LineNum"]))
+		} else if _, ok := row["BaseLine"]; ok {
+			externalLineNo = int(sapNumber(row["BaseLine"]))
+		}
 		lines = append(lines, DocumentLine{
-			LineNo:        index + 1,
-			ItemCode:      fmt.Sprint(row["ItemCode"]),
-			WarehouseCode: fmt.Sprint(row["WarehouseCode"]),
-			Quantity:      sapNumber(row["Quantity"]),
-			UOM:           fmt.Sprint(row["UoMCode"]),
+			LineNo:         externalLineNo + 1,
+			ExternalLineNo: externalLineNo,
+			BaseLine:       int(sapNumber(row["BaseLine"])),
+			ItemCode:       fmt.Sprint(row["ItemCode"]),
+			WarehouseCode:  fmt.Sprint(row["WarehouseCode"]),
+			Quantity:       sapNumber(row["Quantity"]),
+			UOM:            fmt.Sprint(row["UoMCode"]),
 		})
 	}
 	return lines
@@ -276,6 +350,25 @@ func sapDate(raw any) time.Time {
 	return time.Now().UTC()
 }
 
+func sapUpdatedAt(row map[string]any) *time.Time {
+	dateValue := fmt.Sprint(firstSapAny(row["UpdateDate"], row["UpdateDateTime"], row["UpdateTime"]))
+	for _, layout := range []string{time.RFC3339, "2006-01-02", "2006-01-02 15:04:05"} {
+		if parsed, err := time.Parse(layout, dateValue); err == nil {
+			return &parsed
+		}
+	}
+	return nil
+}
+
+func firstSapAny(values ...any) any {
+	for _, value := range values {
+		if fmt.Sprint(value) != "" && fmt.Sprint(value) != "<nil>" {
+			return value
+		}
+	}
+	return ""
+}
+
 func sapNumber(raw any) float64 {
 	switch v := raw.(type) {
 	case float64:
@@ -287,6 +380,28 @@ func sapNumber(raw any) float64 {
 		_, _ = fmt.Sscan(fmt.Sprint(v), &out)
 		return out
 	}
+}
+
+func sapPOHighWater(rows []PurchaseOrder) *time.Time {
+	var max *time.Time
+	for _, row := range rows {
+		if row.ExternalUpdatedAt != nil && (max == nil || row.ExternalUpdatedAt.After(*max)) {
+			value := *row.ExternalUpdatedAt
+			max = &value
+		}
+	}
+	return max
+}
+
+func sapDOHighWater(rows []DeliveryOrder) *time.Time {
+	var max *time.Time
+	for _, row := range rows {
+		if row.ExternalUpdatedAt != nil && (max == nil || row.ExternalUpdatedAt.After(*max)) {
+			value := *row.ExternalUpdatedAt
+			max = &value
+		}
+	}
+	return max
 }
 
 func (a *SAPB1) goodsReceiptPayload(receipt GoodsReceipt) map[string]any {

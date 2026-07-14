@@ -115,6 +115,115 @@ var (
 		},
 		[]string{"source"},
 	)
+
+	ERPSyncTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "wms",
+			Name:      "erp_sync_total",
+			Help:      "Total ERP sync operations by adapter, object, direction, and result",
+		},
+		[]string{"adapter_type", "object_type", "direction", "result"},
+	)
+
+	ERPSyncLatency = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: "wms",
+			Name:      "erp_sync_latency_seconds",
+			Help:      "ERP sync operation latency in seconds",
+			Buckets:   []float64{0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300},
+		},
+		[]string{"adapter_type", "object_type", "direction"},
+	)
+
+	ERPQueueDepth = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_queue_depth",
+			Help:      "Current ERP retry/processing queue depth",
+		},
+		[]string{"tenant_id", "adapter_type"},
+	)
+
+	ERPOldestQueuedJobAge = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_oldest_queued_job_age_seconds",
+			Help:      "Age in seconds of the oldest queued ERP job",
+		},
+		[]string{"tenant_id", "adapter_type"},
+	)
+
+	ERPRetryCount = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_retry_count",
+			Help:      "Current ERP retry job count",
+		},
+		[]string{"tenant_id", "adapter_type"},
+	)
+
+	ERPDLQCount = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_dlq_count",
+			Help:      "Current ERP dead-letter job count",
+		},
+		[]string{"tenant_id", "adapter_type"},
+	)
+
+	ERPReconciliationMismatchCount = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_reconciliation_mismatch_count",
+			Help:      "Current unresolved ERP reconciliation mismatch count",
+		},
+		[]string{"tenant_id", "adapter_type"},
+	)
+
+	ERPUnknownResultCount = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_unknown_result_count",
+			Help:      "Current ERP unknown-result posting count",
+		},
+		[]string{"tenant_id", "adapter_type"},
+	)
+
+	ERPCheckpointLag = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_checkpoint_lag_seconds",
+			Help:      "Current ERP checkpoint lag in seconds",
+		},
+		[]string{"tenant_id", "adapter_type"},
+	)
+
+	ERPDocumentsProcessedPerMinute = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_documents_processed_per_minute",
+			Help:      "ERP documents processed in the last minute",
+		},
+		[]string{"tenant_id", "adapter_type"},
+	)
+
+	ERPAdapterHealth = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_adapter_health",
+			Help:      "ERP adapter health as numeric state: 1 healthy, 0 degraded/unhealthy",
+		},
+		[]string{"tenant_id", "adapter_type", "status"},
+	)
+
+	ERPLastSuccessfulSyncTimestamp = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "wms",
+			Name:      "erp_last_successful_sync_timestamp",
+			Help:      "Unix timestamp of the last successful ERP sync by direction",
+		},
+		[]string{"tenant_id", "adapter_type", "direction"},
+	)
 )
 
 // ---- Health Checks -----------------------------------------------------

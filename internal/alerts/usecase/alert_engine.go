@@ -23,6 +23,9 @@ const (
 	defaultShipmentDelayWindow    = 24 * time.Hour
 	defaultInvoiceOverdueWindow   = 7 * 24 * time.Hour
 	defaultTaskStuckWindow        = 2 * time.Hour
+	defaultERPQueueBacklog        = int64(100)
+	defaultERPQueueOldestAge      = 30 * time.Minute
+	defaultERPCheckpointLag       = 60 * time.Minute
 )
 
 type AlertEngine struct {
@@ -588,7 +591,11 @@ func (e *AlertEngine) EvaluateERPIntegration(ctx context.Context) error {
 SELECT id, tenant_id, erp_type, error_type, error_message, error_payload, created_at
 FROM integration.erp_error_logs
 WHERE resolved = FALSE
-  AND error_type IN (
+ AND error_type IN (
+	'ERP_CONNECTION_FAILED',
+	'ERP_AUTH_FAILED',
+	'ERP_UNKNOWN_RESULT',
+	'ERP_CHECKPOINT_ADVANCE_FAILED',
 	'ERP_PO_IMPORT_FAILED',
 	'ERP_DO_IMPORT_FAILED',
 	'ERP_GR_POST_FAILED',
@@ -623,11 +630,19 @@ LIMIT 300
 			return err
 		}
 	}
-	return nil
+	return e.evaluateERPOperationalAlerts(ctx)
 }
 
 func erpAlertForError(errorType string) (projection_domain.AlertType, projection_domain.AlertSeverity, bool) {
 	switch strings.ToUpper(strings.TrimSpace(errorType)) {
+	case "ERP_CONNECTION_FAILED", "ERP_CONNECTION_DOWN":
+		return projection_domain.AlertTypeERPConnectionDown, projection_domain.AlertSeverityCritical, true
+	case "ERP_AUTH_FAILED", "AUTH_FAILED", "AUTHENTICATION_FAILED":
+		return projection_domain.AlertTypeERPAuthFailed, projection_domain.AlertSeverityCritical, true
+	case "ERP_PULL_FAILED", "ERP_CHECKPOINT_ADVANCE_FAILED":
+		return projection_domain.AlertTypeERPSyncFailed, projection_domain.AlertSeverityHigh, true
+	case "ERP_UNKNOWN_RESULT":
+		return projection_domain.AlertTypeERPUnknownResult, projection_domain.AlertSeverityCritical, true
 	case "ERP_PO_IMPORT_FAILED":
 		return projection_domain.AlertTypeERPPOImportFailed, projection_domain.AlertSeverityHigh, true
 	case "ERP_DO_IMPORT_FAILED":
@@ -649,6 +664,24 @@ func erpAlertForError(errorType string) (projection_domain.AlertType, projection
 
 func erpAlertTitle(alertType projection_domain.AlertType) string {
 	switch alertType {
+	case projection_domain.AlertTypeERPConnectionDown:
+		return "ERP connection down"
+	case projection_domain.AlertTypeERPAuthFailed:
+		return "ERP authentication failed"
+	case projection_domain.AlertTypeERPSyncFailed:
+		return "ERP synchronization failed"
+	case projection_domain.AlertTypeERPSyncLag:
+		return "ERP sync lag detected"
+	case projection_domain.AlertTypeERPQueueBacklog:
+		return "ERP queue backlog detected"
+	case projection_domain.AlertTypeERPReconMismatch:
+		return "ERP reconciliation mismatch"
+	case projection_domain.AlertTypeERPUnknownResult:
+		return "ERP posting result unknown"
+	case projection_domain.AlertTypeERPDLQGrowing:
+		return "ERP DLQ growing"
+	case projection_domain.AlertTypeERPCheckpointStalled:
+		return "ERP checkpoint stalled"
 	case projection_domain.AlertTypeERPPOImportFailed:
 		return "ERP purchase order import failed"
 	case projection_domain.AlertTypeERPDOImportFailed:
@@ -666,6 +699,194 @@ func erpAlertTitle(alertType projection_domain.AlertType) string {
 	default:
 		return "ERP sync alert"
 	}
+}
+
+func (e *AlertEngine) evaluateERPOperationalAlerts(ctx context.Context) error {
+	if err := e.evaluateERPConnectionAlerts(ctx); err != nil {
+		return err
+	}
+	if err := e.evaluateERPQueueAlerts(ctx); err != nil {
+		return err
+	}
+	if err := e.evaluateERPReconciliationAlerts(ctx); err != nil {
+		return err
+	}
+	if err := e.evaluateERPUnknownResultAlerts(ctx); err != nil {
+		return err
+	}
+	return e.evaluateERPCheckpointAlerts(ctx)
+}
+
+func (e *AlertEngine) evaluateERPConnectionAlerts(ctx context.Context) error {
+	type row struct {
+		TenantID         uuid.UUID
+		ERPType          string
+		ConnectionStatus string
+		LastError        string
+	}
+	var rows []row
+	if err := e.db.WithContext(ctx).Raw(`
+SELECT tenant_id, erp_type, connection_status, COALESCE(last_error, '') AS last_error
+FROM integration.erp_connections
+WHERE enabled = TRUE AND connection_status NOT IN ('CONNECTED','HEALTHY','ACTIVE')
+LIMIT 200
+`).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		alertType := projection_domain.AlertTypeERPConnectionDown
+		if strings.Contains(strings.ToUpper(row.LastError), "AUTH") || strings.Contains(strings.ToUpper(row.LastError), "LOGIN") {
+			alertType = projection_domain.AlertTypeERPAuthFailed
+		}
+		if err := e.raiseERPOperationalAlert(ctx, row.TenantID, alertType, projection_domain.AlertSeverityCritical, "Connection", row.ERPType, fmt.Sprintf("%s:%s", alertType, row.ERPType), firstNonEmpty(row.LastError, "ERP connection is not healthy."), row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *AlertEngine) evaluateERPQueueAlerts(ctx context.Context) error {
+	type row struct {
+		TenantID         uuid.UUID
+		ERPType          string
+		QueueDepth       int64
+		RetryCount       int64
+		DLQCount         int64
+		OldestAgeSeconds float64
+	}
+	var rows []row
+	if err := e.db.WithContext(ctx).Raw(`
+SELECT tenant_id, erp_type,
+       COALESCE(SUM(CASE WHEN job_status IN ('QUEUED','RETRY','PROCESSING') THEN 1 ELSE 0 END), 0)::bigint AS queue_depth,
+       COALESCE(SUM(CASE WHEN job_status = 'RETRY' THEN 1 ELSE 0 END), 0)::bigint AS retry_count,
+       COALESCE(SUM(CASE WHEN job_status = 'DLQ' THEN 1 ELSE 0 END), 0)::bigint AS dlq_count,
+       COALESCE(MAX(EXTRACT(EPOCH FROM (NOW() - created_at))) FILTER (WHERE job_status IN ('QUEUED','RETRY')), 0)::float8 AS oldest_age_seconds
+FROM integration.erp_job_queue
+GROUP BY tenant_id, erp_type
+HAVING COALESCE(SUM(CASE WHEN job_status IN ('QUEUED','RETRY','PROCESSING') THEN 1 ELSE 0 END), 0) > 0
+    OR COALESCE(SUM(CASE WHEN job_status = 'DLQ' THEN 1 ELSE 0 END), 0) > 0
+LIMIT 300
+`).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.QueueDepth >= defaultERPQueueBacklog || time.Duration(row.OldestAgeSeconds)*time.Second >= defaultERPQueueOldestAge {
+			if err := e.raiseERPOperationalAlert(ctx, row.TenantID, projection_domain.AlertTypeERPQueueBacklog, projection_domain.AlertSeverityHigh, "Queue", row.ERPType, fmt.Sprintf("ERP_QUEUE_BACKLOG:%s", row.ERPType), "ERP retry queue is backlogged or stale.", row); err != nil {
+				return err
+			}
+		}
+		if row.DLQCount > 0 {
+			if err := e.raiseERPOperationalAlert(ctx, row.TenantID, projection_domain.AlertTypeERPDLQGrowing, projection_domain.AlertSeverityCritical, "DLQ", row.ERPType, fmt.Sprintf("ERP_DLQ_GROWING:%s", row.ERPType), "ERP dead-letter queue contains unrecoverable jobs.", row); err != nil {
+				return err
+			}
+		}
+		if row.RetryCount >= defaultERPQueueBacklog {
+			if err := e.raiseERPOperationalAlert(ctx, row.TenantID, projection_domain.AlertTypeERPRetryOverLimit, projection_domain.AlertSeverityHigh, "Queue", row.ERPType, fmt.Sprintf("ERP_RETRY_OVER_LIMIT:%s", row.ERPType), "ERP retry volume exceeded operational threshold.", row); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (e *AlertEngine) evaluateERPReconciliationAlerts(ctx context.Context) error {
+	type row struct {
+		TenantID      uuid.UUID
+		AdapterType   string
+		MismatchCount int64
+	}
+	var rows []row
+	if err := e.db.WithContext(ctx).Raw(`
+SELECT tenant_id, adapter_type, COUNT(*)::bigint AS mismatch_count
+FROM integration.erp_reconciliation_items
+WHERE status NOT IN ('MATCHED','RESOLVED')
+GROUP BY tenant_id, adapter_type
+HAVING COUNT(*) > 0
+LIMIT 300
+`).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := e.raiseERPOperationalAlert(ctx, row.TenantID, projection_domain.AlertTypeERPReconMismatch, projection_domain.AlertSeverityHigh, "Reconciliation", row.AdapterType, fmt.Sprintf("ERP_RECONCILIATION_MISMATCH:%s", row.AdapterType), "ERP reconciliation has unresolved mismatches.", row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *AlertEngine) evaluateERPUnknownResultAlerts(ctx context.Context) error {
+	type row struct {
+		TenantID      uuid.UUID
+		AdapterType   string
+		UnknownCount  int64
+		LatestUpdated time.Time
+	}
+	var rows []row
+	if err := e.db.WithContext(ctx).Raw(`
+SELECT tenant_id, adapter_type, COUNT(*)::bigint AS unknown_count, MAX(updated_at) AS latest_updated
+FROM integration.erp_imported_documents
+WHERE status = 'UNKNOWN_RESULT'
+GROUP BY tenant_id, adapter_type
+HAVING COUNT(*) > 0
+LIMIT 300
+`).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := e.raiseERPOperationalAlert(ctx, row.TenantID, projection_domain.AlertTypeERPUnknownResult, projection_domain.AlertSeverityCritical, "Posting", row.AdapterType, fmt.Sprintf("ERP_UNKNOWN_RESULT:%s", row.AdapterType), "ERP accepted-state is uncertain and requires external lookup before retry.", row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *AlertEngine) evaluateERPCheckpointAlerts(ctx context.Context) error {
+	type row struct {
+		TenantID    uuid.UUID
+		AdapterType string
+		ObjectType  string
+		LastStatus  string
+		LagSeconds  float64
+	}
+	var rows []row
+	if err := e.db.WithContext(ctx).Raw(`
+SELECT tenant_id, adapter_type, object_type, last_status,
+       COALESCE(EXTRACT(EPOCH FROM (NOW() - COALESCE(last_completed_at, last_started_at, created_at))), 0)::float8 AS lag_seconds
+FROM integration.erp_sync_checkpoints
+WHERE last_status IN ('FAILED','STALLED')
+   OR COALESCE(last_completed_at, last_started_at, created_at) < NOW() - INTERVAL '60 minutes'
+LIMIT 300
+`).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.LastStatus == "FAILED" || row.LastStatus == "STALLED" {
+			if err := e.raiseERPOperationalAlert(ctx, row.TenantID, projection_domain.AlertTypeERPCheckpointStalled, projection_domain.AlertSeverityHigh, "Checkpoint", row.AdapterType, fmt.Sprintf("ERP_CHECKPOINT_STALLED:%s:%s", row.AdapterType, row.ObjectType), "ERP sync checkpoint is failed or stalled.", row); err != nil {
+				return err
+			}
+		}
+		if time.Duration(row.LagSeconds)*time.Second >= defaultERPCheckpointLag {
+			if err := e.raiseERPOperationalAlert(ctx, row.TenantID, projection_domain.AlertTypeERPSyncLag, projection_domain.AlertSeverityHigh, "Checkpoint", row.AdapterType, fmt.Sprintf("ERP_SYNC_LAG:%s:%s", row.AdapterType, row.ObjectType), "ERP checkpoint lag exceeded the operational threshold.", row); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (e *AlertEngine) raiseERPOperationalAlert(ctx context.Context, tenantID uuid.UUID, alertType projection_domain.AlertType, severity projection_domain.AlertSeverity, entityType, adapterType, dedupeKey, description string, metadata any) error {
+	meta, _ := json.Marshal(metadata)
+	return e.repo.RaiseOrTouch(ctx, alertRepo.RaiseAlertInput{
+		TenantID:    tenantID,
+		AlertType:   alertType,
+		Severity:    severity,
+		EntityType:  "ERP" + entityType,
+		EntityID:    firstNonEmpty(adapterType, string(alertType)),
+		DedupeKey:   dedupeKey,
+		Title:       erpAlertTitle(alertType),
+		Description: description,
+		Metadata:    meta,
+	})
 }
 
 func parseOptionalUUID(raw string) *uuid.UUID {
