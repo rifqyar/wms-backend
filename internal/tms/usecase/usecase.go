@@ -11,7 +11,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	intdomain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/tms/domain"
 	"github.com/rifqyar/wms-backend/internal/tms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -776,16 +775,20 @@ func publishAppointmentPlanned(ctx context.Context, appointment *domain.Appointm
 }
 
 func publishTMSEvent(ctx context.Context, tenantID uuid.UUID, aggregateType string, aggregateID uuid.UUID, eventType string, payloadMap map[string]any) error {
-	payload, _ := json.Marshal(payloadMap)
-	outboxEvent := &intdomain.IntegrationOutbox{
-		ID:            uuid.New(),
-		TenantID:      tenantID,
-		AggregateType: aggregateType,
-		AggregateID:   aggregateID,
-		EventType:     eventType,
-		EventPayload:  payload,
+	payload, err := json.Marshal(payloadMap)
+	if err != nil {
+		return err
 	}
-	return transaction.GetTx(ctx, nil).Create(outboxEvent).Error
+	tx := transaction.GetTx(ctx, nil)
+	if tx == nil {
+		return nil
+	}
+	return tx.Exec(`
+		INSERT INTO integration.integration_outbox
+			(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+		VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+		uuid.New(), tenantID, aggregateType, aggregateID, eventType, string(payload),
+	).Error
 }
 
 func normalizeStatus(status, fallback string) string {

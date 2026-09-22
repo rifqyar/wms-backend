@@ -10,7 +10,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -210,16 +209,14 @@ func (uc *GenerateCreditMemoFromRMAUseCase) Execute(ctx context.Context, input G
 			"return_no":       returnOrder.ReturnNo,
 			"total_amount":    total,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "ARCreditMemo",
-			AggregateID:   memo.ID,
-			EventType:     "ARCreditMemoGenerated",
-			EventPayload:  eventPayload,
-		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		if err := transaction.GetTx(txCtx, nil).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+			uuid.New(), input.TenantID, "ARCreditMemo", memo.ID, "ARCreditMemoGenerated", string(eventPayload),
+		).Error; err != nil {
 			uc.log.Error("failed to create credit memo generated outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist credit memo generated outbox event: %w", err)
 		}
 
 		output = &GenerateCreditMemoOutput{
@@ -320,9 +317,12 @@ func (uc *CreditMemoStatusUpdateUseCase) saveMemoEvent(ctx context.Context, tena
 	if tx == nil {
 		return nil
 	}
-	return tx.Create(&int_domain.IntegrationOutbox{
-		ID: uuid.New(), TenantID: tenantID, AggregateType: "ARCreditMemo", AggregateID: memoID, EventType: eventType, EventPayload: payload,
-	}).Error
+	return tx.Exec(`
+		INSERT INTO integration.integration_outbox
+			(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+		VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+		uuid.New(), tenantID, "ARCreditMemo", memoID, eventType, string(payload),
+	).Error
 }
 
 type GetCreditMemoUseCase struct {
@@ -494,16 +494,14 @@ func (uc *GenerateReplacementSOUseCase) Execute(ctx context.Context, input Gener
 			"return_order_id":         returnOrder.ID,
 			"return_no":               returnOrder.ReturnNo,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "SalesOrder",
-			AggregateID:   order.ID,
-			EventType:     "ReplacementOrderCreated",
-			EventPayload:  eventPayload,
-		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		if err := transaction.GetTx(txCtx, nil).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+			uuid.New(), input.TenantID, "SalesOrder", order.ID, "ReplacementOrderCreated", string(eventPayload),
+		).Error; err != nil {
 			uc.log.Error("failed to create replacement SO outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist replacement SO outbox event: %w", err)
 		}
 
 		output = &GenerateReplacementSOOutput{

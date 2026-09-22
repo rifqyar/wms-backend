@@ -1,10 +1,10 @@
-// Package domain contains the OMS (Order Management System) aggregate roots.
 package domain
 
 import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/rifqyar/wms-backend/internal/shared"
 )
 
 // SalesOrder is the OMS aggregate root for outbound sales orders.
@@ -26,9 +26,9 @@ type SalesOrder struct {
 	OrderDate             time.Time      `gorm:"type:timestamptz;not null"`
 	RequestedShipDate     *time.Time     `gorm:"type:timestamptz"`
 	PriorityLevel         PriorityLevel  `gorm:"type:smallint;default:1"`
-	ExtensionData         []byte         `gorm:"type:jsonb"`
-	DeliveryAddress       []byte         `gorm:"type:jsonb"`
-	BillingAddress        []byte         `gorm:"type:jsonb"`
+	ExtensionData         shared.JSONB   `gorm:"type:jsonb"`
+	DeliveryAddress       shared.JSONB   `gorm:"type:jsonb"`
+	BillingAddress        shared.JSONB   `gorm:"type:jsonb"`
 	InvoiceStatus         InvoiceStatus  `gorm:"type:smallint;default:0"`
 	PaymentStatus         PaymentStatus  `gorm:"type:smallint;default:0"`
 	SLADeadline           *time.Time     `gorm:"type:timestamptz"`
@@ -76,24 +76,24 @@ func (o *SalesOrder) CanCancel() bool {
 // SalesOrderDetail represents a single line item within a sales order.
 // Table: oms.oms_sales_order_details
 type SalesOrderDetail struct {
-	ID              uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID        uuid.UUID  `gorm:"type:uuid;not null"`
-	SalesOrderID    uuid.UUID  `gorm:"type:uuid;not null"`
-	LineNo          int        `gorm:"type:int;not null"`
-	ProductID       uuid.UUID  `gorm:"type:uuid;not null"`
-	OrderedQty      float64    `gorm:"type:numeric(18,4);not null"`
-	AllocatedQty    float64    `gorm:"type:numeric(18,4);default:0"`
-	ShippedQty      float64    `gorm:"type:numeric(18,4);default:0"`
-	DeliveredQty    float64    `gorm:"type:numeric(18,4);default:0"`
-	CancelledQty    float64    `gorm:"type:numeric(18,4);default:0"`
-	BackorderQty    float64    `gorm:"type:numeric(18,4);default:0"`
-	LineStatus      LineStatus `gorm:"type:smallint;default:0"`
-	ProductSnapshot []byte     `gorm:"type:jsonb"`
-	UnitPrice       float64    `gorm:"type:numeric(18,4);default:0"`
-	TaxAmount       float64    `gorm:"type:numeric(18,4);default:0"`
-	DiscountAmount  float64    `gorm:"type:numeric(18,4);default:0"`
-	ExtensionData   []byte     `gorm:"type:jsonb"`
-	CreatedAt       time.Time  `gorm:"type:timestamptz;default:now()"`
+	ID              uuid.UUID    `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID        uuid.UUID    `gorm:"type:uuid;not null"`
+	SalesOrderID    uuid.UUID    `gorm:"type:uuid;not null"`
+	LineNo          int          `gorm:"type:int;not null"`
+	ProductID       uuid.UUID    `gorm:"type:uuid;not null"`
+	OrderedQty      float64      `gorm:"type:numeric(18,4);not null"`
+	AllocatedQty    float64      `gorm:"type:numeric(18,4);default:0"`
+	ShippedQty      float64      `gorm:"type:numeric(18,4);default:0"`
+	DeliveredQty    float64      `gorm:"type:numeric(18,4);default:0"`
+	CancelledQty    float64      `gorm:"type:numeric(18,4);default:0"`
+	BackorderQty    float64      `gorm:"type:numeric(18,4);default:0"`
+	LineStatus      LineStatus   `gorm:"type:smallint;default:0"`
+	ProductSnapshot shared.JSONB `gorm:"type:jsonb"`
+	UnitPrice       float64      `gorm:"type:numeric(18,4);default:0"`
+	TaxAmount       float64      `gorm:"type:numeric(18,4);default:0"`
+	DiscountAmount  float64      `gorm:"type:numeric(18,4);default:0"`
+	ExtensionData   shared.JSONB `gorm:"type:jsonb"`
+	CreatedAt       time.Time    `gorm:"type:timestamptz;default:now()"`
 }
 
 func (SalesOrderDetail) TableName() string { return "oms.oms_sales_order_details" }

@@ -2,14 +2,12 @@ package usecase
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -139,26 +137,15 @@ func (uc *CreateASNUseCase) Execute(ctx context.Context, input CreateASNInput) (
 			}
 		}
 
-		// 4c. Publish ASNCreated event
-		eventPayload, _ := json.Marshal(map[string]any{
+		if err := emitWMSOutboxEvent(txCtx, input.TenantID, asn.ID, "ASN", "ASNCreatedEvent", map[string]any{
 			"tenant_id":    input.TenantID,
 			"warehouse_id": input.WarehouseID,
 			"asn_id":       asn.ID,
 			"asn_no":       asnNo,
 			"inbound_id":   input.InboundID,
-		})
-
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "ASN",
-			AggregateID:   asn.ID,
-			EventType:     "ASNCreatedEvent",
-			EventPayload:  eventPayload,
-		}
-
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		}); err != nil {
 			uc.log.Error("failed to create outbox event for ASN creation", zap.Error(err))
+			return err
 		}
 
 		return nil

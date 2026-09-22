@@ -1,4 +1,3 @@
-// Package domain contains WMS (Warehouse Management System) aggregate roots.
 package domain
 
 import (
@@ -6,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/rifqyar/wms-backend/internal/shared"
 )
 
 // InboundHeader represents an inbound shipment header.
@@ -21,7 +21,7 @@ type InboundHeader struct {
 	PurchaseOrderID *uuid.UUID    `gorm:"type:uuid"`
 	ReturnOrderID   *uuid.UUID    `gorm:"type:uuid"`
 	ArrivalDate     *time.Time    `gorm:"type:timestamptz"`
-	ExtensionData   []byte        `gorm:"type:jsonb"`
+	ExtensionData   shared.JSONB  `gorm:"type:jsonb"`
 	CreatedBy       *uuid.UUID    `gorm:"type:uuid"`
 	CreatedAt       time.Time     `gorm:"type:timestamptz;default:now()"`
 
@@ -79,18 +79,18 @@ func ValidateInboundType(t InboundType) bool {
 // InboundDetail represents a line item within an inbound shipment.
 // Table: wms.wms_inbound_details
 type InboundDetail struct {
-	ID              uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	TenantID        uuid.UUID  `gorm:"type:uuid;not null"`
-	InboundHeaderID uuid.UUID  `gorm:"type:uuid;not null"`
-	LineNo          int        `gorm:"type:int;not null"`
-	ProductID       uuid.UUID  `gorm:"type:uuid;not null"`
-	ExpectedQty     float64    `gorm:"type:numeric(18,4);not null"`
-	ReceivedQty     float64    `gorm:"type:numeric(18,4);default:0"`
-	CrossDockQty    float64    `gorm:"column:crossdock_qty;type:numeric(18,4);default:0"`
-	BatchNo         string     `gorm:"type:varchar(50)"`
-	SerialNo        string     `gorm:"type:varchar(100)"`
-	ExpiryDate      *time.Time `gorm:"type:date"`
-	ExtensionData   []byte     `gorm:"type:jsonb"`
+	ID              uuid.UUID    `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TenantID        uuid.UUID    `gorm:"type:uuid;not null"`
+	InboundHeaderID uuid.UUID    `gorm:"type:uuid;not null"`
+	LineNo          int          `gorm:"type:int;not null"`
+	ProductID       uuid.UUID    `gorm:"type:uuid;not null"`
+	ExpectedQty     float64      `gorm:"type:numeric(18,4);not null"`
+	ReceivedQty     float64      `gorm:"type:numeric(18,4);default:0"`
+	CrossDockQty    float64      `gorm:"column:crossdock_qty;type:numeric(18,4);default:0"`
+	BatchNo         string       `gorm:"type:varchar(50)"`
+	SerialNo        string       `gorm:"type:varchar(100)"`
+	ExpiryDate      *time.Time   `gorm:"type:date"`
+	ExtensionData   shared.JSONB `gorm:"type:jsonb"`
 }
 
 func (InboundDetail) TableName() string { return "wms.wms_inbound_details" }

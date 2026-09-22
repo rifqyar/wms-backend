@@ -141,10 +141,17 @@ func (u *UserID) Scan(src any) error {
 type JSONB json.RawMessage
 
 func (j JSONB) Value() (driver.Value, error) {
-	if len(j) == 0 {
+	if j == nil {
 		return nil, nil
 	}
-	return []byte(j), nil
+	if len(j) == 0 {
+		return "{}", nil
+	}
+	s := string(j)
+	if s == "" || s == "null" {
+		return "{}", nil
+	}
+	return s, nil
 }
 
 func (j *JSONB) Scan(src any) error {

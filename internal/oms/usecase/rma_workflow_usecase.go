@@ -9,7 +9,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -73,17 +72,15 @@ func (uc *SubmitRMAForApprovalUseCase) Execute(ctx context.Context, input Submit
 			"new_status":   int16(domain.RMAPendingApproval),
 			"submitted_by": input.SubmittedBy,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "ReturnOrder",
-			AggregateID:   order.ID,
-			EventType:     "RMASubmittedForApproval",
-			EventPayload:  eventPayload,
-		}
 		if tx := transaction.GetTx(txCtx, nil); tx != nil {
-			if err := tx.Create(outboxEvent).Error; err != nil {
+			if err := tx.Exec(`
+				INSERT INTO integration.integration_outbox
+					(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+				VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+				uuid.New(), input.TenantID, "ReturnOrder", order.ID, "RMASubmittedForApproval", string(eventPayload),
+			).Error; err != nil {
 				uc.log.Error("failed to create outbox event for RMA submit-for-approval", zap.Error(err))
+				return err
 			}
 		}
 		refreshed, err := uc.orderRepo.FindReturnOrderByID(txCtx, input.TenantID, input.ReturnID)
@@ -161,17 +158,15 @@ func (uc *ShipRMAUseCase) Execute(ctx context.Context, input ShipRMAInput) (*dom
 			"shipped_at":      now,
 			"shipped_by":      input.ShippedBy,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "ReturnOrder",
-			AggregateID:   order.ID,
-			EventType:     "RMAShipped",
-			EventPayload:  eventPayload,
-		}
 		if tx := transaction.GetTx(txCtx, nil); tx != nil {
-			if err := tx.Create(outboxEvent).Error; err != nil {
+			if err := tx.Exec(`
+				INSERT INTO integration.integration_outbox
+					(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+				VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+				uuid.New(), input.TenantID, "ReturnOrder", order.ID, "RMAShipped", string(eventPayload),
+			).Error; err != nil {
 				uc.log.Error("failed to create outbox event for RMA shipment", zap.Error(err))
+				return err
 			}
 		}
 		refreshed, err := uc.orderRepo.FindReturnOrderByID(txCtx, input.TenantID, input.ReturnID)

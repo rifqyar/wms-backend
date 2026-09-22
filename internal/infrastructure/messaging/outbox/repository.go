@@ -24,15 +24,32 @@ func NewOutboxRepository(db *gorm.DB) *OutboxRepository {
 // Save persists an outbox record. Must be called within the same transaction
 // as the originating domain write to guarantee atomicity.
 func (r *OutboxRepository) Save(ctx context.Context, record *int_domain.IntegrationOutbox) error {
-	return transaction.GetTx(ctx, r.db).Create(record).Error
+	if record == nil {
+		return nil
+	}
+	if record.ID == uuid.Nil {
+		record.ID = uuid.New()
+	}
+	payload := string(record.EventPayload)
+	if payload == "" {
+		payload = "{}"
+	}
+	return transaction.GetTx(ctx, r.db).Exec(`
+		INSERT INTO integration.integration_outbox
+			(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+		VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, NOW())`,
+		record.ID, record.TenantID, record.AggregateType, record.AggregateID, record.EventType, payload, record.PublishStatus, record.RetryCount,
+	).Error
 }
 
 // SaveBatch persists multiple outbox records in one INSERT.
 func (r *OutboxRepository) SaveBatch(ctx context.Context, records []*int_domain.IntegrationOutbox) error {
-	if len(records) == 0 {
-		return nil
+	for _, record := range records {
+		if err := r.Save(ctx, record); err != nil {
+			return err
+		}
 	}
-	return transaction.GetTx(ctx, r.db).Create(records).Error
+	return nil
 }
 
 // FetchPending retrieves up to limit pending records, locking them for

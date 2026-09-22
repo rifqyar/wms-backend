@@ -2,13 +2,11 @@ package usecase
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -17,23 +15,23 @@ import (
 // ---- Update Inbound ----------------------------------------------------
 
 type UpdateInboundLineInput struct {
-	ProductID   uuid.UUID  `json:"product_id"`
-	ExpectedQty float64    `json:"expected_qty"`
-	BatchNo     string     `json:"batch_no"`
-	SerialNo    string     `json:"serial_no"`
-	ExpiryDate  *string    `json:"expiry_date"`
+	ProductID   uuid.UUID `json:"product_id"`
+	ExpectedQty float64   `json:"expected_qty"`
+	BatchNo     string    `json:"batch_no"`
+	SerialNo    string    `json:"serial_no"`
+	ExpiryDate  *string   `json:"expiry_date"`
 }
 
 type UpdateInboundInput struct {
 	TenantID        uuid.UUID
 	WarehouseID     uuid.UUID
 	InboundID       uuid.UUID
-	InboundType     *int                       `json:"inbound_type"`
-	SupplierID      *string                    `json:"supplier_id"`
-	PurchaseOrderID *string                    `json:"purchase_order_id"`
-	ReturnOrderID   *string                    `json:"return_order_id"`
-	ArrivalDate     *string                    `json:"arrival_date"`
-	Lines           []UpdateInboundLineInput   `json:"lines"`
+	InboundType     *int                     `json:"inbound_type"`
+	SupplierID      *string                  `json:"supplier_id"`
+	PurchaseOrderID *string                  `json:"purchase_order_id"`
+	ReturnOrderID   *string                  `json:"return_order_id"`
+	ArrivalDate     *string                  `json:"arrival_date"`
+	Lines           []UpdateInboundLineInput `json:"lines"`
 	UpdatedBy       *uuid.UUID
 }
 
@@ -143,25 +141,14 @@ func (uc *UpdateInboundUseCase) Execute(ctx context.Context, input UpdateInbound
 			return err
 		}
 
-		// 4c. Publish outbox event
-		eventPayload, _ := json.Marshal(map[string]any{
+		if err := emitWMSOutboxEvent(txCtx, input.TenantID, inbound.ID, "InboundHeader", "InboundUpdatedEvent", map[string]any{
 			"tenant_id":    input.TenantID,
 			"warehouse_id": input.WarehouseID,
 			"inbound_id":   inbound.ID,
 			"inbound_no":   inbound.InboundNo,
-		})
-
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "InboundHeader",
-			AggregateID:   inbound.ID,
-			EventType:     "InboundUpdatedEvent",
-			EventPayload:  eventPayload,
-		}
-
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		}); err != nil {
 			uc.log.Error("failed to create outbox event", zap.Error(err))
+			return err
 		}
 		return nil
 	})

@@ -2,14 +2,12 @@ package usecase
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -203,8 +201,7 @@ func (uc *TruckArrivalUseCase) Execute(ctx context.Context, input TruckArrivalIn
 			return err
 		}
 
-		// 3d. Publish TruckArrived event
-		eventPayload, _ := json.Marshal(map[string]any{
+		if err := emitWMSOutboxEvent(txCtx, input.TenantID, input.InboundHeaderID, "InboundHeader", "TruckArrivedEvent", map[string]any{
 			"tenant_id":    input.TenantID,
 			"warehouse_id": input.WarehouseID,
 			"inbound_id":   input.InboundHeaderID,
@@ -212,19 +209,9 @@ func (uc *TruckArrivalUseCase) Execute(ctx context.Context, input TruckArrivalIn
 			"checkin_id":   input.CheckinID,
 			"dock_id":      input.DockID,
 			"arrived_at":   now,
-		})
-
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "InboundHeader",
-			AggregateID:   input.InboundHeaderID,
-			EventType:     "TruckArrivedEvent",
-			EventPayload:  eventPayload,
-		}
-
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		}); err != nil {
 			uc.log.Error("failed to create outbox event for truck arrival", zap.Error(err))
+			return err
 		}
 
 		return nil

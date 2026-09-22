@@ -91,17 +91,12 @@ func (p *AvailabilityProjectionUpdater) Handle(ctx context.Context, record *int_
 			"product_id":   event.ProductID,
 			"qty_added":    event.Qty,
 		})
-		outbox := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      event.TenantID,
-			AggregateType: "InventoryAvailability",
-			AggregateID:   event.ProductID,
-			EventType:     "InventoryAvailable",
-			EventPayload:  payload,
-			PublishStatus: int_domain.PublishStatusPending,
-		}
-
-		if err := p.db.WithContext(ctx).Create(outbox).Error; err != nil {
+		if err := p.db.WithContext(ctx).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, 0, NOW())`,
+			uuid.New(), event.TenantID, "InventoryAvailability", event.ProductID, "InventoryAvailable", string(payload), int_domain.PublishStatusPending,
+		).Error; err != nil {
 			p.log.Error("failed to emit InventoryAvailable event", zap.Error(err))
 			return err
 		}

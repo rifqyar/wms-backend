@@ -2,14 +2,12 @@ package usecase
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -112,7 +110,7 @@ func (uc *CreateDockAppointmentUseCase) Execute(ctx context.Context, input Creat
 		}
 
 		// Publish DockAssigned event
-		eventPayload, _ := json.Marshal(map[string]any{
+		if err := emitWMSOutboxEvent(txCtx, input.TenantID, apt.ID, "DockAppointment", "DockAssignedEvent", map[string]any{
 			"tenant_id":       input.TenantID,
 			"warehouse_id":    input.WarehouseID,
 			"appointment_id":  apt.ID,
@@ -121,19 +119,9 @@ func (uc *CreateDockAppointmentUseCase) Execute(ctx context.Context, input Creat
 			"inbound_id":      input.InboundHeaderID,
 			"scheduled_start": input.ScheduledStart,
 			"scheduled_end":   input.ScheduledEnd,
-		})
-
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "DockAppointment",
-			AggregateID:   apt.ID,
-			EventType:     "DockAssignedEvent",
-			EventPayload:  eventPayload,
-		}
-
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		}); err != nil {
 			uc.log.Error("failed to create outbox event for dock assignment", zap.Error(err))
+			return err
 		}
 
 		return nil

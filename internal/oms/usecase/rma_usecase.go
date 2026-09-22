@@ -10,7 +10,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/repository"
 	apperr "github.com/rifqyar/wms-backend/pkg/errors"
@@ -132,16 +131,14 @@ func (uc *CreateRMAUseCase) Execute(ctx context.Context, input CreateRMAInput) (
 			"return_type":   input.ReturnType,
 			"reason_code":   input.ReasonCode,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "ReturnOrder",
-			AggregateID:   order.ID,
-			EventType:     "RMACreatedEvent",
-			EventPayload:  eventPayload,
-		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		if err := transaction.GetTx(txCtx, nil).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+			uuid.New(), input.TenantID, "ReturnOrder", order.ID, "RMACreatedEvent", string(eventPayload),
+		).Error; err != nil {
 			uc.log.Error("failed to create RMA created outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist RMA created outbox event: %w", err)
 		}
 		return nil
 	})
@@ -222,16 +219,14 @@ func (uc *ApproveRMAUseCase) Execute(ctx context.Context, input ApproveRMAInput)
 			"approved_by":  input.ApprovedBy,
 			"reason":        input.Reason,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "ReturnOrder",
-			AggregateID:   order.ID,
-			EventType:     "RMAApprovedEvent",
-			EventPayload:  eventPayload,
-		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		if err := transaction.GetTx(txCtx, nil).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+			uuid.New(), input.TenantID, "ReturnOrder", order.ID, "RMAApprovedEvent", string(eventPayload),
+		).Error; err != nil {
 			uc.log.Error("failed to create RMA approved outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist RMA approved outbox event: %w", err)
 		}
 		refreshed, err := uc.orderRepo.FindReturnOrderByID(txCtx, input.TenantID, input.ReturnID)
 		if err != nil {
@@ -287,16 +282,14 @@ func (uc *RejectRMAUseCase) Execute(ctx context.Context, input RejectRMAInput) (
 			"rejected_by":  input.RejectedBy,
 			"reason":        input.Reason,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "ReturnOrder",
-			AggregateID:   order.ID,
-			EventType:     "RMARejectedEvent",
-			EventPayload:  eventPayload,
-		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		if err := transaction.GetTx(txCtx, nil).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+			uuid.New(), input.TenantID, "ReturnOrder", order.ID, "RMARejectedEvent", string(eventPayload),
+		).Error; err != nil {
 			uc.log.Error("failed to create RMA rejected outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist RMA rejected outbox event: %w", err)
 		}
 		refreshed, err := uc.orderRepo.FindReturnOrderByID(txCtx, input.TenantID, input.ReturnID)
 		if err != nil {
@@ -354,16 +347,14 @@ func (uc *CancelRMAUseCase) Execute(ctx context.Context, input CancelRMAInput) (
 			"cancelled_by":  input.CancelledBy,
 			"reason":         input.Reason,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "ReturnOrder",
-			AggregateID:   order.ID,
-			EventType:     "RMACancelledEvent",
-			EventPayload:  eventPayload,
-		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		if err := transaction.GetTx(txCtx, nil).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+			uuid.New(), input.TenantID, "ReturnOrder", order.ID, "RMACancelledEvent", string(eventPayload),
+		).Error; err != nil {
 			uc.log.Error("failed to create RMA cancelled outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist RMA cancelled outbox event: %w", err)
 		}
 		refreshed, err := uc.orderRepo.FindReturnOrderByID(txCtx, input.TenantID, input.ReturnID)
 		if err != nil {
