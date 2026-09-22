@@ -968,6 +968,7 @@ func (uc *CreatePurchaseOrderUseCase) Execute(ctx context.Context, input CreateP
 		}
 		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
 			uc.log.Error("failed to create purchase order outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist purchase order outbox event: %w", err)
 		}
 		return nil
 	})
