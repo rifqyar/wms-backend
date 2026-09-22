@@ -12,7 +12,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/infrastructure/transaction"
-	int_domain "github.com/rifqyar/wms-backend/internal/integration/domain"
 	master_domain "github.com/rifqyar/wms-backend/internal/master/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/domain"
 	"github.com/rifqyar/wms-backend/internal/oms/repository"
@@ -216,17 +215,14 @@ func (uc *CreateSalesOrderUseCase) Execute(ctx context.Context, input CreateSale
 			"order_no":      order.OrderNo,
 		})
 
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "SalesOrder",
-			AggregateID:   order.ID,
-			EventType:     "SalesOrderCreatedEvent",
-			EventPayload:  eventPayload,
-		}
-
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		if err := transaction.GetTx(txCtx, nil).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+			uuid.New(), input.TenantID, "SalesOrder", order.ID, "SalesOrderCreatedEvent", string(eventPayload),
+		).Error; err != nil {
 			uc.log.Error("failed to create outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist sales order outbox event: %w", err)
 		}
 		return nil
 	})
@@ -737,14 +733,12 @@ func saveSalesOrderEvent(ctx context.Context, tenantID, orderID uuid.UUID, event
 	if tx == nil {
 		return nil
 	}
-	return tx.Create(&int_domain.IntegrationOutbox{
-		ID:            uuid.New(),
-		TenantID:      tenantID,
-		AggregateType: "SalesOrder",
-		AggregateID:   orderID,
-		EventType:     eventType,
-		EventPayload:  eventPayload,
-	}).Error
+	return tx.Exec(`
+		INSERT INTO integration.integration_outbox
+			(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+		VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+		uuid.New(), tenantID, "SalesOrder", orderID, eventType, string(eventPayload),
+	).Error
 }
 
 // ---- Soft Allocation ----------------------------------------------------
@@ -1022,16 +1016,14 @@ func (uc *ConfirmPurchaseOrderUseCase) Execute(ctx context.Context, input Confir
 			"purchase_order_id": input.PurchaseOrderID,
 			"confirmed_by":      input.ConfirmedBy,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "PurchaseOrder",
-			AggregateID:   input.PurchaseOrderID,
-			EventType:     "PurchaseOrderConfirmedEvent",
-			EventPayload:  eventPayload,
-		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		if err := transaction.GetTx(txCtx, nil).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+			uuid.New(), input.TenantID, "PurchaseOrder", input.PurchaseOrderID, "PurchaseOrderConfirmedEvent", string(eventPayload),
+		).Error; err != nil {
 			uc.log.Error("failed to create purchase order confirmed outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist purchase order confirmed outbox event: %w", err)
 		}
 		return nil
 	})
@@ -1152,16 +1144,14 @@ func (uc *SalesOrderWorkflowUseCase) EvaluateSalesOrderCompletion(ctx context.Co
 				return err
 			}
 			payloadBytes, _ := json.Marshal(map[string]any{"reason": "enterprise_auto_completion"})
-			outboxEvent := &int_domain.IntegrationOutbox{
-				ID:            uuid.New(),
-				TenantID:      tenantID,
-				AggregateType: "SalesOrder",
-				AggregateID:   order.ID,
-				EventType:     "SalesOrderCompleted",
-				EventPayload:  payloadBytes,
-			}
-			if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+			if err := transaction.GetTx(txCtx, nil).Exec(`
+				INSERT INTO integration.integration_outbox
+					(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+				VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+				uuid.New(), tenantID, "SalesOrder", order.ID, "SalesOrderCompleted", string(payloadBytes),
+			).Error; err != nil {
 				uc.log.Error("failed to create sales order completed outbox event", zap.Error(err))
+				return fmt.Errorf("failed to persist sales order completed outbox event: %w", err)
 			}
 		}
 		return nil
