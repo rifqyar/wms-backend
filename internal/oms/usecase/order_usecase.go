@@ -958,15 +958,12 @@ func (uc *CreatePurchaseOrderUseCase) Execute(ctx context.Context, input CreateP
 			"supplier_id":       input.SupplierID,
 			"po_no":             order.PONo,
 		})
-		outboxEvent := &int_domain.IntegrationOutbox{
-			ID:            uuid.New(),
-			TenantID:      input.TenantID,
-			AggregateType: "PurchaseOrder",
-			AggregateID:   order.ID,
-			EventType:     EventPurchaseOrderCreated,
-			EventPayload:  eventPayload,
-		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
+		if err := transaction.GetTx(txCtx, nil).Exec(`
+			INSERT INTO integration.integration_outbox
+				(id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, publish_status, retry_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?::jsonb, 0, 0, NOW())`,
+			uuid.New(), input.TenantID, "PurchaseOrder", order.ID, EventPurchaseOrderCreated, string(eventPayload),
+		).Error; err != nil {
 			uc.log.Error("failed to create purchase order outbox event", zap.Error(err))
 			return fmt.Errorf("failed to persist purchase order outbox event: %w", err)
 		}
