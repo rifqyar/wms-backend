@@ -1,0 +1,200 @@
+{
+  "version": "2026-07-15",
+  "adapter_type": "MOCK_ERP",
+  "tenant_code": "FROZEN",
+  "warehouse_code": "WH-FROZEN-JKT",
+  "p2p": [
+    {
+      "id": "P2P-01",
+      "name": "Full PO receipt",
+      "external_doc_no": "PO-MOCK-20260630-001",
+      "expected_status": "ERPGRPosted",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["purchase_order_imported", "inbound_created", "receiving_completed", "gr_posted"]
+    },
+    {
+      "id": "P2P-02",
+      "name": "Partial receipt",
+      "external_doc_no": "PO-MOCK-20260630-002",
+      "expected_status": "PARTIAL",
+      "expected_reconciliation_status": "PARTIAL",
+      "evidence": ["partial_receiving", "remaining_quantity_open"]
+    },
+    {
+      "id": "P2P-03",
+      "name": "Multiple GR against one PO",
+      "external_doc_no": "PO-MOCK-20260630-002",
+      "expected_status": "ERPGRPosted",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["gr_posted_1", "gr_posted_2", "same_source_po"]
+    },
+    {
+      "id": "P2P-04",
+      "name": "Batch-controlled item",
+      "external_doc_no": "PO-MOCK-20260630-002",
+      "expected_status": "ERPGRPosted",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["batch_no=BATCH-PO-PARTIAL-01"]
+    },
+    {
+      "id": "P2P-05",
+      "name": "Serial-controlled item",
+      "external_doc_no": "PO-MOCK-20260630-003",
+      "expected_status": "ERPGRPosted",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["serial_no=SER-PO-001", "serial_no=SER-PO-002", "serial_no=SER-PO-003"]
+    },
+    {
+      "id": "P2P-06",
+      "name": "PO changed before receiving",
+      "external_doc_no": "PO-MOCK-20260630-003",
+      "expected_status": "MANUAL_REVIEW",
+      "expected_reconciliation_status": "CONFLICT",
+      "expected_conflict_type": "ERP_PO_QUANTITY_CHANGED_AFTER_RECEIVING_STARTED",
+      "evidence": ["before_snapshot", "after_snapshot", "supervisor_resolution_required"]
+    },
+    {
+      "id": "P2P-07",
+      "name": "PO cancelled before receiving",
+      "external_doc_no": "PO-MOCK-20260630-004",
+      "expected_status": "CANCELLED",
+      "expected_reconciliation_status": "STATUS_MISMATCH",
+      "expected_conflict_type": "ERP_PO_CANCELLED_AFTER_PARTIAL_RECEIVING",
+      "evidence": ["cancellation_policy=MARK_CANCELLED"]
+    },
+    {
+      "id": "P2P-08",
+      "name": "Mapping failure and retry",
+      "external_doc_no": "PO-MOCK-20260630-005",
+      "expected_status": "FAILED_MAPPING",
+      "expected_reconciliation_status": "MAPPING_MISSING",
+      "evidence": ["missing_supplier_mapping", "missing_product_mapping", "retry_after_mapping_fix"]
+    },
+    {
+      "id": "P2P-09",
+      "name": "Duplicate PO pull",
+      "external_doc_no": "PO-MOCK-20260630-001",
+      "expected_status": "DUPLICATE",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["idempotency_key_reused", "no_duplicate_inbound"]
+    },
+    {
+      "id": "P2P-10",
+      "name": "ERP timeout during GR push",
+      "external_doc_no": "PO-MOCK-20260630-001",
+      "expected_status": "UNKNOWN_RESULT",
+      "expected_reconciliation_status": "MANUAL_REVIEW",
+      "evidence": ["external_lookup_required", "no_blind_retry", "dlq_if_unresolved"]
+    }
+  ],
+  "o2c": [
+    {
+      "id": "O2C-01",
+      "name": "Full delivery",
+      "external_doc_no": "DO-MOCK-20260630-001",
+      "expected_status": "ERPPODPosted",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["delivery_order_imported", "outbound_created", "shipment_delivered", "pod_posted"]
+    },
+    {
+      "id": "O2C-02",
+      "name": "Partial delivery",
+      "external_doc_no": "DO-MOCK-20260630-002",
+      "expected_status": "PARTIAL",
+      "expected_reconciliation_status": "PARTIAL",
+      "evidence": ["partial_shipment", "remaining_quantity_open"]
+    },
+    {
+      "id": "O2C-03",
+      "name": "Multiple shipments against one DO",
+      "external_doc_no": "DO-MOCK-20260630-002",
+      "expected_status": "ERPPODPosted",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["shipment_1", "shipment_2", "same_source_do"]
+    },
+    {
+      "id": "O2C-04",
+      "name": "Failed delivery",
+      "external_doc_no": "DO-MOCK-20260630-005",
+      "expected_status": "FAILED_MAPPING",
+      "expected_reconciliation_status": "MAPPING_MISSING",
+      "evidence": ["missing_customer_mapping", "missing_product_mapping"]
+    },
+    {
+      "id": "O2C-05",
+      "name": "POD with attachment",
+      "external_doc_no": "DO-MOCK-20260630-001",
+      "expected_status": "ERPPODPosted",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["attachment_ref=s3://uat/pod/DO-MOCK-20260630-001.jpg"]
+    },
+    {
+      "id": "O2C-06",
+      "name": "DO changed before allocation",
+      "external_doc_no": "DO-MOCK-20260630-003",
+      "expected_status": "MANUAL_REVIEW",
+      "expected_reconciliation_status": "CONFLICT",
+      "expected_conflict_type": "ERP_DO_CHANGED_AFTER_ALLOCATION",
+      "evidence": ["before_snapshot", "after_snapshot", "supervisor_resolution_required"]
+    },
+    {
+      "id": "O2C-07",
+      "name": "DO cancelled before picking",
+      "external_doc_no": "DO-MOCK-20260630-004",
+      "expected_status": "CANCELLED",
+      "expected_reconciliation_status": "STATUS_MISMATCH",
+      "expected_conflict_type": "ERP_DO_CANCELLED_AFTER_PICKING_STARTED",
+      "evidence": ["cancellation_policy=MARK_CANCELLED"]
+    },
+    {
+      "id": "O2C-08",
+      "name": "Duplicate DO pull",
+      "external_doc_no": "DO-MOCK-20260630-001",
+      "expected_status": "DUPLICATE",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["idempotency_key_reused", "no_duplicate_outbound"]
+    },
+    {
+      "id": "O2C-09",
+      "name": "Duplicate POD event",
+      "external_doc_no": "DO-MOCK-20260630-001",
+      "expected_status": "DUPLICATE_DOCUMENT",
+      "expected_reconciliation_status": "MATCHED",
+      "evidence": ["shipment_idempotency_key_reused", "no_duplicate_pod_post"]
+    },
+    {
+      "id": "O2C-10",
+      "name": "ERP timeout during POD push",
+      "external_doc_no": "DO-MOCK-20260630-001",
+      "expected_status": "UNKNOWN_RESULT",
+      "expected_reconciliation_status": "MANUAL_REVIEW",
+      "evidence": ["external_lookup_required", "no_blind_retry", "dlq_if_unresolved"]
+    }
+  ],
+  "security": [
+    {
+      "id": "SEC-01",
+      "name": "cross-tenant access denied",
+      "expected_status": "FORBIDDEN",
+      "evidence": ["tenant_id_scope_required"]
+    },
+    {
+      "id": "SEC-02",
+      "name": "unauthorized retry denied",
+      "expected_status": "FORBIDDEN",
+      "evidence": ["permission=integration.erp.retry"]
+    },
+    {
+      "id": "SEC-03",
+      "name": "unauthorized payload access denied",
+      "expected_status": "FORBIDDEN",
+      "evidence": ["permission=integration.erp.payload.view"]
+    },
+    {
+      "id": "SEC-04",
+      "name": "secrets never exposed",
+      "expected_status": "MASKED",
+      "evidence": ["password_secret_not_returned", "payload_secret_masked"]
+    }
+  ]
+}

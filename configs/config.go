@@ -72,7 +72,7 @@ type DatabaseConfig struct {
 // DSN returns a PostgreSQL connection string.
 func (d DatabaseConfig) DSN() string {
 	return fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s TimeZone=UTC",
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s TimeZone=Asia/Jakarta",
 		d.Host, d.Port, d.User, d.Password, d.Name, d.SSLMode,
 	)
 }

@@ -232,6 +232,13 @@ func (uc *CreateSalesOrderUseCase) Execute(ctx context.Context, input CreateSale
 	})
 
 	if err != nil {
+		uc.log.Error("failed to create sales order",
+			zap.Error(err),
+			zap.String("tenant_id", input.TenantID.String()),
+			zap.String("customer_code", input.CustomerCode),
+			zap.String("customer_id", uuidPtrString(input.CustomerID)),
+			zap.Int("line_count", len(input.Lines)),
+		)
 		return nil, apperr.ErrInternal("failed to create sales order").WithCause(err)
 	}
 
@@ -270,6 +277,13 @@ func (uc *CreateSalesOrderUseCase) resolveProduct(ctx context.Context, tenantID 
 
 func generateSalesOrderNo(now time.Time) string {
 	return fmt.Sprintf("SO-%s-%06d", now.Format("20060102-150405"), now.Nanosecond()/1000)
+}
+
+func uuidPtrString(id *uuid.UUID) string {
+	if id == nil {
+		return ""
+	}
+	return id.String()
 }
 
 // ---- Update / Workflow Sales Order --------------------------------------
@@ -719,7 +733,11 @@ func workflowPayload(input SalesOrderWorkflowInput, order *domain.SalesOrder) ma
 
 func saveSalesOrderEvent(ctx context.Context, tenantID, orderID uuid.UUID, eventType string, payload map[string]any) error {
 	eventPayload, _ := json.Marshal(payload)
-	return transaction.GetTx(ctx, nil).Create(&int_domain.IntegrationOutbox{
+	tx := transaction.GetTx(ctx, nil)
+	if tx == nil {
+		return nil
+	}
+	return tx.Create(&int_domain.IntegrationOutbox{
 		ID:            uuid.New(),
 		TenantID:      tenantID,
 		AggregateType: "SalesOrder",
@@ -950,6 +968,7 @@ func (uc *CreatePurchaseOrderUseCase) Execute(ctx context.Context, input CreateP
 		}
 		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
 			uc.log.Error("failed to create purchase order outbox event", zap.Error(err))
+			return fmt.Errorf("failed to persist purchase order outbox event: %w", err)
 		}
 		return nil
 	})

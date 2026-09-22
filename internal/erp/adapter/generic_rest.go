@@ -62,6 +62,18 @@ func (a *GenericREST) PullPurchaseOrders(ctx context.Context) ([]PurchaseOrder, 
 	return out, nil
 }
 
+func (a *GenericREST) PullPurchaseOrdersDelta(ctx context.Context, opts PullOptions) (*PullResult[PurchaseOrder], error) {
+	rows, meta, err := a.getRowsWithOptions(ctx, "purchase_orders", opts)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PurchaseOrder, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, a.mapPurchaseOrder(row))
+	}
+	return &PullResult[PurchaseOrder]{Documents: out, NextCursor: meta.nextCursor, ContinuationToken: meta.continuationToken, HighWaterMark: purchaseOrderHighWater(out), HasMore: meta.hasMore}, nil
+}
+
 func (a *GenericREST) PullDeliveryOrders(ctx context.Context) ([]DeliveryOrder, error) {
 	rows, err := a.getRows(ctx, "delivery_orders")
 	if err != nil {
@@ -72,6 +84,18 @@ func (a *GenericREST) PullDeliveryOrders(ctx context.Context) ([]DeliveryOrder, 
 		out = append(out, a.mapDeliveryOrder(row))
 	}
 	return out, nil
+}
+
+func (a *GenericREST) PullDeliveryOrdersDelta(ctx context.Context, opts PullOptions) (*PullResult[DeliveryOrder], error) {
+	rows, meta, err := a.getRowsWithOptions(ctx, "delivery_orders", opts)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DeliveryOrder, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, a.mapDeliveryOrder(row))
+	}
+	return &PullResult[DeliveryOrder]{Documents: out, NextCursor: meta.nextCursor, ContinuationToken: meta.continuationToken, HighWaterMark: deliveryOrderHighWater(out), HasMore: meta.hasMore}, nil
 }
 
 func (a *GenericREST) PushGoodsReceipt(ctx context.Context, receipt GoodsReceipt) (*PushResult, error) {
@@ -135,6 +159,40 @@ func (a *GenericREST) getRows(ctx context.Context, key string) ([]map[string]any
 	return rowsFromPayload(raw), nil
 }
 
+type genericPageMeta struct {
+	nextCursor        string
+	continuationToken string
+	hasMore           bool
+}
+
+func (a *GenericREST) getRowsWithOptions(ctx context.Context, key string, opts PullOptions) ([]map[string]any, genericPageMeta, error) {
+	endpoint := a.endpoint(key)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, genericPageMeta{}, err
+	}
+	query := req.URL.Query()
+	if opts.Since != nil {
+		query.Set("updated_since", opts.Since.Format(time.RFC3339))
+	}
+	if opts.BatchSize > 0 {
+		query.Set("limit", fmt.Sprint(opts.BatchSize))
+	}
+	if opts.Cursor != "" {
+		query.Set("cursor", opts.Cursor)
+	}
+	if opts.ContinuationToken != "" {
+		query.Set("continuation_token", opts.ContinuationToken)
+	}
+	req.URL.RawQuery = query.Encode()
+	a.authorize(req)
+	var raw any
+	if err := a.do(req, &raw); err != nil {
+		return nil, genericPageMeta{}, err
+	}
+	return rowsFromPayload(raw), metaFromPayload(raw), nil
+}
+
 func (a *GenericREST) post(ctx context.Context, key string, payload any, target any) error {
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint(key), bytes.NewReader(body))
@@ -143,7 +201,13 @@ func (a *GenericREST) post(ctx context.Context, key string, payload any, target 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	a.authorize(req)
-	return a.do(req, target)
+	if err := a.do(req, target); err != nil {
+		if IsPotentialUnknownPostingError(err) {
+			return UnknownResultError("generic REST "+key+" post", err)
+		}
+		return err
+	}
+	return nil
 }
 
 func (a *GenericREST) endpoint(key string) string {
@@ -195,25 +259,31 @@ func (a *GenericREST) do(req *http.Request, target any) error {
 
 func (a *GenericREST) mapPurchaseOrder(row map[string]any) PurchaseOrder {
 	fm := a.cfg.FieldMapping["purchase_orders"]
+	updated := optionalDateField(row, fm, "external_updated_at", "updated_at", "last_modified", "updatedAt")
 	return PurchaseOrder{
-		DocEntry:     textField(row, fm, "doc_entry", "id", "docEntry"),
-		DocNo:        textField(row, fm, "doc_no", "po_number", "number", "docNum"),
-		SupplierCode: textField(row, fm, "supplier_code", "vendor_code", "supplier", "cardCode"),
-		ExpectedDate: dateField(row, fm, "expected_date", "due_date", "docDueDate"),
-		Lines:        linesField(row, fm),
-		Raw:          row,
+		DocEntry:          textField(row, fm, "doc_entry", "id", "docEntry"),
+		DocNo:             textField(row, fm, "doc_no", "po_number", "number", "docNum"),
+		SupplierCode:      textField(row, fm, "supplier_code", "vendor_code", "supplier", "cardCode"),
+		ExternalUpdatedAt: updated,
+		ExternalStatus:    textField(row, fm, "external_status", "status", "document_status"),
+		ExpectedDate:      dateField(row, fm, "expected_date", "due_date", "docDueDate"),
+		Lines:             linesField(row, fm),
+		Raw:               row,
 	}
 }
 
 func (a *GenericREST) mapDeliveryOrder(row map[string]any) DeliveryOrder {
 	fm := a.cfg.FieldMapping["delivery_orders"]
+	updated := optionalDateField(row, fm, "external_updated_at", "updated_at", "last_modified", "updatedAt")
 	return DeliveryOrder{
-		DocEntry:     textField(row, fm, "doc_entry", "id", "docEntry"),
-		DocNo:        textField(row, fm, "doc_no", "do_number", "number", "docNum"),
-		CustomerCode: textField(row, fm, "customer_code", "customer", "cardCode"),
-		DeliveryDate: dateField(row, fm, "delivery_date", "ship_date", "docDueDate"),
-		Lines:        linesField(row, fm),
-		Raw:          row,
+		DocEntry:          textField(row, fm, "doc_entry", "id", "docEntry"),
+		DocNo:             textField(row, fm, "doc_no", "do_number", "number", "docNum"),
+		CustomerCode:      textField(row, fm, "customer_code", "customer", "cardCode"),
+		ExternalUpdatedAt: updated,
+		ExternalStatus:    textField(row, fm, "external_status", "status", "document_status"),
+		DeliveryDate:      dateField(row, fm, "delivery_date", "ship_date", "docDueDate"),
+		Lines:             linesField(row, fm),
+		Raw:               row,
 	}
 }
 
@@ -239,6 +309,18 @@ func rowsFromPayload(raw any) []map[string]any {
 	}
 }
 
+func metaFromPayload(raw any) genericPageMeta {
+	row, ok := raw.(map[string]any)
+	if !ok {
+		return genericPageMeta{}
+	}
+	return genericPageMeta{
+		nextCursor:        fmt.Sprint(firstAny(row["next_cursor"], row["nextCursor"], row["cursor"])),
+		continuationToken: fmt.Sprint(firstAny(row["continuation_token"], row["continuationToken"])),
+		hasMore:           boolField(row["has_more"]) || boolField(row["hasMore"]),
+	}
+}
+
 func textField(row map[string]any, mapping map[string]string, canonical string, fallbacks ...string) string {
 	keys := append([]string{canonical, mapping[canonical]}, fallbacks...)
 	for _, key := range keys {
@@ -246,6 +328,9 @@ func textField(row map[string]any, mapping map[string]string, canonical string, 
 			continue
 		}
 		if value, ok := row[key]; ok {
+			if value == nil {
+				continue
+			}
 			return fmt.Sprint(value)
 		}
 	}
@@ -254,12 +339,24 @@ func textField(row map[string]any, mapping map[string]string, canonical string, 
 
 func dateField(row map[string]any, mapping map[string]string, canonical string, fallbacks ...string) time.Time {
 	raw := textField(row, mapping, canonical, fallbacks...)
-	for _, layout := range []string{time.RFC3339, "2006-01-02", "2006-01-02 15:04:05"} {
-		if parsed, err := time.Parse(layout, raw); err == nil {
-			return parsed
-		}
+	if parsed := parseTimeValue(raw); parsed != nil {
+		return *parsed
 	}
 	return time.Now().UTC()
+}
+
+func optionalDateField(row map[string]any, mapping map[string]string, canonical string, fallbacks ...string) *time.Time {
+	raw := textField(row, mapping, canonical, fallbacks...)
+	return parseTimeValue(raw)
+}
+
+func parseTimeValue(raw string) *time.Time {
+	for _, layout := range []string{time.RFC3339, "2006-01-02", "2006-01-02 15:04:05"} {
+		if parsed, err := time.Parse(layout, raw); err == nil {
+			return &parsed
+		}
+	}
+	return nil
 }
 
 func linesField(row map[string]any, mapping map[string]string) []DocumentLine {
@@ -284,11 +381,13 @@ func linesField(row map[string]any, mapping map[string]string) []DocumentLine {
 			continue
 		}
 		lines = append(lines, DocumentLine{
-			LineNo:        int(numberField(line, lineMap, "line_no", "line", "lineNum")) + indexZero(index, lineMap),
-			ItemCode:      textField(line, lineMap, "item_code", "sku", "itemCode"),
-			WarehouseCode: textField(line, lineMap, "warehouse_code", "warehouse", "whsCode"),
-			Quantity:      numberField(line, lineMap, "qty", "quantity", "openQty"),
-			UOM:           textField(line, lineMap, "uom", "unit"),
+			LineNo:         int(numberField(line, lineMap, "line_no", "line", "lineNum")) + indexZero(index, lineMap),
+			ExternalLineNo: int(numberField(line, lineMap, "external_line_no", "lineNum", "line_no", "base_line", "baseLine")),
+			BaseLine:       int(numberField(line, lineMap, "base_line", "baseLine")),
+			ItemCode:       textField(line, lineMap, "item_code", "sku", "itemCode"),
+			WarehouseCode:  textField(line, lineMap, "warehouse_code", "warehouse", "whsCode"),
+			Quantity:       numberField(line, lineMap, "qty", "quantity", "openQty"),
+			UOM:            textField(line, lineMap, "uom", "unit", "uomCode"),
 		})
 	}
 	return lines
@@ -320,4 +419,46 @@ func indexZero(index int, mapping map[string]string) int {
 		return 0
 	}
 	return index + 1
+}
+
+func firstAny(values ...any) any {
+	for _, value := range values {
+		if fmt.Sprint(value) != "" && fmt.Sprint(value) != "<nil>" {
+			return value
+		}
+	}
+	return ""
+}
+
+func boolField(value any) bool {
+	switch v := value.(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(v, "true") || v == "1"
+	default:
+		return false
+	}
+}
+
+func purchaseOrderHighWater(rows []PurchaseOrder) *time.Time {
+	var max *time.Time
+	for _, row := range rows {
+		if row.ExternalUpdatedAt != nil && (max == nil || row.ExternalUpdatedAt.After(*max)) {
+			value := *row.ExternalUpdatedAt
+			max = &value
+		}
+	}
+	return max
+}
+
+func deliveryOrderHighWater(rows []DeliveryOrder) *time.Time {
+	var max *time.Time
+	for _, row := range rows {
+		if row.ExternalUpdatedAt != nil && (max == nil || row.ExternalUpdatedAt.After(*max)) {
+			value := *row.ExternalUpdatedAt
+			max = &value
+		}
+	}
+	return max
 }

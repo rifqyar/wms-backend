@@ -29,6 +29,10 @@ type WmsShipment struct {
 	ReceiverName          string            `gorm:"type:varchar(150)"`
 	DeliveryNotes         string            `gorm:"type:text"`
 	PODReference          string            `gorm:"type:varchar(100);column:pod_reference"`
+	PODProofURL           string            `gorm:"type:text;column:pod_proof_url"`
+	PODDriverName         string            `gorm:"type:varchar(150);column:pod_driver_name"`
+	PODConfirmedVia       string            `gorm:"type:varchar(30);column:pod_confirmed_via"`
+	PODConfirmedIP        string            `gorm:"type:varchar(80);column:pod_confirmed_ip"`
 	DeliveryFailedAt      *time.Time        `gorm:"type:timestamptz"`
 	DeliveryFailureReason string            `gorm:"type:text"`
 	ReturnedAt            *time.Time        `gorm:"type:timestamptz"`

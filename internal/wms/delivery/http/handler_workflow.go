@@ -1,7 +1,12 @@
 package http
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -9,6 +14,7 @@ import (
 	"github.com/rifqyar/wms-backend/internal/shared"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/usecase"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 	"github.com/rifqyar/wms-backend/pkg/pagination"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
@@ -443,4 +449,119 @@ func (h *Handler) GetShipmentLabel(c *gin.Context) {
 		return
 	}
 	response.OK(c, "shipping labels retrieved", out)
+}
+
+func (h *Handler) LookupShipmentLabel(c *gin.Context) {
+	labelNo := c.Param("labelNo")
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	out, err := h.lookupShippingLabelUC.Execute(ctx, usecase.LookupShippingLabelInput{
+		TenantID:    tenantID,
+		WarehouseID: warehouseID,
+		LabelNo:     labelNo,
+	})
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "shipping label scan resolved", gin.H{
+		"label":    out.Label,
+		"shipment": toShipmentResponse(out.Shipment),
+	})
+}
+
+func (h *Handler) GetPublicPOD(c *gin.Context) {
+	out, err := h.publicPODUC.Lookup(c.Request.Context(), c.Param("token"))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "POD link resolved", gin.H{
+		"label":    out.Label,
+		"shipment": toShipmentResponse(out.Shipment),
+	})
+}
+
+func (h *Handler) SubmitPublicPOD(c *gin.Context) {
+	token := c.Param("token")
+	lookup, err := h.publicPODUC.Lookup(c.Request.Context(), token)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	receiverName := strings.TrimSpace(c.PostForm("receiver_name"))
+	driverName := strings.TrimSpace(c.PostForm("driver_name"))
+	deliveryNotes := strings.TrimSpace(c.PostForm("delivery_notes"))
+	receivedAtRaw := strings.TrimSpace(c.PostForm("received_at"))
+	var receivedAt *time.Time
+	if receivedAtRaw != "" {
+		parsed, err := time.Parse(time.RFC3339, receivedAtRaw)
+		if err != nil {
+			response.Error(c, apperr.ErrBadRequest("received_at must be RFC3339"))
+			return
+		}
+		receivedAt = &parsed
+	}
+
+	file, err := c.FormFile("proof")
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("delivery proof file is required"))
+		return
+	}
+	if file.Size <= 0 || file.Size > 10*1024*1024 {
+		response.Error(c, apperr.ErrBadRequest("delivery proof must be between 1 byte and 10 MB"))
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(file.Filename))
+	allowedExt := map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".pdf": true}
+	if !allowedExt[ext] {
+		response.Error(c, apperr.ErrBadRequest("delivery proof must be JPG, PNG, WEBP, or PDF"))
+		return
+	}
+
+	shipment := lookup.Shipment
+	fileName := fmt.Sprintf("%s-%s%s", time.Now().UTC().Format("20060102T150405"), sanitizePODFilename(lookup.Label.LabelNo), ext)
+	relativePath := filepath.ToSlash(filepath.Join("pod-proofs", shipment.TenantID.String(), shipment.ID.String(), fileName))
+	savePath := filepath.Join("storage", filepath.FromSlash(relativePath))
+	if err := os.MkdirAll(filepath.Dir(savePath), 0o755); err != nil {
+		response.Error(c, err)
+		return
+	}
+	if err := c.SaveUploadedFile(file, savePath); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	out, err := h.publicPODUC.Submit(c.Request.Context(), usecase.PublicPODSubmitInput{
+		Token:         token,
+		ReceiverName:  receiverName,
+		DriverName:    driverName,
+		DeliveryNotes: deliveryNotes,
+		ProofURL:      relativePath,
+		ClientIP:      c.ClientIP(),
+		ReceivedAt:    receivedAt,
+	})
+	if err != nil {
+		_ = os.Remove(savePath)
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "POD confirmed", out)
+}
+
+func sanitizePODFilename(value string) string {
+	value = strings.ToUpper(strings.TrimSpace(value))
+	var b strings.Builder
+	for _, r := range value {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "POD"
+	}
+	return b.String()
 }

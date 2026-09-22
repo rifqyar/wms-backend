@@ -105,5 +105,17 @@ type SystemHealth struct {
 	FailedJobs         int              `json:"failed_jobs"`
 	EventProcessingLag int              `json:"event_processing_lag"`
 	PlatformHealth     string           `json:"platform_health"`
+	ERPSync            ERPSyncHealth    `json:"erp_sync"`
 	GeneratedAt        time.Time        `json:"generated_at"`
+}
+
+type ERPSyncHealth struct {
+	Enabled              bool       `json:"enabled"`
+	Status               string     `json:"status"`
+	FailedSyncCount      int        `json:"failed_sync_count"`
+	LastSuccessfulSync   *time.Time `json:"last_successful_sync,omitempty"`
+	QueueBacklog         int        `json:"queue_backlog"`
+	RetryCount           int        `json:"retry_count"`
+	UnresolvedErrorCount int        `json:"unresolved_error_count"`
+	GeneratedAt          time.Time  `json:"generated_at"`
 }

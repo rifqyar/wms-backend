@@ -35,6 +35,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		group.GET("/backorders", h.GetBackorders)
 		group.GET("/productivity", h.GetProductivity)
 		group.GET("/system-health", h.GetSystemHealth)
+		group.GET("/erp-sync-health", h.GetERPSyncHealth)
 	}
 }
 
@@ -107,6 +108,12 @@ func (h *Handler) GetSystemHealth(c *gin.Context) {
 	ctx := shared.ContextFromGin(c)
 	data, err := h.controlTowerUC.GetSystemHealth(ctx, uuid.UUID(shared.MustTenantID(ctx)))
 	respond(c, "control tower system health retrieved", data, err)
+}
+
+func (h *Handler) GetERPSyncHealth(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	data, err := h.controlTowerUC.GetERPSyncHealth(ctx, uuid.UUID(shared.MustTenantID(ctx)))
+	respond(c, "control tower ERP sync health retrieved", data, err)
 }
 
 func scoped(c *gin.Context) (ctx context.Context, tenantID, warehouseID uuid.UUID, ok bool) {

@@ -1936,18 +1936,22 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		oms.POST("/sales-orders/:id/allocate",
 			middleware.RequirePermission(rbac.PermissionSalesOrderAllocate),
+			middleware.RequireIdempotencyKey(),
 			h.AllocateOrder,
 		)
 		oms.POST("/sales-orders/:id/hold",
 			middleware.RequirePermission(rbac.PermissionSalesOrderHold),
+			middleware.RequireIdempotencyKey(),
 			h.HoldOrder,
 		)
 		oms.POST("/sales-orders/:id/release-hold",
 			middleware.RequirePermission(rbac.PermissionSalesOrderReleaseHold),
+			middleware.RequireIdempotencyKey(),
 			h.ReleaseHold,
 		)
 		oms.POST("/sales-orders/:id/cancel",
 			middleware.RequirePermission(rbac.PermissionSalesOrderCancel),
+			middleware.RequireIdempotencyKey(),
 			h.CancelOrder,
 		)
 		oms.GET("/sales-orders/:id/status-history",
@@ -1984,18 +1988,22 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		oms.POST("/orders/:id/allocate",
 			middleware.RequirePermission(rbac.PermissionSalesOrderAllocate),
+			middleware.RequireIdempotencyKey(),
 			h.AllocateOrder,
 		)
 		oms.POST("/orders/:id/hold",
 			middleware.RequirePermission(rbac.PermissionSalesOrderHold),
+			middleware.RequireIdempotencyKey(),
 			h.HoldOrder,
 		)
 		oms.POST("/orders/:id/release-hold",
 			middleware.RequirePermission(rbac.PermissionSalesOrderReleaseHold),
+			middleware.RequireIdempotencyKey(),
 			h.ReleaseHold,
 		)
 		oms.POST("/orders/:id/cancel",
 			middleware.RequirePermission(rbac.PermissionSalesOrderCancel),
+			middleware.RequireIdempotencyKey(),
 			h.CancelOrder,
 		)
 		oms.GET("/purchase-orders",
@@ -2084,9 +2092,10 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		billing := oms.Group("/billing")
 		{
-			billing.POST("/ar/invoices/generate", middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate), h.GenerateARInvoice)
+			billing.POST("/ar/invoices/generate", middleware.RequirePermission(rbac.PermissionBillingARInvoiceGenerate), middleware.RequireIdempotencyKey(), h.GenerateARInvoice)
 			billing.GET("/ar/invoices", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.ListARInvoices)
 			billing.GET("/ar/invoices/:id", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.GetARInvoice)
+			billing.GET("/ar/invoices/:id/events", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.ListARInvoiceEvents)
 			billing.PUT("/ar/invoices/:id", middleware.RequireAnyPermission(rbac.PermissionBillingARInvoiceEdit, rbac.PermissionBillingARInvoiceTaxEdit, rbac.PermissionBillingARInvoiceDiscountEdit), h.EditARInvoice)
 			billing.GET("/ar/invoices/:id/pdf", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.DownloadARInvoicePDF)
 			billing.GET("/ar/invoices/:id/export/pdf", middleware.RequirePermission(rbac.PermissionBillingARInvoiceView), h.ExportARInvoicePDF)

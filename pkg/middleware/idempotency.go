@@ -4,12 +4,32 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
+
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
+	"github.com/rifqyar/wms-backend/pkg/response"
 )
+
+const HeaderIdempotencyKey = "Idempotency-Key"
+
+// RequireIdempotencyKey rejects critical mutating requests that do not carry an
+// idempotency key. Keep this middleware route-scoped so non-critical commands
+// can stay lightweight while stock/order mutations are retry-safe by contract.
+func RequireIdempotencyKey() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if strings.TrimSpace(c.GetHeader(HeaderIdempotencyKey)) == "" {
+			response.Abort(c, apperr.ErrBadRequest("Idempotency-Key header is required for this operation"))
+			return
+		}
+		c.Next()
+	}
+}
 
 // responseBodyWriter captures the response body and status code.
 type responseBodyWriter struct {
@@ -30,8 +50,8 @@ func (w *responseBodyWriter) WriteHeader(statusCode int) {
 
 // IdempotencyCacheEntry represents a cached HTTP response.
 type IdempotencyCacheEntry struct {
-	StatusCode int    `json:"status_code"`
-	Body       []byte `json:"body"`
+	StatusCode int                 `json:"status_code"`
+	Body       []byte              `json:"body"`
 	Headers    map[string][]string `json:"headers"`
 }
 
@@ -46,14 +66,14 @@ func Idempotency(redisClient *redis.Client, expiration time.Duration) gin.Handle
 			return
 		}
 
-		idempotencyKey := c.GetHeader("Idempotency-Key")
+		idempotencyKey := strings.TrimSpace(c.GetHeader(HeaderIdempotencyKey))
 		if idempotencyKey == "" {
 			c.Next()
 			return
 		}
 
 		ctx := context.Background()
-		cacheKey := "idempotency:" + idempotencyKey
+		cacheKey := fmt.Sprintf("idempotency:%s:%s:%s", c.Request.Method, c.Request.URL.Path, idempotencyKey)
 
 		// 1. Check if the key exists
 		cached, err := redisClient.Get(ctx, cacheKey).Bytes()

@@ -6,10 +6,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/rifqyar/wms-backend/internal/shared"
 	"github.com/rifqyar/wms-backend/internal/wms/domain"
 	"github.com/rifqyar/wms-backend/internal/wms/usecase"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 	"github.com/rifqyar/wms-backend/pkg/pagination"
 	"github.com/rifqyar/wms-backend/pkg/response"
 	"github.com/rifqyar/wms-backend/pkg/validator"
@@ -386,6 +388,10 @@ func (h *Handler) AllocateOutbound(c *gin.Context) {
 	tenantID := uuid.UUID(shared.MustTenantID(ctx))
 	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
 	userID := uuid.UUID(shared.UserIDFrom(ctx))
+	if warehouseID == uuid.Nil {
+		response.Error(c, apperr.ErrBadRequest("warehouse selection is required for outbound allocation"))
+		return
+	}
 
 	salesOrderID, _ := uuid.Parse(req.SalesOrderID)
 	var outboundHeaderID *uuid.UUID
@@ -425,6 +431,18 @@ func (h *Handler) AllocateOutbound(c *gin.Context) {
 		UserID:           userID,
 	})
 	if err != nil {
+		log := zap.L()
+		if h.allocateUC != nil && h.allocateUC.Log != nil {
+			log = h.allocateUC.Log
+		}
+		log.Error("failed to allocate outbound",
+			zap.Error(err),
+			zap.String("request_id", c.GetString("request_id")),
+			zap.String("tenant_id", tenantID.String()),
+			zap.String("warehouse_id", warehouseID.String()),
+			zap.String("sales_order_id", salesOrderID.String()),
+			zap.Int("line_count", len(lines)),
+		)
 		response.Error(c, err)
 		return
 	}

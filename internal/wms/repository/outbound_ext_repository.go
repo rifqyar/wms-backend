@@ -213,6 +213,8 @@ func (r *outboundExceptionRepository) Update(ctx context.Context, exception *dom
 type ShippingLabelRepository interface {
 	Save(ctx context.Context, label *domain.ShippingLabel) error
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.ShippingLabel, error)
+	FindByLabelNo(ctx context.Context, tenantID uuid.UUID, labelNo string) (*domain.ShippingLabel, error)
+	FindByPODToken(ctx context.Context, token string) (*domain.ShippingLabel, error)
 	FindByShipmentID(ctx context.Context, tenantID, shipmentID uuid.UUID) ([]*domain.ShippingLabel, error)
 }
 
@@ -235,6 +237,28 @@ func (r *shippingLabelRepository) Save(ctx context.Context, label *domain.Shippi
 func (r *shippingLabelRepository) FindByID(ctx context.Context, id uuid.UUID) (*domain.ShippingLabel, error) {
 	var label domain.ShippingLabel
 	err := r.db(ctx).WithContext(ctx).Where("id = ?", id).First(&label).Error
+	if err != nil {
+		return nil, err
+	}
+	return &label, nil
+}
+
+func (r *shippingLabelRepository) FindByLabelNo(ctx context.Context, tenantID uuid.UUID, labelNo string) (*domain.ShippingLabel, error) {
+	var label domain.ShippingLabel
+	err := r.db(ctx).WithContext(ctx).
+		Where("tenant_id = ? AND label_no = ?", tenantID, labelNo).
+		First(&label).Error
+	if err != nil {
+		return nil, err
+	}
+	return &label, nil
+}
+
+func (r *shippingLabelRepository) FindByPODToken(ctx context.Context, token string) (*domain.ShippingLabel, error) {
+	var label domain.ShippingLabel
+	err := r.db(ctx).WithContext(ctx).
+		Where("label_data ->> 'pod_token' = ?", token).
+		First(&label).Error
 	if err != nil {
 		return nil, err
 	}

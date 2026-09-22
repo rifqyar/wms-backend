@@ -116,6 +116,7 @@ type ShipmentResponse struct {
 	VehicleNo             string                   `json:"vehicle_no,omitempty"`
 	DriverName            string                   `json:"driver_name,omitempty"`
 	LoadPlanID            *uuid.UUID               `json:"load_plan_id,omitempty"`
+	LabelGeneratedAt      *string                  `json:"label_generated_at,omitempty"`
 	DispatchedBy          *uuid.UUID               `json:"dispatched_by,omitempty"`
 	DepartureTime         *string                  `json:"departure_time,omitempty"`
 	InTransitAt           *string                  `json:"in_transit_at,omitempty"`
@@ -123,6 +124,9 @@ type ShipmentResponse struct {
 	ReceiverName          string                   `json:"receiver_name,omitempty"`
 	DeliveryNotes         string                   `json:"delivery_notes,omitempty"`
 	PODReference          string                   `json:"pod_reference,omitempty"`
+	PODProofURL           string                   `json:"pod_proof_url,omitempty"`
+	PODDriverName         string                   `json:"pod_driver_name,omitempty"`
+	PODConfirmedVia       string                   `json:"pod_confirmed_via,omitempty"`
 	DeliveryFailedAt      *string                  `json:"delivery_failed_at,omitempty"`
 	DeliveryFailureReason string                   `json:"delivery_failure_reason,omitempty"`
 	Details               []ShipmentDetailResponse `json:"details,omitempty"`
@@ -148,6 +152,10 @@ func toShipmentResponse(s *domain.WmsShipment) ShipmentResponse {
 		dt := s.DepartureTime.Format("2006-01-02T15:04:05Z")
 		resp.DepartureTime = &dt
 	}
+	if s.LabelGeneratedAt != nil {
+		v := s.LabelGeneratedAt.Format("2006-01-02T15:04:05Z")
+		resp.LabelGeneratedAt = &v
+	}
 	if s.InTransitAt != nil {
 		v := s.InTransitAt.Format("2006-01-02T15:04:05Z")
 		resp.InTransitAt = &v
@@ -163,6 +171,9 @@ func toShipmentResponse(s *domain.WmsShipment) ShipmentResponse {
 	resp.ReceiverName = s.ReceiverName
 	resp.DeliveryNotes = s.DeliveryNotes
 	resp.PODReference = s.PODReference
+	resp.PODProofURL = s.PODProofURL
+	resp.PODDriverName = s.PODDriverName
+	resp.PODConfirmedVia = s.PODConfirmedVia
 	resp.DeliveryFailureReason = s.DeliveryFailureReason
 	if len(s.Details) > 0 {
 		resp.Details = make([]ShipmentDetailResponse, len(s.Details))

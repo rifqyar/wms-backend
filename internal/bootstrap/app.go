@@ -43,6 +43,7 @@ import (
 	erpHTTP "github.com/rifqyar/wms-backend/internal/erp/delivery/http"
 	erpRepo "github.com/rifqyar/wms-backend/internal/erp/repository"
 	erpUC "github.com/rifqyar/wms-backend/internal/erp/usecase"
+	erpWorker "github.com/rifqyar/wms-backend/internal/erp/worker"
 
 	dashboardHTTP "github.com/rifqyar/wms-backend/internal/dashboard/delivery/http"
 	dashboardRepo "github.com/rifqyar/wms-backend/internal/dashboard/repository"
@@ -216,7 +217,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	cycleCountService := invUC.NewCycleCountService(coreTxManager, stockRepo, movementRepo, invRepo.NewCycleCountRepository(dbManager.Core()), outboxRepo, log)
 	adjustmentService := invUC.NewStockAdjustmentService(coreTxManager, stockRepo, movementRepo, invRepo.NewAdjustmentRepository(dbManager.Core()), outboxRepo, log)
 	holdService := invUC.NewInventoryHoldService(coreTxManager, stockRepo, movementRepo, invRepo.NewHoldRepository(dbManager.Core()), outboxRepo, log)
-	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC, compensateUC, listMovementsUC, cycleCountService, adjustmentService, holdService)
+	invHandler := invHTTP.NewHandler(getBalanceUC, reserveStockUC, availabilityQueryUC, compensateUC, listMovementsUC, cycleCountService, adjustmentService, holdService, dbManager.Core())
 
 	// Inventory workers.
 	projUpdater := invProjection.NewStockSummaryUpdater(dbManager.Core(), log)
@@ -268,6 +269,12 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	erpRepository := erpRepo.NewRepository(dbManager.Core())
 	erpService := erpUC.NewService(erpRepository, log)
 	erpHandler := erpHTTP.NewHandler(erpService)
+	erpSchedulerWorker := erpWorker.NewSchedulerWorker(erpService, log, time.Minute)
+	erpRetryWorker := erpWorker.NewRetryWorker(erpService, log, time.Minute)
+	erpEventConsumer := erpWorker.NewEventConsumer(erpService, log)
+	outboxWorker.RegisterHandler("ReceivingCompleted", erpEventConsumer.HandleReceivingCompleted)
+	outboxWorker.RegisterHandler("AvolexGoodsReceiptCompleted", erpEventConsumer.HandleReceivingCompleted)
+	outboxWorker.RegisterHandler("AvolexPODConfirmed", erpEventConsumer.HandlePODConfirmed)
 
 	// ---- OMS Module ----------------------------------------------------
 
@@ -644,6 +651,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		ReservationRepo: reservationRepo,
 		OutboxRepo:      outboxRepo,
 		Uow:             coreTxManager,
+		DB:              dbManager.Core(),
 		Log:             log,
 	}
 	createShipmentUC := wmsUC.NewCreateShipmentUseCase(baseShipment)
@@ -675,6 +683,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 	listExceptionsUC := wmsUC.NewListExceptionsUseCase(baseOutboundEnterprise)
 	generateShippingLabelUC := wmsUC.NewGenerateShippingLabelUseCase(baseOutboundEnterprise)
 	getShippingLabelsUC := wmsUC.NewGetShippingLabelsUseCase(baseOutboundEnterprise)
+	lookupShippingLabelUC := wmsUC.NewLookupShippingLabelUseCase(baseOutboundEnterprise)
+	publicPODUC := wmsUC.NewPublicPODUseCase(baseOutboundEnterprise)
 
 	wmsHandler := wmsHTTP.NewHandler(
 		getInboundUC,
@@ -786,6 +796,8 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		listExceptionsUC,
 		generateShippingLabelUC,
 		getShippingLabelsUC,
+		lookupShippingLabelUC,
+		publicPODUC,
 	)
 
 	// ---- Task Orchestration Module -------------------------------------
@@ -836,7 +848,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 
 	// ---- System Observability Handler ----------------------------------
 
-	systemHandler := obsHTTP.NewHandler(outboxRepo)
+	systemHandler := obsHTTP.NewHandler(outboxRepo, dbManager.Core())
 
 	// ---- Dashboard CQRS Read Models ------------------------------------
 
@@ -941,7 +953,7 @@ func New(cfg *configs.Config, log *zap.Logger) (*App, error) {
 		httpServer: srv,
 		dbManager:  dbManager,
 		redisCache: redisCache,
-		workers:    []Worker{projWorker, expiryWorker, outboxWorker, analyticsBatchWorker, alertScheduler, documentService, reportingExportService},
+		workers:    []Worker{projWorker, expiryWorker, outboxWorker, analyticsBatchWorker, alertScheduler, documentService, reportingExportService, erpSchedulerWorker, erpRetryWorker},
 	}, nil
 }
 

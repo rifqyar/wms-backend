@@ -149,6 +149,13 @@ func isResolvedPickLine(status domain.PickingLineStatus) bool {
 		status == domain.PickingLineCancelled
 }
 
+func isFullyResolvedPickLine(detail *domain.PickingDetail) bool {
+	if detail.LineStatus == domain.PickingLineShortPick && detail.ConfirmedQty < detail.PickedQty {
+		return false
+	}
+	return isResolvedPickLine(detail.LineStatus)
+}
+
 func aggregatePickingStatus(picking *domain.Picking) (domain.PickingStatus, float64, float64, bool) {
 	var totalPicked float64
 	var totalShort float64
@@ -162,7 +169,7 @@ func aggregatePickingStatus(picking *domain.Picking) (domain.PickingStatus, floa
 		if d.LineStatus == domain.PickingLineShortPick || d.ShortQty > 0 {
 			hasShort = true
 		}
-		if !isResolvedPickLine(d.LineStatus) {
+		if !isFullyResolvedPickLine(&d) {
 			allResolved = false
 		}
 		if d.LineStatus != domain.PickingLinePending || d.ConfirmedQty > 0 || d.ShortQty > 0 {
@@ -1060,11 +1067,14 @@ func (uc *ConfirmPickLineUseCase) Execute(ctx context.Context, input ConfirmPick
 			return apperr.ErrNotFound("picking detail not found")
 		}
 
-		if isResolvedPickLine(detail.LineStatus) {
+		if isFullyResolvedPickLine(detail) {
 			return apperr.ErrConflict("pick line already confirmed or resolved")
 		}
 		if input.ConfirmedQty < 0 {
 			return apperr.ErrBadRequest("confirmed quantity cannot be negative")
+		}
+		if input.ConfirmedQty < detail.ConfirmedQty {
+			return apperr.ErrConflict("confirmed quantity cannot be lower than already confirmed quantity")
 		}
 		if input.ConfirmedQty > detail.PickedQty {
 			return apperr.ErrConflict("confirmed quantity cannot exceed planned pick quantity")
@@ -1486,7 +1496,7 @@ func (uc *CompletePickingUseCase) Execute(ctx context.Context, input CompletePic
 		if !allDone {
 			unresolvedCount := 0
 			for _, d := range picking.Details {
-				if !isResolvedPickLine(d.LineStatus) {
+				if !isFullyResolvedPickLine(&d) {
 					unresolvedCount++
 				}
 			}

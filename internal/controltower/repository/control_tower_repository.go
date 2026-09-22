@@ -331,7 +331,49 @@ LIMIT 1
 	if out.PlatformHealth == "" {
 		out.PlatformHealth = "UNKNOWN"
 	}
+	erpSync, err := r.GetERPSyncHealth(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out.ERPSync = *erpSync
 	return out, nil
+}
+
+func (r *ControlTowerRepository) GetERPSyncHealth(ctx context.Context, tenantID uuid.UUID) (*ctDomain.ERPSyncHealth, error) {
+	var row struct {
+		Enabled              bool
+		FailedSyncCount      int
+		LastSuccessfulSync   *time.Time
+		QueueBacklog         int
+		RetryCount           int
+		UnresolvedErrorCount int
+	}
+	if err := r.db.WithContext(ctx).Raw(`
+SELECT
+	COALESCE((SELECT enabled FROM integration.erp_feature_flags WHERE tenant_id = ? LIMIT 1), FALSE) AS enabled,
+	COALESCE((SELECT COUNT(*) FROM integration.erp_sync_logs WHERE tenant_id = ? AND status NOT IN ('SUCCESS','DONE','DUPLICATE')), 0)::int AS failed_sync_count,
+	(SELECT MAX(finished_at) FROM integration.erp_sync_logs WHERE tenant_id = ? AND status IN ('SUCCESS','DONE')) AS last_successful_sync,
+	COALESCE((SELECT COUNT(*) FROM integration.erp_job_queue WHERE tenant_id = ? AND job_status IN ('QUEUED','RETRY')), 0)::int AS queue_backlog,
+	COALESCE((SELECT SUM(retry_count) FROM integration.erp_job_queue WHERE tenant_id = ? AND job_status IN ('QUEUED','RETRY','FAILED')), 0)::int AS retry_count,
+	COALESCE((SELECT COUNT(*) FROM integration.erp_error_logs WHERE tenant_id = ? AND resolved = FALSE), 0)::int AS unresolved_error_count
+`, tenantID, tenantID, tenantID, tenantID, tenantID, tenantID).Scan(&row).Error; err != nil {
+		return nil, err
+	}
+	status := "DISABLED"
+	switch {
+	case row.Enabled && (row.FailedSyncCount > 0 || row.UnresolvedErrorCount > 0):
+		status = "DEGRADED"
+	case row.Enabled && row.QueueBacklog > 0:
+		status = "BACKLOG"
+	case row.Enabled:
+		status = "HEALTHY"
+	}
+	return &ctDomain.ERPSyncHealth{
+		Enabled: row.Enabled, Status: status, FailedSyncCount: row.FailedSyncCount,
+		LastSuccessfulSync: row.LastSuccessfulSync, QueueBacklog: row.QueueBacklog,
+		RetryCount: row.RetryCount, UnresolvedErrorCount: row.UnresolvedErrorCount,
+		GeneratedAt: time.Now().UTC(),
+	}, nil
 }
 
 func appendLimited(items []ctDomain.WorkerPerformance, item ctDomain.WorkerPerformance, limit int) []ctDomain.WorkerPerformance {

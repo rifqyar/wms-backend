@@ -2,15 +2,19 @@
 package http
 
 import (
+	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	inv_domain "github.com/rifqyar/wms-backend/internal/inventory/domain"
 	"github.com/rifqyar/wms-backend/internal/inventory/usecase"
 	"github.com/rifqyar/wms-backend/internal/shared"
+	apperr "github.com/rifqyar/wms-backend/pkg/errors"
 	"github.com/rifqyar/wms-backend/pkg/middleware"
 	"github.com/rifqyar/wms-backend/pkg/pagination"
 	"github.com/rifqyar/wms-backend/pkg/rbac"
@@ -28,6 +32,7 @@ type Handler struct {
 	cycleCountService   *usecase.CycleCountService
 	adjustmentService   *usecase.StockAdjustmentService
 	holdService         *usecase.InventoryHoldService
+	db                  *gorm.DB
 }
 
 // NewHandler creates a new Inventory Handler.
@@ -40,6 +45,7 @@ func NewHandler(
 	cycleCountService *usecase.CycleCountService,
 	adjustmentService *usecase.StockAdjustmentService,
 	holdService *usecase.InventoryHoldService,
+	db *gorm.DB,
 ) *Handler {
 	return &Handler{
 		getBalanceUC:        getUC,
@@ -50,6 +56,7 @@ func NewHandler(
 		cycleCountService:   cycleCountService,
 		adjustmentService:   adjustmentService,
 		holdService:         holdService,
+		db:                  db,
 	}
 }
 
@@ -83,6 +90,41 @@ type StockBinBalanceResponse struct {
 	QtyOnHand           float64   `json:"qty_on_hand"`
 	QtyAllocated        float64   `json:"qty_allocated"`
 	QtyAvailable        float64   `json:"qty_available"`
+}
+
+type WarehouseBinLocationResponse struct {
+	ID                    uuid.UUID `json:"id"`
+	TenantID              uuid.UUID `json:"tenant_id"`
+	WarehouseID           uuid.UUID `json:"warehouse_id"`
+	BinCode               string    `json:"bin_code"`
+	Aisle                 string    `json:"aisle"`
+	Rack                  string    `json:"rack"`
+	LevelNo               string    `json:"level_no"`
+	PositionNo            string    `json:"position_no"`
+	BinType               int16     `json:"bin_type"`
+	CapacityVolume        float64   `json:"capacity_volume"`
+	CapacityWeight        float64   `json:"capacity_weight"`
+	IsPickable            bool      `json:"is_pickable"`
+	IsActive              bool      `json:"is_active"`
+	PickSequence          *int      `json:"pick_sequence,omitempty"`
+	PutawayPriority       *int      `json:"putaway_priority,omitempty"`
+	ReplenishmentPriority *int      `json:"replenishment_priority,omitempty"`
+}
+
+type BinLocationRequest struct {
+	BinCode               string  `json:"bin_code" validate:"required,min=1,max=50"`
+	Aisle                 string  `json:"aisle" validate:"max=20"`
+	Rack                  string  `json:"rack" validate:"max=20"`
+	LevelNo               string  `json:"level_no" validate:"max=20"`
+	PositionNo            string  `json:"position_no" validate:"max=20"`
+	BinType               int16   `json:"bin_type"`
+	CapacityVolume        float64 `json:"capacity_volume"`
+	CapacityWeight        float64 `json:"capacity_weight"`
+	IsPickable            *bool   `json:"is_pickable"`
+	IsActive              *bool   `json:"is_active"`
+	PickSequence          *int    `json:"pick_sequence"`
+	PutawayPriority       *int    `json:"putaway_priority"`
+	ReplenishmentPriority *int    `json:"replenishment_priority"`
 }
 
 type AvailabilityResponse struct {
@@ -729,17 +771,19 @@ func toCycleCountResponse(count *inv_domain.CycleCount) CycleCountResponse {
 }
 
 type CreateAdjustmentRequest struct {
-	AdjustmentReason string                        `json:"adjustment_reason" validate:"required"`
-	Lines            []CreateAdjustmentLineRequest `json:"lines" validate:"required"`
+	AdjustmentReason    string                        `json:"adjustment_reason" validate:"required"`
+	ProductionReference string                        `json:"production_reference,omitempty"`
+	Lines               []CreateAdjustmentLineRequest `json:"lines" validate:"required"`
 }
 
 type CreateAdjustmentLineRequest struct {
-	ProductID     string  `json:"product_id" validate:"required,uuid"`
-	BinLocationID string  `json:"bin_location_id" validate:"required,uuid"`
-	BatchNo       string  `json:"batch_no,omitempty"`
-	SerialNo      string  `json:"serial_no,omitempty"`
-	QtyAdjustment float64 `json:"qty_adjustment"`
-	Remarks       string  `json:"remarks,omitempty"`
+	ProductID           string  `json:"product_id" validate:"required,uuid"`
+	BinLocationID       string  `json:"bin_location_id" validate:"required,uuid"`
+	BatchNo             string  `json:"batch_no,omitempty"`
+	SerialNo            string  `json:"serial_no,omitempty"`
+	QtyAdjustment       float64 `json:"qty_adjustment"`
+	Remarks             string  `json:"remarks,omitempty"`
+	ProductionReference string  `json:"production_reference,omitempty"`
 }
 
 func (h *Handler) CreateAdjustment(c *gin.Context) {
@@ -766,14 +810,14 @@ func (h *Handler) CreateAdjustment(c *gin.Context) {
 		binID, _ := uuid.Parse(line.BinLocationID)
 		lines = append(lines, usecase.AdjustmentLineInput{
 			ProductID: productID, BinLocationID: binID, BatchNo: line.BatchNo, SerialNo: line.SerialNo,
-			QtyAdjustment: line.QtyAdjustment, Remarks: line.Remarks,
+			QtyAdjustment: line.QtyAdjustment, Remarks: line.Remarks, ProductionReference: line.ProductionReference,
 		})
 	}
 
 	ctx := shared.ContextFromGin(c)
 	adj, err := h.adjustmentService.Create(ctx, usecase.CreateAdjustmentInput{
 		TenantID: uuid.UUID(shared.MustTenantID(ctx)), WarehouseID: uuid.UUID(shared.WarehouseIDFrom(ctx)),
-		UserID: uuid.UUID(shared.UserIDFrom(ctx)), AdjustmentReason: req.AdjustmentReason, Lines: lines,
+		UserID: uuid.UUID(shared.UserIDFrom(ctx)), AdjustmentReason: req.AdjustmentReason, ProductionReference: req.ProductionReference, Lines: lines,
 	})
 	if err != nil {
 		response.Error(c, err)
@@ -958,11 +1002,256 @@ func toInventoryHoldResponse(hold *inv_domain.InventoryHold) InventoryHoldRespon
 	}
 }
 
+// ListBinLocations handles GET /api/v1/inventory/bin-locations.
+func (h *Handler) ListBinLocations(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+	search := strings.TrimSpace(c.Query("search"))
+	binType := strings.TrimSpace(c.Query("bin_type"))
+	activeOnly := strings.TrimSpace(c.Query("active_only"))
+	likeSearch := "%" + search + "%"
+
+	var rows []WarehouseBinLocationResponse
+	query := h.db.WithContext(ctx).
+		Table("shared.shared_bin_locations").
+		Select(`
+			id,
+			tenant_id,
+			warehouse_id,
+			bin_code,
+			COALESCE(aisle, '') AS aisle,
+			COALESCE(rack, '') AS rack,
+			COALESCE(level_no, '') AS level_no,
+			COALESCE(position_no, '') AS position_no,
+			bin_type,
+			COALESCE(capacity_volume, 0) AS capacity_volume,
+			COALESCE(capacity_weight, 0) AS capacity_weight,
+			is_pickable,
+			is_active,
+			pick_sequence,
+			putaway_priority,
+			replenishment_priority`).
+		Where("tenant_id = ? AND warehouse_id = ?", tenantID, warehouseID)
+	if activeOnly == "" || activeOnly == "true" || activeOnly == "1" {
+		query = query.Where("is_active = TRUE")
+	}
+	if search != "" {
+		query = query.Where(
+			"bin_code ILIKE ? OR aisle ILIKE ? OR rack ILIKE ? OR level_no ILIKE ? OR position_no ILIKE ?",
+			likeSearch, likeSearch, likeSearch, likeSearch, likeSearch,
+		)
+	}
+	if binType != "" {
+		query = query.Where("bin_type = ?", binType)
+	}
+	if err := query.Order("bin_code ASC").Limit(500).Scan(&rows).Error; err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.OK(c, "warehouse bin locations retrieved", rows)
+}
+
+func (h *Handler) CreateBinLocation(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	req, ok := bindBinLocationRequest(c)
+	if !ok {
+		return
+	}
+
+	id := uuid.New()
+	if err := h.db.WithContext(ctx).Table("shared.shared_bin_locations").Create(map[string]any{
+		"id":                     id,
+		"tenant_id":              tenantID,
+		"warehouse_id":           warehouseID,
+		"bin_code":               req.BinCode,
+		"aisle":                  req.Aisle,
+		"rack":                   req.Rack,
+		"level_no":               req.LevelNo,
+		"position_no":            req.PositionNo,
+		"bin_type":               req.BinType,
+		"capacity_volume":        req.CapacityVolume,
+		"capacity_weight":        req.CapacityWeight,
+		"is_pickable":            *req.IsPickable,
+		"is_active":              *req.IsActive,
+		"pick_sequence":          req.PickSequence,
+		"putaway_priority":       req.PutawayPriority,
+		"replenishment_priority": req.ReplenishmentPriority,
+		"created_at":             time.Now(),
+	}).Error; err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	created, err := h.findBinLocation(ctx, tenantID, warehouseID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Created(c, "warehouse bin location created", created)
+}
+
+func (h *Handler) UpdateBinLocation(c *gin.Context) {
+	ctx := shared.ContextFromGin(c)
+	tenantID := uuid.UUID(shared.MustTenantID(ctx))
+	warehouseID := uuid.UUID(shared.WarehouseIDFrom(ctx))
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.Error(c, apperr.ErrBadRequest("invalid bin location ID"))
+		return
+	}
+	req, ok := bindBinLocationRequest(c)
+	if !ok {
+		return
+	}
+	if !*req.IsActive {
+		var qty float64
+		if err := h.db.WithContext(ctx).
+			Table("inventory.inv_inventory_balance").
+			Select("COALESCE(SUM(qty_on_hand), 0)").
+			Where("tenant_id = ? AND warehouse_id = ? AND bin_location_id = ?", tenantID, warehouseID, id).
+			Scan(&qty).Error; err != nil {
+			response.Error(c, err)
+			return
+		}
+		if qty != 0 {
+			response.Error(c, apperr.ErrConflict("cannot deactivate bin location while stock exists"))
+			return
+		}
+	}
+
+	result := h.db.WithContext(ctx).Table("shared.shared_bin_locations").
+		Where("id = ? AND tenant_id = ? AND warehouse_id = ?", id, tenantID, warehouseID).
+		Updates(map[string]any{
+			"bin_code":               req.BinCode,
+			"aisle":                  req.Aisle,
+			"rack":                   req.Rack,
+			"level_no":               req.LevelNo,
+			"position_no":            req.PositionNo,
+			"bin_type":               req.BinType,
+			"capacity_volume":        req.CapacityVolume,
+			"capacity_weight":        req.CapacityWeight,
+			"is_pickable":            *req.IsPickable,
+			"is_active":              *req.IsActive,
+			"pick_sequence":          req.PickSequence,
+			"putaway_priority":       req.PutawayPriority,
+			"replenishment_priority": req.ReplenishmentPriority,
+		})
+	if result.Error != nil {
+		response.Error(c, result.Error)
+		return
+	}
+	if result.RowsAffected == 0 {
+		response.Error(c, apperr.ErrBadRequest("bin location not found for selected warehouse"))
+		return
+	}
+
+	updated, err := h.findBinLocation(ctx, tenantID, warehouseID, id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.OK(c, "warehouse bin location updated", updated)
+}
+
+func bindBinLocationRequest(c *gin.Context) (BinLocationRequest, bool) {
+	var req BinLocationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, map[string]string{"body": "invalid request body"})
+		return req, false
+	}
+	req.BinCode = strings.TrimSpace(req.BinCode)
+	req.Aisle = strings.TrimSpace(req.Aisle)
+	req.Rack = strings.TrimSpace(req.Rack)
+	req.LevelNo = strings.TrimSpace(req.LevelNo)
+	req.PositionNo = strings.TrimSpace(req.PositionNo)
+	if req.BinType == 0 {
+		req.BinType = 1
+	}
+	if req.BinType < 1 || req.BinType > 9 {
+		response.ValidationError(c, map[string]string{"bin_type": "must be between 1 and 9"})
+		return req, false
+	}
+	if req.CapacityVolume < 0 || req.CapacityWeight < 0 {
+		response.ValidationError(c, map[string]string{"capacity": "capacity volume and weight cannot be negative"})
+		return req, false
+	}
+	if isNegativeInt(req.PickSequence) || isNegativeInt(req.PutawayPriority) || isNegativeInt(req.ReplenishmentPriority) {
+		response.ValidationError(c, map[string]string{"priority": "sequence and priority values cannot be negative"})
+		return req, false
+	}
+	defaultTrue := true
+	if req.IsPickable == nil {
+		req.IsPickable = &defaultTrue
+	}
+	if req.IsActive == nil {
+		req.IsActive = &defaultTrue
+	}
+	if errs := validator.ValidateStruct(req); errs != nil {
+		response.ValidationError(c, errs)
+		return req, false
+	}
+	return req, true
+}
+
+func isNegativeInt(value *int) bool {
+	return value != nil && *value < 0
+}
+
+func (h *Handler) findBinLocation(ctx context.Context, tenantID, warehouseID, id uuid.UUID) (*WarehouseBinLocationResponse, error) {
+	var row WarehouseBinLocationResponse
+	err := h.db.WithContext(ctx).
+		Table("shared.shared_bin_locations").
+		Select(`
+			id,
+			tenant_id,
+			warehouse_id,
+			bin_code,
+			COALESCE(aisle, '') AS aisle,
+			COALESCE(rack, '') AS rack,
+			COALESCE(level_no, '') AS level_no,
+			COALESCE(position_no, '') AS position_no,
+			bin_type,
+			COALESCE(capacity_volume, 0) AS capacity_volume,
+			COALESCE(capacity_weight, 0) AS capacity_weight,
+			is_pickable,
+			is_active,
+			pick_sequence,
+			putaway_priority,
+			replenishment_priority`).
+		Where("id = ? AND tenant_id = ? AND warehouse_id = ?", id, tenantID, warehouseID).
+		Scan(&row).Error
+	if err != nil {
+		return nil, err
+	}
+	if row.ID == uuid.Nil {
+		return nil, apperr.ErrBadRequest("bin location not found for selected warehouse")
+	}
+	return &row, nil
+}
+
 // RegisterRoutes attaches Inventory routes to the router group.
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 	inv := rg.Group("/inventory")
 	inv.Use(jwtMw, middleware.TenantScope(), middleware.WarehouseScope(""))
 	{
+		inv.GET("/bin-locations",
+			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
+			h.ListBinLocations,
+		)
+		inv.POST("/bin-locations",
+			middleware.RequirePermission(rbac.PermissionIAMWarehouseManage),
+			h.CreateBinLocation,
+		)
+		inv.PUT("/bin-locations/:id",
+			middleware.RequirePermission(rbac.PermissionIAMWarehouseManage),
+			h.UpdateBinLocation,
+		)
 		inv.GET("/balance/:product_id",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionRead)),
 			h.GetBalance,
@@ -973,10 +1262,12 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		inv.POST("/reserve",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
+			middleware.RequireIdempotencyKey(),
 			h.ReserveStock,
 		)
 		inv.POST("/compensate",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionUpdate)),
+			middleware.RequireIdempotencyKey(),
 			h.CompensateMovement,
 		)
 		inv.GET("/movements",
@@ -1001,10 +1292,12 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		inv.POST("/cycle-counts/:id/count",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionExecute)),
+			middleware.RequireIdempotencyKey(),
 			h.CountCycleCount,
 		)
 		inv.POST("/cycle-counts/:id/approve",
 			middleware.RequirePermission(rbac.Of(rbac.ModuleInventory, rbac.ActionApprove)),
+			middleware.RequireIdempotencyKey(),
 			h.ApproveCycleCount,
 		)
 		inv.GET("/adjustments",
@@ -1025,6 +1318,7 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		inv.POST("/adjustments/:id/approve",
 			middleware.RequirePermission(rbac.PermissionInventoryAdjustApprove),
+			middleware.RequireIdempotencyKey(),
 			h.ApproveAdjustment,
 		)
 		inv.GET("/holds",
@@ -1037,10 +1331,12 @@ func RegisterRoutes(rg *gin.RouterGroup, h *Handler, jwtMw gin.HandlerFunc) {
 		)
 		inv.POST("/holds",
 			middleware.RequirePermission(rbac.PermissionInventoryHoldCreate),
+			middleware.RequireIdempotencyKey(),
 			h.CreateHold,
 		)
 		inv.POST("/holds/:id/release",
 			middleware.RequirePermission(rbac.PermissionInventoryHoldRelease),
+			middleware.RequireIdempotencyKey(),
 			h.ReleaseHold,
 		)
 	}

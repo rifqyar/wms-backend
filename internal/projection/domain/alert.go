@@ -34,6 +34,19 @@ const (
 	AlertTypeERPSchedulerStopped   AlertType = "ERP_SCHEDULER_STOPPED"
 	AlertTypeERPSyncFailed         AlertType = "ERP_SYNC_FAILED"
 	AlertTypeERPRetryOverLimit     AlertType = "ERP_RETRY_OVER_LIMIT"
+	AlertTypeERPSyncLag            AlertType = "ERP_SYNC_LAG"
+	AlertTypeERPQueueBacklog       AlertType = "ERP_QUEUE_BACKLOG"
+	AlertTypeERPReconMismatch      AlertType = "ERP_RECONCILIATION_MISMATCH"
+	AlertTypeERPUnknownResult      AlertType = "ERP_UNKNOWN_RESULT"
+	AlertTypeERPDLQGrowing         AlertType = "ERP_DLQ_GROWING"
+	AlertTypeERPCheckpointStalled  AlertType = "ERP_CHECKPOINT_STALLED"
+	AlertTypeERPPOImportFailed     AlertType = "ERP_PO_IMPORT_FAILED"
+	AlertTypeERPDOImportFailed     AlertType = "ERP_DO_IMPORT_FAILED"
+	AlertTypeERPGRPostFailed       AlertType = "ERP_GR_POST_FAILED"
+	AlertTypeERPPODPostFailed      AlertType = "ERP_POD_POST_FAILED"
+	AlertTypeERPMappingFailed      AlertType = "ERP_MAPPING_FAILED"
+	AlertTypeERPDuplicateBlocked   AlertType = "ERP_DUPLICATE_BLOCKED"
+	AlertTypeERPRetryLimitExceeded AlertType = "ERP_RETRY_LIMIT_EXCEEDED"
 )
 
 type AlertSeverity string

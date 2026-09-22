@@ -22,7 +22,7 @@ import (
 
 type ReceiveRMALineInput struct {
 	ReturnOrderDetailID uuid.UUID
-	ReceivedQty        float64
+	ReceivedQty         float64
 }
 
 type ReceiveRMAInput struct {
@@ -80,9 +80,9 @@ func (uc *ReceiveRMAUseCase) Execute(ctx context.Context, input ReceiveRMAInput)
 		}
 
 		eventPayload, _ := json.Marshal(map[string]any{
-			"tenant_id":  input.TenantID,
-			"return_id":  order.ID,
-			"return_no":  order.ReturnNo,
+			"tenant_id":   input.TenantID,
+			"return_id":   order.ID,
+			"return_no":   order.ReturnNo,
 			"received_at": now,
 		})
 		outboxEvent := &int_domain.IntegrationOutbox{
@@ -93,8 +93,10 @@ func (uc *ReceiveRMAUseCase) Execute(ctx context.Context, input ReceiveRMAInput)
 			EventType:     "RMAReceivedEvent",
 			EventPayload:  eventPayload,
 		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
-			uc.log.Error("failed to create RMA received outbox event", zap.Error(err))
+		if tx := transaction.GetTx(txCtx, nil); tx != nil {
+			if err := tx.Create(outboxEvent).Error; err != nil {
+				uc.log.Error("failed to create RMA received outbox event", zap.Error(err))
+			}
 		}
 
 		refreshed, err := uc.orderRepo.FindReturnOrderByID(txCtx, input.TenantID, input.ReturnID)
@@ -178,16 +180,15 @@ func (uc *InspectRMAUseCase) Execute(ctx context.Context, input InspectRMAInput)
 		} else {
 			order.ReturnStatus = domain.RMAAccepted
 		}
-		order.ReturnStatus = domain.RMAInspection
 
 		if err := uc.orderRepo.UpdateReturnOrder(txCtx, order); err != nil {
 			return err
 		}
 
 		eventPayload, _ := json.Marshal(map[string]any{
-			"tenant_id":  input.TenantID,
-			"return_id":  order.ID,
-			"return_no":  order.ReturnNo,
+			"tenant_id": input.TenantID,
+			"return_id": order.ID,
+			"return_no": order.ReturnNo,
 		})
 		outboxEvent := &int_domain.IntegrationOutbox{
 			ID:            uuid.New(),
@@ -197,8 +198,10 @@ func (uc *InspectRMAUseCase) Execute(ctx context.Context, input InspectRMAInput)
 			EventType:     "RMAInspectedEvent",
 			EventPayload:  eventPayload,
 		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
-			uc.log.Error("failed to create RMA inspected outbox event", zap.Error(err))
+		if tx := transaction.GetTx(txCtx, nil); tx != nil {
+			if err := tx.Create(outboxEvent).Error; err != nil {
+				uc.log.Error("failed to create RMA inspected outbox event", zap.Error(err))
+			}
 		}
 
 		refreshed, err := uc.orderRepo.FindReturnOrderByID(txCtx, input.TenantID, input.ReturnID)
@@ -219,10 +222,10 @@ type DispositionLineInput struct {
 }
 
 type ApplyDispositionInput struct {
-	TenantID   uuid.UUID
-	ReturnID   uuid.UUID
+	TenantID    uuid.UUID
+	ReturnID    uuid.UUID
 	WarehouseID uuid.UUID
-	Lines      []DispositionLineInput
+	Lines       []DispositionLineInput
 	PerformedBy *uuid.UUID
 }
 
@@ -234,18 +237,18 @@ type ApplyDispositionOutput struct {
 }
 
 type DispositionLineResult struct {
-	DetailID         uuid.UUID
-	ProductID        uuid.UUID
-	DispositionCode  domain.DispositionCode
-	AcceptedQty      float64
-	MovementPosted   bool
+	DetailID        uuid.UUID
+	ProductID       uuid.UUID
+	DispositionCode domain.DispositionCode
+	AcceptedQty     float64
+	MovementPosted  bool
 }
 
 type ApplyDispositionUseCase struct {
 	uow       transaction.UnitOfWork
 	orderRepo repository.OrderRepository
 	stockRepo invRepo.StockRepository
-	moveRepo   invRepo.MovementRepository
+	moveRepo  invRepo.MovementRepository
 	log       *zap.Logger
 }
 
@@ -260,8 +263,8 @@ func NewApplyDispositionUseCase(
 		uow:       uow,
 		orderRepo: orderRepo,
 		stockRepo: stockRepo,
-		moveRepo:   moveRepo,
-		log:        log,
+		moveRepo:  moveRepo,
+		log:       log,
 	}
 }
 
@@ -346,12 +349,12 @@ func (uc *ApplyDispositionUseCase) Execute(ctx context.Context, input ApplyDispo
 		}
 
 		eventPayload, _ := json.Marshal(map[string]any{
-			"tenant_id":       input.TenantID,
-			"return_id":       order.ID,
-			"return_no":       order.ReturnNo,
-			"warehouse_id":    input.WarehouseID,
-			"dispositions":    results,
-			"completed_at":    now,
+			"tenant_id":    input.TenantID,
+			"return_id":    order.ID,
+			"return_no":    order.ReturnNo,
+			"warehouse_id": input.WarehouseID,
+			"dispositions": results,
+			"completed_at": now,
 		})
 		outboxEvent := &int_domain.IntegrationOutbox{
 			ID:            uuid.New(),
@@ -361,8 +364,10 @@ func (uc *ApplyDispositionUseCase) Execute(ctx context.Context, input ApplyDispo
 			EventType:     "RMADispositionAppliedEvent",
 			EventPayload:  eventPayload,
 		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
-			uc.log.Error("failed to create RMA disposition outbox event", zap.Error(err))
+		if tx := transaction.GetTx(txCtx, nil); tx != nil {
+			if err := tx.Create(outboxEvent).Error; err != nil {
+				uc.log.Error("failed to create RMA disposition outbox event", zap.Error(err))
+			}
 		}
 
 		_ = allCompleted
@@ -379,7 +384,11 @@ func (uc *ApplyDispositionUseCase) Execute(ctx context.Context, input ApplyDispo
 
 func (uc *ApplyDispositionUseCase) emitMovement(ctx context.Context, movement *invDomain.InventoryMovement) error {
 	data, _ := json.Marshal(movement)
-	return transaction.GetTx(ctx, nil).Create(&int_domain.IntegrationOutbox{
+	tx := transaction.GetTx(ctx, nil)
+	if tx == nil {
+		return nil
+	}
+	return tx.Create(&int_domain.IntegrationOutbox{
 		ID:            uuid.New(),
 		TenantID:      movement.TenantID,
 		AggregateType: "InventoryMovement",

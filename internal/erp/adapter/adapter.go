@@ -18,6 +18,29 @@ type ERPAdapter interface {
 	MapExternalDocument(ctx context.Context, objectType string, payload json.RawMessage) (*MappedDocument, error)
 }
 
+type IncrementalERPAdapter interface {
+	PullPurchaseOrdersDelta(ctx context.Context, opts PullOptions) (*PullResult[PurchaseOrder], error)
+	PullDeliveryOrdersDelta(ctx context.Context, opts PullOptions) (*PullResult[DeliveryOrder], error)
+}
+
+type PullOptions struct {
+	Since             *time.Time `json:"since,omitempty"`
+	OverlapMinutes    int        `json:"overlap_minutes,omitempty"`
+	BatchSize         int        `json:"batch_size,omitempty"`
+	MaxPages          int        `json:"max_pages,omitempty"`
+	Cursor            string     `json:"cursor,omitempty"`
+	ContinuationToken string     `json:"continuation_token,omitempty"`
+	FullResync        bool       `json:"full_resync,omitempty"`
+}
+
+type PullResult[T any] struct {
+	Documents         []T        `json:"documents"`
+	NextCursor        string     `json:"next_cursor,omitempty"`
+	ContinuationToken string     `json:"continuation_token,omitempty"`
+	HighWaterMark     *time.Time `json:"high_water_mark,omitempty"`
+	HasMore           bool       `json:"has_more"`
+}
+
 type ConnectionConfig struct {
 	TenantID           string
 	ERPType            domain.ERPType
@@ -46,49 +69,76 @@ type ConnectionResult struct {
 }
 
 type DocumentLine struct {
-	LineNo        int      `json:"line_no"`
-	BaseLine      int      `json:"base_line,omitempty"`
-	ItemCode      string   `json:"item_code"`
-	WarehouseCode string   `json:"warehouse_code"`
-	Quantity      float64  `json:"qty"`
-	UOM           string   `json:"uom,omitempty"`
-	BatchNumbers  []string `json:"batch_numbers,omitempty"`
-	SerialNumbers []string `json:"serial_numbers,omitempty"`
+	LineNo         int      `json:"line_no"`
+	ExternalLineNo int      `json:"external_line_no,omitempty"`
+	BaseLine       int      `json:"base_line,omitempty"`
+	ItemCode       string   `json:"item_code"`
+	WarehouseCode  string   `json:"warehouse_code"`
+	Quantity       float64  `json:"qty"`
+	UOM            string   `json:"uom,omitempty"`
+	BatchNumbers   []string `json:"batch_numbers,omitempty"`
+	SerialNumbers  []string `json:"serial_numbers,omitempty"`
 }
 
 type PurchaseOrder struct {
-	DocEntry     string         `json:"doc_entry"`
-	DocNo        string         `json:"doc_no"`
-	SupplierCode string         `json:"supplier_code"`
-	ExpectedDate time.Time      `json:"expected_date"`
-	Lines        []DocumentLine `json:"lines"`
-	Raw          map[string]any `json:"raw,omitempty"`
+	DocEntry          string         `json:"doc_entry"`
+	DocNo             string         `json:"doc_no"`
+	SupplierCode      string         `json:"supplier_code"`
+	WarehouseCode     string         `json:"warehouse_code,omitempty"`
+	CorrelationID     string         `json:"correlation_id,omitempty"`
+	IdempotencyKey    string         `json:"idempotency_key,omitempty"`
+	ExternalUpdatedAt *time.Time     `json:"external_updated_at,omitempty"`
+	ExternalStatus    string         `json:"external_status,omitempty"`
+	ExpectedDate      time.Time      `json:"expected_date"`
+	Lines             []DocumentLine `json:"lines"`
+	Raw               map[string]any `json:"raw,omitempty"`
 }
 
 type DeliveryOrder struct {
-	DocEntry     string         `json:"doc_entry"`
-	DocNo        string         `json:"doc_no"`
-	CustomerCode string         `json:"customer_code"`
-	DeliveryDate time.Time      `json:"delivery_date"`
-	Lines        []DocumentLine `json:"lines"`
-	Raw          map[string]any `json:"raw,omitempty"`
+	DocEntry          string         `json:"doc_entry"`
+	DocNo             string         `json:"doc_no"`
+	CustomerCode      string         `json:"customer_code"`
+	WarehouseCode     string         `json:"warehouse_code,omitempty"`
+	CorrelationID     string         `json:"correlation_id,omitempty"`
+	IdempotencyKey    string         `json:"idempotency_key,omitempty"`
+	ExternalUpdatedAt *time.Time     `json:"external_updated_at,omitempty"`
+	ExternalStatus    string         `json:"external_status,omitempty"`
+	DeliveryDate      time.Time      `json:"delivery_date"`
+	Lines             []DocumentLine `json:"lines"`
+	Raw               map[string]any `json:"raw,omitempty"`
 }
 
 type GoodsReceipt struct {
 	ExternalDocEntry string         `json:"external_doc_entry,omitempty"`
 	ExternalDocNo    string         `json:"external_doc_no"`
 	ReceiptNo        string         `json:"receipt_no"`
+	WarehouseID      string         `json:"warehouse_id,omitempty"`
+	WarehouseCode    string         `json:"warehouse_code,omitempty"`
+	CorrelationID    string         `json:"correlation_id,omitempty"`
+	IdempotencyKey   string         `json:"idempotency_key,omitempty"`
 	PostingDate      time.Time      `json:"posting_date"`
 	Lines            []DocumentLine `json:"lines"`
 	Reference        string         `json:"reference,omitempty"`
 }
 
 type ProofOfDelivery struct {
-	ExternalDocNo string    `json:"external_doc_no"`
-	PODNo         string    `json:"pod_no"`
-	DeliveredAt   time.Time `json:"delivered_at"`
-	RecipientName string    `json:"recipient_name"`
-	Status        string    `json:"status"`
+	ExternalDocEntry  string         `json:"external_doc_entry,omitempty"`
+	ExternalDocNo     string         `json:"external_doc_no"`
+	PODNo             string         `json:"pod_no"`
+	ShipmentNo        string         `json:"shipment_no,omitempty"`
+	WarehouseID       string         `json:"warehouse_id,omitempty"`
+	WarehouseCode     string         `json:"warehouse_code,omitempty"`
+	CorrelationID     string         `json:"correlation_id,omitempty"`
+	IdempotencyKey    string         `json:"idempotency_key,omitempty"`
+	DeliveredAt       time.Time      `json:"delivered_at"`
+	RecipientName     string         `json:"recipient_name"`
+	RecipientPhone    string         `json:"recipient_phone,omitempty"`
+	Status            string         `json:"status"`
+	DeliveryNotes     string         `json:"delivery_notes,omitempty"`
+	AttachmentRef     string         `json:"attachment_ref,omitempty"`
+	Exceptions        []string       `json:"exceptions,omitempty"`
+	DeliveredLines    []DocumentLine `json:"delivered_lines,omitempty"`
+	AvolexShipmentRef string         `json:"avolex_shipment_ref,omitempty"`
 }
 
 type PushResult struct {

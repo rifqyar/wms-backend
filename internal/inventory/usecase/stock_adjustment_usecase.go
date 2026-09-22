@@ -19,20 +19,22 @@ import (
 )
 
 type AdjustmentLineInput struct {
-	ProductID     uuid.UUID
-	BinLocationID uuid.UUID
-	BatchNo       string
-	SerialNo      string
-	QtyAdjustment float64
-	Remarks       string
+	ProductID           uuid.UUID
+	BinLocationID       uuid.UUID
+	BatchNo             string
+	SerialNo            string
+	QtyAdjustment       float64
+	Remarks             string
+	ProductionReference string
 }
 
 type CreateAdjustmentInput struct {
-	TenantID         uuid.UUID
-	WarehouseID      uuid.UUID
-	UserID           uuid.UUID
-	AdjustmentReason string
-	Lines            []AdjustmentLineInput
+	TenantID            uuid.UUID
+	WarehouseID         uuid.UUID
+	UserID              uuid.UUID
+	AdjustmentReason    string
+	ProductionReference string
+	Lines               []AdjustmentLineInput
 }
 
 type StockAdjustmentService struct {
@@ -60,22 +62,31 @@ func (s *StockAdjustmentService) Create(ctx context.Context, input CreateAdjustm
 	if err != nil {
 		return nil, err
 	}
+	if err := validateAdjustmentReasonForType(reason, adjustmentType); err != nil {
+		return nil, err
+	}
 
 	var result *domain.InventoryAdjustment
 	err = s.Uow.Do(ctx, func(txCtx context.Context) error {
 		now := time.Now().UTC()
 		adj := &domain.InventoryAdjustment{
 			ID: uuid.New(), TenantID: input.TenantID, WarehouseID: input.WarehouseID,
-			AdjustmentNo: fmt.Sprintf("ADJ-%s-%06d", now.Format("20060102"), now.UnixNano()%1000000),
+			AdjustmentNo:   fmt.Sprintf("ADJ-%s-%06d", now.Format("20060102"), now.UnixNano()%1000000),
 			AdjustmentType: adjustmentType, AdjustmentReason: reason, AdjustmentStatus: domain.AdjustmentStatusDraft,
 			CreatedBy: &input.UserID, CreatedAt: now, UpdatedAt: now,
 		}
 		for _, line := range input.Lines {
+			if strings.TrimSpace(line.ProductionReference) == "" {
+				line.ProductionReference = input.ProductionReference
+			}
 			if line.ProductID == uuid.Nil || line.BinLocationID == uuid.Nil {
 				return apperr.ErrValidation("product_id and bin_location_id are required for each adjustment line")
 			}
 			if line.QtyAdjustment == 0 {
 				return apperr.ErrValidation("qty_adjustment must not be zero")
+			}
+			if err := validateAdjustmentLine(reason, line); err != nil {
+				return err
 			}
 			before := s.snapshotQty(txCtx, input.TenantID, input.WarehouseID, line)
 			adj.Details = append(adj.Details, domain.InventoryAdjustmentDetail{
@@ -83,7 +94,7 @@ func (s *StockAdjustmentService) Create(ctx context.Context, input CreateAdjustm
 				ProductID: line.ProductID, BinLocationID: line.BinLocationID,
 				BatchNo: strings.TrimSpace(line.BatchNo), SerialNo: strings.TrimSpace(line.SerialNo),
 				QtyBefore: before, QtyAfter: before + line.QtyAdjustment, QtyAdjustment: line.QtyAdjustment,
-				Remarks: strings.TrimSpace(line.Remarks),
+				Remarks: adjustmentRemarks(reason, line),
 			})
 		}
 		if err := s.AdjustRepo.Save(txCtx, adj); err != nil {
@@ -230,14 +241,55 @@ func (s *StockAdjustmentService) snapshotQty(ctx context.Context, tenantID, ware
 
 func normalizeAdjustmentReason(reason string) string {
 	value := strings.ToLower(strings.TrimSpace(reason))
+	value = strings.ReplaceAll(value, " ", "_")
 	switch value {
-	case "damage", "loss", "found_stock", "shrinkage", "expiry":
+	case "damage", "loss", "found_stock", "shrinkage", "expiry", "production_receipt":
 		return value
-	case "found stock":
-		return "found_stock"
 	default:
 		return ""
 	}
+}
+
+func validateAdjustmentReasonForType(reason string, adjustmentType domain.AdjustmentType) error {
+	switch adjustmentType {
+	case domain.AdjustmentTypeIncrease:
+		if reason != "found_stock" && reason != "production_receipt" {
+			return apperr.ErrValidation("positive stock adjustments require found_stock or production_receipt reason")
+		}
+	case domain.AdjustmentTypeDecrease:
+		if reason == "found_stock" || reason == "production_receipt" {
+			return apperr.ErrValidation("found_stock and production_receipt cannot be used for negative adjustments")
+		}
+	}
+	return nil
+}
+
+func validateAdjustmentLine(reason string, line AdjustmentLineInput) error {
+	if line.QtyAdjustment > 0 {
+		if strings.TrimSpace(line.BatchNo) == "" {
+			return apperr.ErrValidation("positive stock adjustments require batch_no for traceability")
+		}
+		if strings.TrimSpace(line.Remarks) == "" && strings.TrimSpace(line.ProductionReference) == "" {
+			return apperr.ErrValidation("positive stock adjustments require remarks with evidence or production reference")
+		}
+	}
+	if reason == "production_receipt" && strings.TrimSpace(line.ProductionReference) == "" {
+		return apperr.ErrValidation("production_receipt requires production_reference")
+	}
+	return nil
+}
+
+func adjustmentRemarks(reason string, line AdjustmentLineInput) string {
+	remarks := strings.TrimSpace(line.Remarks)
+	productionRef := strings.TrimSpace(line.ProductionReference)
+	if reason != "production_receipt" || productionRef == "" {
+		return remarks
+	}
+	prefix := "Production reference: " + productionRef
+	if remarks == "" {
+		return prefix
+	}
+	return prefix + " | " + remarks
 }
 
 func adjustmentTypeFromLines(lines []AdjustmentLineInput) (domain.AdjustmentType, error) {

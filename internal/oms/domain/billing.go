@@ -78,6 +78,11 @@ type ARInvoice struct {
 	BillToCode           string          `gorm:"type:varchar(50)" json:"bill_to_code,omitempty"`
 	CustomerID           uuid.UUID       `gorm:"type:uuid;not null" json:"customer_id"`
 	CustomerCode         string          `gorm:"type:varchar(50)" json:"customer_code,omitempty"`
+	CustomerName         string          `gorm:"type:varchar(200)" json:"customer_name,omitempty"`
+	SoldToCode           string          `gorm:"type:varchar(50)" json:"sold_to_code,omitempty"`
+	ShipToCode           string          `gorm:"type:varchar(50)" json:"ship_to_code,omitempty"`
+	BillingAddress       []byte          `gorm:"type:jsonb;not null;default:'{}'" json:"billing_address,omitempty"`
+	ShippingAddress      []byte          `gorm:"type:jsonb;not null;default:'{}'" json:"shipping_address,omitempty"`
 	InvoiceStatus        ARInvoiceStatus `gorm:"type:varchar(30);not null;default:'GENERATED'" json:"invoice_status"`
 	CurrencyCode         string          `gorm:"type:varchar(3);not null;default:'IDR'" json:"currency_code"`
 	SubtotalAmount       float64         `gorm:"type:numeric(18,4);not null;default:0" json:"subtotal_amount"`
@@ -119,6 +124,7 @@ type ARInvoiceLine struct {
 	ProductID            uuid.UUID  `gorm:"type:uuid;not null" json:"product_id"`
 	ProductCode          string     `gorm:"type:varchar(80)" json:"product_code,omitempty"`
 	Description          string     `gorm:"type:text" json:"description,omitempty"`
+	UOM                  string     `gorm:"type:varchar(30)" json:"uom,omitempty"`
 	ShippedQty           float64    `gorm:"type:numeric(18,4);not null" json:"shipped_qty"`
 	InvoicedQty          float64    `gorm:"type:numeric(18,4);not null" json:"invoiced_qty"`
 	UnitPrice            float64    `gorm:"type:numeric(18,4);not null;default:0" json:"unit_price"`

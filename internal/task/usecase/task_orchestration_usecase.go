@@ -115,6 +115,13 @@ func resolvedPickLine(status wms_domain.PickingLineStatus) bool {
 		status == wms_domain.PickingLineCancelled
 }
 
+func fullyResolvedPickLine(detail *wms_domain.PickingDetail) bool {
+	if detail.LineStatus == wms_domain.PickingLineShortPick && detail.ConfirmedQty < detail.PickedQty {
+		return false
+	}
+	return resolvedPickLine(detail.LineStatus)
+}
+
 func aggregateTaskPicking(picking *wms_domain.Picking) (wms_domain.PickingStatus, float64, float64, bool) {
 	var totalPicked float64
 	var totalShort float64
@@ -127,7 +134,7 @@ func aggregateTaskPicking(picking *wms_domain.Picking) (wms_domain.PickingStatus
 		if d.LineStatus == wms_domain.PickingLineShortPick || d.ShortQty > 0 {
 			hasShort = true
 		}
-		if !resolvedPickLine(d.LineStatus) {
+		if !fullyResolvedPickLine(&d) {
 			allResolved = false
 		}
 		if d.LineStatus != wms_domain.PickingLinePending || d.ConfirmedQty > 0 || d.ShortQty > 0 {
@@ -194,6 +201,10 @@ func (b *BaseTaskOrchestration) syncPickingTaskCompleted(ctx context.Context, ta
 	}
 	if syncedDetail == nil {
 		return nil
+	}
+
+	if syncedDetail.LineStatus == wms_domain.PickingLineShortPick && syncedDetail.ConfirmedQty < syncedDetail.PickedQty {
+		return apperr.ErrConflict("pick line still has short quantity; confirm the remaining pick before completing the task")
 	}
 
 	if !resolvedPickLine(syncedDetail.LineStatus) {

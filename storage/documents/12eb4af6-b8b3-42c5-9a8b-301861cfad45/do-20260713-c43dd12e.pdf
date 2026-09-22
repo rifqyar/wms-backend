@@ -1,0 +1,49 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 663 >>
+stream
+BT /F1 10.00 Tf 50.00 790.00 Td (Delivery Order / Surat Jalan) Tj ET
+BT /F1 10.00 Tf 50.00 776.00 Td (Document No: DO-20260713-c43dd12e) Tj ET
+BT /F1 10.00 Tf 50.00 762.00 Td (Reference: SHP-20260712-41200) Tj ET
+BT /F1 10.00 Tf 50.00 748.00 Td (Party:) Tj ET
+BT /F1 10.00 Tf 50.00 734.00 Td (driver: JOKO) Tj ET
+BT /F1 10.00 Tf 50.00 720.00 Td (vehicle: B 1234 ABC) Tj ET
+BT /F1 10.00 Tf 50.00 692.00 Td (Lines:) Tj ET
+BT /F1 10.00 Tf 50.00 678.00 Td (001  FRZ-AYAM-UTUH-001  Ayam Utuh Beku 1kg  Qty 80.0000  Unit 0.00  Total 0.00) Tj ET
+BT /F1 10.00 Tf 50.00 664.00 Td (002  FRZ-DAGING-SAPI-001  Daging Sapi Beku 500g  Qty 15.0000  Unit 0.00  Total 0.00) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000261 00000 n 
+0000000975 00000 n 
+0000001045 00000 n 
+0000001120 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1198
+%%EOF

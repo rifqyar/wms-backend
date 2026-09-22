@@ -18,10 +18,10 @@ import (
 // ---- Submit RMA for Approval ----------------------------------------------
 
 type SubmitRMAForApprovalInput struct {
-	TenantID uuid.UUID
-	ReturnID uuid.UUID
+	TenantID    uuid.UUID
+	ReturnID    uuid.UUID
 	SubmittedBy *uuid.UUID
-	Remarks string
+	Remarks     string
 }
 
 type SubmitRMAForApprovalUseCase struct {
@@ -70,7 +70,7 @@ func (uc *SubmitRMAForApprovalUseCase) Execute(ctx context.Context, input Submit
 			"return_id":    order.ID,
 			"return_no":    order.ReturnNo,
 			"old_status":   int16(oldStatus),
-			"new_status":    int16(domain.RMAPendingApproval),
+			"new_status":   int16(domain.RMAPendingApproval),
 			"submitted_by": input.SubmittedBy,
 		})
 		outboxEvent := &int_domain.IntegrationOutbox{
@@ -81,8 +81,10 @@ func (uc *SubmitRMAForApprovalUseCase) Execute(ctx context.Context, input Submit
 			EventType:     "RMASubmittedForApproval",
 			EventPayload:  eventPayload,
 		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
-			uc.log.Error("failed to create outbox event for RMA submit-for-approval", zap.Error(err))
+		if tx := transaction.GetTx(txCtx, nil); tx != nil {
+			if err := tx.Create(outboxEvent).Error; err != nil {
+				uc.log.Error("failed to create outbox event for RMA submit-for-approval", zap.Error(err))
+			}
 		}
 		refreshed, err := uc.orderRepo.FindReturnOrderByID(txCtx, input.TenantID, input.ReturnID)
 		if err != nil {
@@ -167,8 +169,10 @@ func (uc *ShipRMAUseCase) Execute(ctx context.Context, input ShipRMAInput) (*dom
 			EventType:     "RMAShipped",
 			EventPayload:  eventPayload,
 		}
-		if err := transaction.GetTx(txCtx, nil).Create(outboxEvent).Error; err != nil {
-			uc.log.Error("failed to create outbox event for RMA shipment", zap.Error(err))
+		if tx := transaction.GetTx(txCtx, nil); tx != nil {
+			if err := tx.Create(outboxEvent).Error; err != nil {
+				uc.log.Error("failed to create outbox event for RMA shipment", zap.Error(err))
+			}
 		}
 		refreshed, err := uc.orderRepo.FindReturnOrderByID(txCtx, input.TenantID, input.ReturnID)
 		if err != nil {
@@ -183,11 +187,11 @@ func (uc *ShipRMAUseCase) Execute(ctx context.Context, input ShipRMAInput) (*dom
 // ---- Add RMA Note ---------------------------------------------------------
 
 type AddRMANoteInput struct {
-	TenantID      uuid.UUID
-	ReturnID      uuid.UUID
-	NoteType      string
-	Content       string
-	CreatedBy     *uuid.UUID
+	TenantID  uuid.UUID
+	ReturnID  uuid.UUID
+	NoteType  string
+	Content   string
+	CreatedBy *uuid.UUID
 }
 
 type AddRMANoteUseCase struct {

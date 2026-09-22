@@ -1,0 +1,327 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-07-15T00:00:00.000Z",
+  "__export_source": "codex:erp-uat-batch-11",
+  "resources": [
+    {
+      "_id": "wrk_erp_uat",
+      "parentId": null,
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "name": "ERP Integration UAT - Mock ERP",
+      "description": "Batch 11 ERP UAT collection for P2P, O2C, retry/replay, reconciliation, payload access, and security validation.",
+      "scope": "collection",
+      "_type": "workspace"
+    },
+    {
+      "_id": "env_erp_uat",
+      "parentId": "wrk_erp_uat",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "name": "ERP UAT Environment",
+      "data": {
+        "base_url": "http://localhost:8080/api/v1",
+        "jwt_token": "",
+        "tenant_id": "11111111-1111-1111-1111-111111111111",
+        "other_tenant_id": "22222222-2222-2222-2222-222222222222",
+        "adapter_type": "MOCK_ERP",
+        "receiving_id": "REPLACE_WITH_RECEIVING_UUID",
+        "shipment_id": "REPLACE_WITH_SHIPMENT_UUID",
+        "reconciliation_id": "REPLACE_WITH_RECONCILIATION_ITEM_UUID",
+        "conflict_id": "REPLACE_WITH_CONFLICT_UUID",
+        "retry_job_id": "REPLACE_WITH_RETRY_OR_DLQ_JOB_UUID"
+      },
+      "isPrivate": false,
+      "_type": "environment"
+    },
+    {
+      "_id": "fld_erp_uat_setup",
+      "parentId": "wrk_erp_uat",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "name": "01. Setup & Health",
+      "metaSortKey": 10,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_erp_uat_p2p",
+      "parentId": "wrk_erp_uat",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "name": "02. P2P UAT",
+      "metaSortKey": 20,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_erp_uat_o2c",
+      "parentId": "wrk_erp_uat",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "name": "03. O2C UAT",
+      "metaSortKey": 30,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_erp_uat_ops",
+      "parentId": "wrk_erp_uat",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "name": "04. Reconciliation, Retry & Replay",
+      "metaSortKey": 40,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_erp_uat_security",
+      "parentId": "wrk_erp_uat",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "name": "05. Security UAT",
+      "metaSortKey": 50,
+      "_type": "request_group"
+    },
+    {
+      "_id": "req_erp_uat_feature_flag",
+      "parentId": "fld_erp_uat_setup",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/erp/feature-flag",
+      "name": "Enable Mock ERP Feature Flag",
+      "method": "PUT",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.tenant_id }}\",\n  \"enabled\": true,\n  \"erp_type\": \"{{ _.adapter_type }}\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_health",
+      "parentId": "fld_erp_uat_setup",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/erp/health?tenant_id={{ _.tenant_id }}",
+      "name": "Integration Health",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_test_connection",
+      "parentId": "fld_erp_uat_setup",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/test-connection?tenant_id={{ _.tenant_id }}&adapter_type={{ _.adapter_type }}",
+      "name": "Test Mock ERP Connection",
+      "method": "POST",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_pull_po",
+      "parentId": "fld_erp_uat_p2p",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/purchase-orders/pull?tenant_id={{ _.tenant_id }}&adapter_type={{ _.adapter_type }}",
+      "name": "P2P 01-09 Pull Mock Purchase Orders",
+      "description": "Covers full receipt, partial receipt, multiple GR, batch, serial, changed PO, cancelled PO, mapping failure, and duplicate pull by rerunning.",
+      "method": "POST",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_list_po",
+      "parentId": "fld_erp_uat_p2p",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/purchase-orders/imported?tenant_id={{ _.tenant_id }}",
+      "name": "P2P Evidence - Imported PO Traceability",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_push_gr",
+      "parentId": "fld_erp_uat_p2p",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/goods-receipts/push?tenant_id={{ _.tenant_id }}&adapter_type={{ _.adapter_type }}",
+      "name": "P2P 10 Manual GR Push Timeout/Unknown Result Harness",
+      "description": "Use normal Mock ERP for success. Point Mock/Generic endpoint to timeout harness to verify UNKNOWN_RESULT behavior.",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"external_doc_no\": \"PO-MOCK-20260630-001\",\n  \"receipt_no\": \"GR-UAT-001\",\n  \"correlation_id\": \"uat-p2p-gr-001\",\n  \"idempotency_key\": \"{{ _.tenant_id }}|MOCK_ERP|goods_receipt|PO-MOCK-20260630-001|GR-UAT-001|outbound|uat\",\n  \"lines\": [\n    { \"line_no\": 1, \"external_line_no\": 0, \"item_code\": \"FG-BOLT-10MM\", \"warehouse_code\": \"WH-JKT-01\", \"qty\": 120, \"uom\": \"PCS\" }\n  ]\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_pull_do",
+      "parentId": "fld_erp_uat_o2c",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/delivery-orders/pull?tenant_id={{ _.tenant_id }}&adapter_type={{ _.adapter_type }}",
+      "name": "O2C 01-08 Pull Mock Delivery Orders",
+      "description": "Covers full delivery, partial delivery, multiple shipments, failed delivery mapping, changed DO, cancelled DO, and duplicate pull by rerunning.",
+      "method": "POST",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_list_do",
+      "parentId": "fld_erp_uat_o2c",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/delivery-orders/imported?tenant_id={{ _.tenant_id }}",
+      "name": "O2C Evidence - Imported DO Traceability",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_push_pod",
+      "parentId": "fld_erp_uat_o2c",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/pod-manual/push?tenant_id={{ _.tenant_id }}&adapter_type={{ _.adapter_type }}",
+      "name": "O2C 05/09/10 Manual POD Push Attachment/Duplicate/Timeout Harness",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"external_doc_no\": \"DO-MOCK-20260630-001\",\n  \"pod_no\": \"POD-UAT-001\",\n  \"shipment_no\": \"SHP-UAT-001\",\n  \"correlation_id\": \"uat-o2c-pod-001\",\n  \"idempotency_key\": \"{{ _.tenant_id }}|MOCK_ERP|proof_of_delivery|DO-MOCK-20260630-001|POD-UAT-001|outbound|uat\",\n  \"recipient_name\": \"UAT Receiver\",\n  \"status\": \"DELIVERED\",\n  \"attachment_ref\": \"s3://uat/pod/DO-MOCK-20260630-001.jpg\",\n  \"delivered_lines\": [\n    { \"line_no\": 1, \"external_line_no\": 0, \"item_code\": \"FG-BOLT-10MM\", \"warehouse_code\": \"WH-JKT-01\", \"qty\": 32, \"uom\": \"PCS\" }\n  ]\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_run_reconciliation",
+      "parentId": "fld_erp_uat_ops",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/reconciliation/run",
+      "name": "Run Bulk Reconciliation",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.tenant_id }}\",\n  \"erp_type\": \"{{ _.adapter_type }}\",\n  \"scope\": \"UAT\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_list_reconciliation",
+      "parentId": "fld_erp_uat_ops",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/reconciliation?tenant_id={{ _.tenant_id }}",
+      "name": "List Reconciliation Results",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_detect_conflicts",
+      "parentId": "fld_erp_uat_ops",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/conflicts/detect",
+      "name": "Detect ERP Conflicts",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tenant_id\": \"{{ _.tenant_id }}\",\n  \"erp_type\": \"{{ _.adapter_type }}\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_retry_queue",
+      "parentId": "fld_erp_uat_ops",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/retry-queue?tenant_id={{ _.tenant_id }}",
+      "name": "List Retry Queue / DLQ",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_replay",
+      "parentId": "fld_erp_uat_ops",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/retry-queue/{{ _.retry_job_id }}/replay?tenant_id={{ _.tenant_id }}",
+      "name": "Replay DLQ Job",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"UAT replay after mapping correction\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_payload_logs",
+      "parentId": "fld_erp_uat_security",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/erp/logs/payloads?tenant_id={{ _.tenant_id }}",
+      "name": "Authorized Payload Access",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_cross_tenant_denied",
+      "parentId": "fld_erp_uat_security",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/retry-queue?tenant_id={{ _.other_tenant_id }}",
+      "name": "Security - Cross-Tenant Access Denied",
+      "method": "GET",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    },
+    {
+      "_id": "req_erp_uat_unauthorized_retry_denied",
+      "parentId": "fld_erp_uat_security",
+      "modified": 1784073600000,
+      "created": 1784073600000,
+      "url": "{{ _.base_url }}/integration/erp/retry-queue/{{ _.retry_job_id }}/retry?tenant_id={{ _.tenant_id }}",
+      "name": "Security - Unauthorized Retry Denied",
+      "description": "Run with a token lacking integration.erp.retry.",
+      "method": "POST",
+      "body": {},
+      "headers": [],
+      "authentication": { "type": "bearer", "token": "{{ _.jwt_token }}" },
+      "_type": "request"
+    }
+  ]
+}
